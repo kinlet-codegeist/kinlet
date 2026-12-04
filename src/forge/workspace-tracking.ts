@@ -1,9 +1,15 @@
-import api, { route } from "@forge/api";
+import api, { getAppContext, route } from "@forge/api";
 import { type Scope, type SourceRef, validNativeId } from "../domain/workspace";
 import { command, forEachBatch, type Actor } from "./workspace-resolver";
-import { projectStore, trackingProjects } from "./workspace-store";
+import {
+  dueTrackingProjects,
+  projectStore,
+  trackingProjects,
+} from "./workspace-store";
 import { workspacePermissions } from "./workspace-sources";
 import { captureAutomaticSource } from "./workspace-tracking-capture";
+
+type SyncCounts = { issues: number; pages: number; additional: number };
 
 type Tracking = {
   enabled: boolean;
@@ -12,7 +18,11 @@ type Tracking = {
   cursor?: string;
   spaceId?: string;
   linkedIndex?: number;
+  counts?: SyncCounts;
+  lastSyncCounts?: SyncCounts;
   lastSuccessfulSync?: string;
+  lastReconciledAt?: string;
+  lastReconcileFailureAt?: string;
   lastError?: string;
 };
 
@@ -52,14 +62,51 @@ function nextCursor(next: unknown) {
 
 // Advance one bounded page. Cursor changes use compare-and-swap: duplicate or
 // concurrent invocations can repeat a page but cannot move the cursor backward.
-export async function reconcileTracking(project: string) {
+export async function reconcileTracking(
+  project: string,
+  dueBefore?: string,
+) {
   const store = projectStore(project);
   const row = await store.get<Tracking>("tracking", "current");
   if (!row?.data.enabled) return;
   const previous = row.data;
+  // Another invocation or a manual check can finish after batch selection.
+  if (
+    dueBefore &&
+    ((previous.lastReconcileFailureAt ?? "") > dueBefore ||
+      (!previous.counts && (previous.lastSuccessfulSync ?? "") > dueBefore))
+  )
+    return;
+  const checkedAt = new Date().toISOString();
+  const counts = {
+    ...(previous.counts ?? { issues: 0, pages: 0, additional: 0 }),
+  };
+  let next: Tracking = {
+    ...previous,
+    counts,
+    lastReconciledAt: checkedAt,
+    lastReconcileFailureAt: undefined,
+    lastError: undefined,
+  };
   try {
     const actor = await backgroundActor(project, previous.owner);
-    let next: Tracking = { ...previous, lastError: undefined };
+    const contexts = getAppContext().installation?.contexts.map(String) ?? [];
+    // Treat an absent optional product differently from a failed request to
+    // a connected product. An unknown installation still attempts discovery.
+    const jiraOnly =
+      contexts.some((context) => context.startsWith("ari:cloud:jira:")) &&
+      !contexts.some((context) => context.startsWith("ari:cloud:confluence:"));
+    function finishSync(): Tracking {
+      return {
+        ...next,
+        phase: "issues",
+        cursor: undefined,
+        linkedIndex: undefined,
+        counts: undefined,
+        lastSyncCounts: counts,
+        lastSuccessfulSync: new Date().toISOString(),
+      };
+    }
     if (previous.phase === "issues") {
       const jql = `project = ${project} ORDER BY key ASC`;
       const response = previous.cursor
@@ -82,6 +129,7 @@ export async function reconcileTracking(project: string) {
           id: String(issue.id),
         });
       });
+      counts.issues += result.issues.length;
       const token = result.nextPageToken;
       if (token !== undefined && typeof token !== "string")
         throw new Error("Jira returned an invalid continuation cursor.");
@@ -95,7 +143,11 @@ export async function reconcileTracking(project: string) {
         );
       next = token
         ? { ...next, cursor: token }
-        : { ...next, phase: "pages", cursor: undefined };
+        : jiraOnly
+          ? finishSync()
+          : { ...next, phase: "pages", cursor: undefined };
+    } else if (jiraOnly) {
+      next = finishSync();
     } else if (previous.phase === "pages") {
       let spaceId = previous.spaceId;
       if (!spaceId) {
@@ -156,6 +208,7 @@ export async function reconcileTracking(project: string) {
             id: String(page.id),
           });
         });
+        counts.pages += result.results.length;
         const cursor = nextCursor(result._links?.next);
         if (cursor && cursor === previous.cursor)
           throw new Error(
@@ -171,37 +224,40 @@ export async function reconcileTracking(project: string) {
         (source) => source.kind === "confluence",
       );
       const offset = previous.linkedIndex ?? 0;
-      await forEachBatch(pages.slice(offset, offset + 10), (source) =>
+      const batch = pages.slice(offset, offset + 10);
+      await forEachBatch(batch, (source) =>
         captureAutomaticSource(actor, source),
       );
+      counts.additional += batch.length;
       next =
         offset + 10 < pages.length
           ? { ...next, linkedIndex: offset + 10 }
-          : {
-              ...next,
-              phase: "issues",
-              cursor: undefined,
-              linkedIndex: undefined,
-              lastSuccessfulSync: new Date().toISOString(),
-            };
+          : finishSync();
     }
-    await store.replace("tracking", "current", row.seq, next);
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Synchronization failed. Retry or check permissions.";
-    await store.replace("tracking", "current", row.seq, {
+    next = {
       ...previous,
-      lastError: message,
-    });
+      lastReconciledAt: checkedAt,
+      lastReconcileFailureAt: checkedAt,
+      lastError:
+        error instanceof Error
+          ? error.message
+          : "Synchronization failed. Retry or check permissions.",
+    };
   }
+  const saved = await store.replace("tracking", "current", row.seq, next);
+  return saved ? next : undefined;
 }
 
 command("workspace.trackingStatus", async (actor) => {
   const row = await actor.store.get<Tracking>("tracking", "current");
   if (!row) return { enabled: false };
-  const { owner: _owner, ...status } = row.data;
+  const {
+    owner: _owner,
+    lastReconciledAt: _lastReconciledAt,
+    lastReconcileFailureAt: _lastReconcileFailureAt,
+    ...status
+  } = row.data;
   return status;
 });
 
@@ -242,54 +298,21 @@ command("workspace.disableTracking", async (actor) => {
   return { enabled: false };
 });
 
+const reconciliationIntervalMs = 60 * 60 * 1000;
+
 export async function reconcileAllTracking() {
-  // Persist progress across invocations so a large installation cannot leave
-  // projects later in the list waiting forever when the runtime budget expires.
-  const registry = projectStore("0");
-  const cursor = await registry.get<{ after: string }>(
-    "tracking-cursor",
-    "current",
-  );
-  let cursorSeq = cursor?.seq ?? 0;
-  let after = cursor?.data.after ?? "";
-  async function saveCursor(value: string) {
-    const saved = cursorSeq
-      ? await registry.replace("tracking-cursor", "current", cursorSeq, {
-          after: value,
-        })
-      : await registry.insert("tracking-cursor", "current", { after: value });
-    if (saved) cursorSeq++;
-    return saved;
-  }
   const started = Date.now();
-  do {
-    const projects = await trackingProjects(after);
-    for (const project of projects) {
-      const store = projectStore(project);
-      const initial = await store.get<Tracking>("tracking", "current");
-      if (initial?.data.enabled) {
-        // Process multiple bounded pages per run without exceeding the Forge
-        // invocation budget. Each page can be retried independently.
-        for (let i = 0; i < 10 && Date.now() - started < 180_000; i++) {
-          await reconcileTracking(project);
-          const current = await store.get<Tracking>("tracking", "current");
-          if (
-            !current?.data.enabled ||
-            current.data.lastError ||
-            current.data.lastSuccessfulSync !== initial.data.lastSuccessfulSync
-          )
-            break;
-        }
-      }
-      if (!(await saveCursor(project))) return;
-      after = project;
+  const dueBefore = new Date(started - reconciliationIntervalMs).toISOString();
+  // This five-minute trigger also resumes unfinished scans. Completed scans
+  // and repeated errors wait an hour. Product events still capture immediately.
+  const projects = await dueTrackingProjects(dueBefore);
+  for (const project of projects) {
+    for (let i = 0; i < 10; i++) {
       if (Date.now() - started >= 180_000) return;
+      const current = await reconcileTracking(project, dueBefore);
+      if (current?.lastError || !current?.counts) break;
     }
-    if (projects.length < 25) {
-      await saveCursor("");
-      return;
-    }
-  } while (Date.now() - started < 180_000);
+  }
 }
 
 async function captureEvent(project: string, source: SourceRef) {

@@ -218,11 +218,15 @@ modules:
   scheduledTrigger:
     - key: workspace-schema
       function: workspace-migrate
-      interval: hour
+      interval: day
     - key: tracking-reconciliation
       function: tracking-reconcile
       interval: fiveMinute
   trigger:
+    - key: initialize-workspace-storage
+      function: workspace-migrate
+      events:
+        - avi:forge:installed:app
     - key: tracking-jira-changes
       function: tracking-jira
       events:

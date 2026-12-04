@@ -96,6 +96,7 @@ export async function checkCitations(
         required: citation.required,
         source: citation.source,
         label: live.title,
+        ...(live.source.kind === "jira" && { taskKey: live.key }),
         quote: citation.quote,
         savedVersion: citation.version,
         version: live.version,

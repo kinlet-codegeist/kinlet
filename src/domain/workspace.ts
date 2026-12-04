@@ -25,9 +25,30 @@ export type Checkpoint = {
   finishedAt?: string;
   author: string;
   sources: SourceRef[];
+  recordedAt?: string;
+  sourceCheckpoints?: Record<string, string>;
+  limited?: boolean;
 };
-export type CheckpointSummary = Omit<Checkpoint, "sources"> & {
+export type CheckpointSummary = Omit<
+  Checkpoint,
+  "sources" | "sourceCheckpoints"
+> & {
   sourceCount: number;
+  automatic?: boolean;
+  activitySource?: {
+    kind: SourceRef["kind"];
+    title?: string;
+    taskKey?: string;
+  };
+};
+
+export type ProjectStateComparison = {
+  sources: Array<{
+    source: SourceRef;
+    label: string;
+    status: "changed" | "same" | "only_before" | "only_after" | "unavailable";
+  }>;
+  unavailable: number;
 };
 export type Coverage = {
   sources: Array<{
@@ -62,6 +83,7 @@ export type CitationReview = {
   required: boolean;
   source?: SourceRef;
   label?: string;
+  taskKey?: string;
   quote?: string;
   savedVersion?: string;
   version?: string;
@@ -116,6 +138,11 @@ export type RepairScope = {
   proposalId: string;
   source: SourceRef;
   field: ReviewField;
+};
+
+export type RepairEvidence = {
+  source: SourceRef;
+  earlierQuotes: Array<Pick<Citation, "quote" | "version">>;
 };
 
 export type Branch = {
@@ -191,6 +218,46 @@ export type ReviewChoice = {
     | "disputed"
     | "evidence_required";
 };
+export type PublishedEvidenceCheck = {
+  checkedAt: string;
+  checkpointId?: string;
+  evidence: CitationReview[];
+};
+
+export type DecisionRecheck = {
+  publicationId: string;
+  baseId?: string;
+  step: number;
+  task: SourceRef;
+  taskKey: string;
+  title: string;
+  field: ReviewField;
+  approvedAt: string;
+  approver?: string;
+  evidence: CitationReview[];
+};
+
+export type DecisionRecheckPage = {
+  hits: DecisionRecheck[];
+  sourceVersion?: string;
+  next: { at: string; id: string } | null;
+  sourceUnavailable?: boolean;
+};
+
+export type TaskReviewContext = {
+  task: { key: string; title: string; version: string };
+  pages: Array<{ id: string; title: string; version: string }>;
+  suggestionsIncomplete: boolean;
+};
+
+export type VerifiedRepair = {
+  source: SourceRef;
+  field: ReviewField;
+  label: string;
+  publicationId: string;
+  verifiedAt: string;
+};
+
 export type PublicationStep = {
   source: SourceRef;
   fields: ReviewField[];
@@ -205,6 +272,7 @@ export type PublicationStep = {
     | "source_changed";
   version?: string;
   citations?: Citation[];
+  approvalVersions?: Record<string, string>;
   previous?: string;
   checkedAt?: string;
 };
@@ -217,6 +285,7 @@ export type WorkspacePublication = {
   steps: PublicationStep[];
   fieldApproval?: boolean;
   approvalKey?: string;
+  heldAtApproval?: number;
 };
 
 export type WorkspaceRun = {

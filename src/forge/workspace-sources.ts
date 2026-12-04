@@ -11,6 +11,7 @@ export type UserApi = ReturnType<typeof api.asUser>;
 type JiraRecord = {
   id: string;
   key: string;
+  self?: string;
   fields: {
     project: { id: string };
     summary: string;

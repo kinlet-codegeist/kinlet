@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import api from "@forge/api";
 import Resolver, { type Request } from "@forge/resolver";
 import {
@@ -11,19 +12,24 @@ import {
   type Branch,
   type BranchRevision,
   type Checkpoint,
+  type CheckpointSummary,
   type DraftChange,
   type WorkspaceProposal,
   type WorkspacePublication,
   type WorkspaceRun,
   type Coverage,
   type Observation,
+  type ProjectStateComparison,
   type Scope,
+  type RepairEvidence,
+  type RepairScope,
   type SourceRef,
   type SourceVersion,
 } from "../domain/workspace";
 import {
   migrateWorkspace,
   projectStore,
+  projectStateSourceLimit,
   type WorkspaceStore,
 } from "./workspace-store";
 import {
@@ -37,6 +43,7 @@ import {
 } from "./workspace-sources";
 import {
   canSeeDraft,
+  checkCitations,
   sourceAccess,
   validateDraftEvidence,
 } from "./workspace-evidence";
@@ -130,8 +137,38 @@ export async function forEachBatch<T>(
   }
 }
 
-function checkpointSummary({ sources, ...checkpoint }: Checkpoint) {
-  return { ...checkpoint, sourceCount: sources.length };
+function automaticCapture(checkpoint: Checkpoint) {
+  return (
+    checkpoint.sources.length === 1 &&
+    /^Automatic (Jira|Confluence) capture$/.test(checkpoint.name)
+  );
+}
+
+function checkpointSummary({
+  sources,
+  sourceCheckpoints: _references,
+  ...checkpoint
+}: Checkpoint): CheckpointSummary {
+  return {
+    ...checkpoint,
+    sourceCount: sources.length,
+    automatic: automaticCapture({ ...checkpoint, sources }),
+  };
+}
+
+async function storedObservation(
+  actor: Actor,
+  checkpoint: Checkpoint,
+  source: SourceRef,
+) {
+  const baseId =
+    checkpoint.sourceCheckpoints?.[sourceKey(source)] ?? checkpoint.id;
+  return (
+    await actor.store.get<Observation>(
+      "observation",
+      observationId(baseId, source),
+    )
+  )?.data;
 }
 
 async function coverage(
@@ -144,12 +181,7 @@ async function coverage(
       visible.unavailable++;
       return;
     }
-    const captured = (
-      await actor.store.get<Observation>(
-        "observation",
-        observationId(checkpoint.id, source),
-      )
-    )?.data;
+    const captured = await storedObservation(actor, checkpoint, source);
     const label =
       captured?.status === "captured"
         ? captured.version.title + " (" + captured.version.key + ")"
@@ -196,12 +228,9 @@ command("workspace.checkpointHistory", async (actor, payload) => {
   await forEachBatch(
     page.entries.map(({ data }, index) => ({ data, index })),
     async ({ data, index }) => {
-      if (
-        !/^Automatic (Jira|Confluence) capture$/.test(data.name) ||
-        data.sources.length !== 1
-      )
-        return;
+      if (!automaticCapture(data)) return;
       const source = data.sources[0];
+      summaries[index].activitySource = { kind: source.kind };
       if (!(await canReadSource(actor.client, actor.project, source))) {
         summaries[index].name = `${data.name} · Source unavailable`;
         return;
@@ -210,9 +239,15 @@ command("workspace.checkpointHistory", async (actor, payload) => {
         "observation",
         observationId(data.id, source),
       );
-      if (saved?.data.status === "captured")
-        summaries[index].name =
-          `${saved.data.version.title} (${saved.data.version.key})`;
+      if (saved?.data.status === "captured") {
+        const { title, key } = saved.data.version;
+        summaries[index].name = `${title} (${key})`;
+        summaries[index].activitySource = {
+          kind: source.kind,
+          title,
+          taskKey: source.kind === "jira" ? key : undefined,
+        };
+      }
     },
   );
   return {
@@ -232,6 +267,106 @@ command("workspace.checkpointSummary", async (actor, payload) => {
   return checkpointSummary(checkpoint);
 });
 
+command("workspace.openProjectState", async (actor, payload) => {
+  const { data: anchor } = await required<Checkpoint>(
+    actor.store,
+    "checkpoint",
+    recordId(payload.captureId),
+  );
+  if (!anchor.finishedAt || !automaticCapture(anchor))
+    throw new Error("Choose a completed automatic capture from History.");
+
+  const hash = createHash("sha256")
+    .update("project-state:" + anchor.id)
+    .digest("hex");
+  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+  const existing = await actor.store.get<Checkpoint>("checkpoint", id);
+  if (existing) return checkpointSummary(existing.data);
+
+  const rows = await actor.store.recordedSourceCheckpoints(anchor.finishedAt);
+  const sources: SourceRef[] = [];
+  const sourceCheckpoints: Record<string, string> = {};
+  for (const row of rows.slice(0, projectStateSourceLimit)) {
+    const [kind, sourceId] = row.source_key.split(":");
+    const source = requireSource({ kind, id: sourceId });
+    sources.push(source);
+    sourceCheckpoints[sourceKey(source)] = recordId(row.checkpoint_id);
+  }
+  if (!sources.length)
+    throw new Error("No recorded source versions are available at that time.");
+  const saved: Checkpoint = {
+    id,
+    name: "Recorded project state",
+    author: actor.id,
+    startedAt: anchor.finishedAt,
+    finishedAt: anchor.finishedAt,
+    recordedAt: anchor.finishedAt,
+    sources,
+    sourceCheckpoints,
+    limited: rows.length > projectStateSourceLimit,
+  };
+  await actor.store.insert("checkpoint", id, saved);
+  return checkpointSummary(
+    (await required<Checkpoint>(actor.store, "checkpoint", id)).data,
+  );
+});
+
+command("workspace.compareProjectStates", async (actor, payload) => {
+  const [before, after] = await Promise.all(
+    [payload.baseId, payload.targetId].map(
+      async (id) =>
+        (await required<Checkpoint>(actor.store, "checkpoint", recordId(id)))
+          .data,
+    ),
+  );
+  if (!before.recordedAt || !after.recordedAt)
+    throw new Error("Choose two recorded project states.");
+  const older = new Set(before.sources.map(sourceKey));
+  const newer = new Set(after.sources.map(sourceKey));
+  const sources = new Map(
+    [...before.sources, ...after.sources].map((source) => [
+      sourceKey(source),
+      source,
+    ]),
+  );
+  const result: ProjectStateComparison = { sources: [], unavailable: 0 };
+  await forEachBatch([...sources], async ([key, source]) => {
+    if (!(await canReadSource(actor.client, actor.project, source))) {
+      result.unavailable++;
+      return;
+    }
+    const [a, b] = await Promise.all([
+      older.has(key) ? storedObservation(actor, before, source) : null,
+      newer.has(key) ? storedObservation(actor, after, source) : null,
+    ]);
+    const known = b?.status === "captured" ? b : a;
+    if (known?.status !== "captured") {
+      result.unavailable++;
+      return;
+    }
+    const status =
+      (older.has(key) && a?.status !== "captured") ||
+      (newer.has(key) && b?.status !== "captured")
+        ? "unavailable"
+        : !older.has(key)
+          ? "only_after"
+          : !newer.has(key)
+            ? "only_before"
+            : a?.status === "captured" &&
+                b?.status === "captured" &&
+                a.version.version === b.version.version
+              ? "same"
+              : "changed";
+    result.sources.push({
+      source,
+      label: `${known.version.title} (${known.version.key})`,
+      status,
+    });
+  });
+  result.sources.sort((a, b) => a.label.localeCompare(b.label));
+  return result;
+});
+
 command("workspace.load", async (actor) => {
   const store = actor.store;
   const scope = await store.get<Scope>("scope", scopeId);
@@ -244,7 +379,8 @@ command("workspace.load", async (actor) => {
       store.recent<WorkspaceRun>("run"),
     ]);
   const read = sourceAccess(actor);
-  const visibleProposals = await Promise.all(
+  const headsPromise = store.branchRevisionHeads(branches.map(({ id }) => id));
+  const visibleProposalsPromise = Promise.all(
     proposals.map(async ({ data }) => {
       const visible = (
         await Promise.all(
@@ -255,16 +391,24 @@ command("workspace.load", async (actor) => {
         id: data.id,
         name: visible ? data.name : "Review proposal",
         createdAt: data.createdAt,
+        ...(visible && { branchId: data.branchId, runId: data.runId }),
       };
     }),
   );
+  const [heads, visibleProposals] = await Promise.all([
+    headsPromise,
+    visibleProposalsPromise,
+  ]);
   return {
     canManage: actor.canManage,
     scope: scope
       ? { ...scope.data, sources: actor.canManage ? scope.data.sources : [] }
       : null,
     checkpoints: checkpoints.map((row) => checkpointSummary(row.data)),
-    branches: branches.map((row) => row.data),
+    branches: branches.map(({ data }) => ({
+      ...data,
+      revision: heads.get(data.id) ?? data.revision,
+    })),
     runs: runs.map(({ data }) => ({
       id: data.id,
       branchId: data.branchId,
@@ -339,6 +483,8 @@ export async function saveProjectCheckpoint(
 ) {
   const id = recordId(payload.requestId);
   const name = requireName(payload.name);
+  if (/^Automatic (Jira|Confluence) capture$/i.test(name))
+    throw new Error("Choose a different name for this milestone.");
   return saveCheckpoint(
     actor,
     id,
@@ -443,12 +589,7 @@ export async function observation(
     return { status: "unavailable" };
   if (!(await canReadSource(actor.client, actor.project, source)))
     return { status: "unavailable" };
-  const stored = (
-    await actor.store.get<Observation>(
-      "observation",
-      observationId(checkpoint.id, source),
-    )
-  )?.data;
+  const stored = await storedObservation(actor, checkpoint, source);
   if (stored?.status !== "captured") return stored ?? { status: "pending" };
   // A historical relationship can reveal a ticket whose permissions later changed.
   const { related: _related, ...version } = stored.version;
@@ -530,6 +671,46 @@ export async function branchState(actor: Actor, id: string) {
   return { branch, base, head: head?.data };
 }
 
+async function repairEvidenceContext(
+  actor: Actor,
+  repair: RepairScope,
+  base: Checkpoint,
+): Promise<RepairEvidence | undefined> {
+  const original = await actor.store.get<WorkspaceProposal>(
+    "proposal",
+    repair.proposalId,
+  );
+  const change = original?.data.changes.find(
+    (item) => sourceKey(item.source) === sourceKey(repair.source),
+  );
+  const citations =
+    change?.citations?.[repair.field]?.filter(({ required }) => required) ?? [];
+  // Use the repair's saved versions so a later source edit cannot change
+  // which requirement we suggest. observation also checks current access.
+  const reads = new Map<string, Promise<Observation>>();
+  const findings = await checkCitations(citations, async (source) => {
+    const key = sourceKey(source);
+    const saved = reads.get(key) ?? observation(actor, base, source);
+    reads.set(key, saved);
+    const result = await saved;
+    return result.status === "captured" ? result.version : undefined;
+  });
+  if (findings.some(({ status }) => status === "unavailable")) return;
+  const changed = citations.filter(
+    (_, index) => findings[index].status !== "current",
+  );
+  const suggested = changed[0]?.source;
+  if (
+    !suggested ||
+    changed.some(({ source }) => sourceKey(source) !== sourceKey(suggested))
+  )
+    return;
+  return {
+    source: suggested,
+    earlierQuotes: changed.map(({ quote, version }) => ({ quote, version })),
+  };
+}
+
 command("workspace.branch", async (actor, payload) => {
   const { branch, base, head } = await branchState(
     actor,
@@ -543,15 +724,24 @@ command("workspace.branch", async (actor, payload) => {
         accessible.add(sourceKey(change.source));
     });
   }
+  const repair = branch.repair;
+  const [revisions, repairEvidence] = await Promise.all([
+    actor.store.revisionList("revision", branch.id),
+    repair && accessible.has(sourceKey(repair.source))
+      ? repairEvidenceContext(actor, repair, base)
+      : undefined,
+  ]);
   return {
     branch: { ...branch, revision: head?.revision ?? 0 },
     base: checkpointSummary(base),
     changes:
       head?.changes.filter(({ source }) => accessible.has(sourceKey(source))) ??
       [],
-    revisions: (await actor.store.revisionList("revision", branch.id)).map(
-      (row) => ({ revision: row.seq, createdAt: row.ordered_at }),
-    ),
+    revisions: revisions.map((row) => ({
+      revision: row.seq,
+      createdAt: row.ordered_at,
+    })),
+    ...(repairEvidence && { repairEvidence }),
   };
 });
 
