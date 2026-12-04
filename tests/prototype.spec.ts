@@ -52,7 +52,7 @@ test("complete checkpoint, editable branch, context, sample agent, and publicati
     page.getByRole("heading", { name: "Guest flow experiment", exact: true }),
   ).toBeVisible();
   await page
-    .getByLabel("Artifact title")
+    .getByLabel("Title")
     .fill("Checkout with a welcoming guest journey");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await page
@@ -241,7 +241,7 @@ test("unavailable AI preserves the manual review path and source restrictions ar
   await page
     .getByRole("button", { name: "Sample workspace", exact: true })
     .click();
-  await page.getByRole("switch", { name: /AI unavailable/ }).check();
+  await page.getByRole("switch", { name: /Sample assistant unavailable/ }).check();
   await page
     .getByRole("switch", { name: /A source becomes unavailable/ })
     .check();

@@ -18,6 +18,8 @@ const fixture = vi.hoisted(() => ({
   db: null as DatabaseSync | null,
   jira: vi.fn(),
   confluence: vi.fn(),
+  appContext: vi.fn(),
+  sqlRequests: 0,
 }));
 vi.mock("@forge/sql", () => ({
   default: {
@@ -29,10 +31,11 @@ vi.mock("@forge/sql", () => ({
           return this;
         },
         async execute() {
+          fixture.sqlRequests++;
           if (/\bLIMIT\s+\?/i.test(query))
             throw new Error("Forge SQL does not accept a parameter in LIMIT");
           const statement = fixture.db!.prepare(query);
-          if (query.startsWith("SELECT"))
+          if (query.startsWith("SELECT") || query.startsWith("WITH "))
             return { rows: statement.all(...args) };
           return { rows: { affectedRows: statement.run(...args).changes } };
         },
@@ -55,6 +58,7 @@ vi.mock("@forge/api", () => ({
       requestConfluence: fixture.confluence,
     }),
   },
+  getAppContext: fixture.appContext,
   route: (parts: TemplateStringsArray, ...values: string[]) =>
     parts
       .map(
@@ -116,8 +120,32 @@ function send<T = any>(
 }
 
 beforeEach(() => {
+  fixture.appContext.mockReturnValue({});
   fixture.db?.close();
   fixture.db = new DatabaseSync(":memory:");
+  fixture.sqlRequests = 0;
+  fixture.db.function("JSON_UNQUOTE", (value) => {
+    // SQLite extracts JSON booleans as integers. Forge SQL uses JSON text.
+    if (value === 1) return "true";
+    if (value === 0) return "false";
+    return value;
+  });
+  fixture.db.function("JSON_CONTAINS", (payload, candidate, path) => {
+    function contains(target: unknown, lookup: unknown): boolean {
+      if (Array.isArray(lookup))
+        return Array.isArray(target) && lookup.every((item) => target.some((value) => contains(value, item)));
+      if (Array.isArray(target)) return target.some((value) => contains(value, lookup));
+      if (lookup && typeof lookup === "object")
+        return !!target && typeof target === "object" &&
+          Object.entries(lookup).every(([key, value]) => contains((target as Record<string, unknown>)[key], value));
+      return target === lookup;
+    }
+    expect(path).toBe("$.steps");
+    return Number(contains(JSON.parse(String(payload)).steps, JSON.parse(String(candidate))));
+  });
+  fixture.db.function("JSON_LENGTH", (value) =>
+    typeof value === "string" ? JSON.parse(value).length : null,
+  );
   fixture.db.exec(
     `CREATE TABLE kinlet_workspace(project_id TEXT, kind TEXT, id TEXT, group_id TEXT, seq INTEGER, ordered_at TEXT, payload TEXT, PRIMARY KEY(project_id,kind,id))`,
   );
@@ -325,6 +353,61 @@ describe("shared project workspace", () => {
       lastSuccessfulSync: expect.any(String),
     });
   });
+  it("completes Jira-only tracking and preserves errors for connected Confluence", async () => {
+    const jira = fixture.jira.getMockImplementation()!;
+    fixture.jira.mockImplementation(
+      async (path: string, request?: RequestInit) => {
+        if (path.startsWith("/rest/api/3/search/jql"))
+          return Response.json({ issues: [{ id: "101" }], isLast: true });
+        if (path === "/rest/api/3/project/99")
+          return Response.json({ key: "PAY" });
+        return jira(path, request);
+      },
+    );
+    fixture.confluence.mockClear();
+    fixture.confluence.mockImplementation(
+      async () => new Response(null, { status: 403 }),
+    );
+    const jiraContext = { toString: () => "ari:cloud:jira::site/test" };
+    const confluenceContext = {
+      toString: () => "ari:cloud:confluence::site/test",
+    };
+    fixture.appContext.mockReturnValue({
+      installation: { contexts: [jiraContext] },
+    });
+    await send("enableTracking");
+    expect(await send("trackingStatus")).toMatchObject({
+      phase: "issues",
+      lastSuccessfulSync: expect.any(String),
+      lastSyncCounts: { issues: 1, pages: 0, additional: 0 },
+    });
+    expect(fixture.confluence).not.toHaveBeenCalled();
+    expect((await send("checkpointHistory")).checkpoints).toHaveLength(1);
+
+    fixture.appContext.mockReturnValue({
+      installation: { contexts: [jiraContext, confluenceContext] },
+    });
+    await send("retryTracking");
+    await send("retryTracking");
+    expect(await send("trackingStatus")).toMatchObject({
+      phase: "pages",
+      lastError:
+        "Confluence space discovery is unavailable. Check access and retry.",
+    });
+
+    fixture.appContext.mockReturnValue({
+      installation: { contexts: [jiraContext] },
+    });
+    await send("retryTracking");
+    const recovered = await send("trackingStatus");
+    expect(recovered).toMatchObject({
+      phase: "issues",
+      lastSyncCounts: { issues: 1, pages: 0, additional: 0 },
+    });
+    expect(recovered.lastError).toBeUndefined();
+    expect((await send("checkpointHistory")).checkpoints).toHaveLength(1);
+  });
+
   it("reconciles bounded Jira and Confluence pages, retaining prior versions without duplicates", async () => {
     const jira = fixture.jira.getMockImplementation()!;
     const confluence = fixture.confluence.getMockImplementation()!;
@@ -373,6 +456,80 @@ describe("shared project workspace", () => {
     await send("disableTracking");
     expect(await send("trackingStatus")).toMatchObject({ enabled: false });
   });
+  it("uses one SQL request when no scan is due and resumes hourly fallback", async () => {
+    const jira = fixture.jira.getMockImplementation()!;
+    fixture.jira.mockImplementation(async (path, request) =>
+      path.startsWith("/rest/api/3/search/jql")
+        ? Response.json({ issues: [{ id: "101" }], isLast: true })
+        : jira(path, request),
+    );
+    fixture.appContext.mockReturnValue({
+      installation: { contexts: ["ari:cloud:jira::site/test"] },
+    });
+    const verifyIdleTick = async () => {
+      const requests = fixture.sqlRequests;
+      fixture.jira.mockClear();
+      await reconcileAllTracking();
+      expect(fixture.sqlRequests - requests).toBe(1);
+      expect(fixture.jira).not.toHaveBeenCalled();
+    };
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+      await verifyIdleTick();
+      await send("enableTracking");
+      vi.setSystemTime(new Date("2026-11-30T12:05:00.000Z"));
+      await verifyIdleTick();
+      vi.setSystemTime(new Date("2026-11-30T13:00:00.000Z"));
+      await reconcileAllTracking();
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSuccessfulSync: "2026-11-30T13:00:00.000Z",
+      });
+      expect((await send("checkpointHistory")).checkpoints).toHaveLength(1);
+      await send("disableTracking");
+      vi.setSystemTime(new Date("2026-11-30T14:00:00.000Z"));
+      await verifyIdleTick();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("backs off errors without delaying a manual retry or the next unfinished phase", async () => {
+    const jira = fixture.jira.getMockImplementation()!;
+    fixture.jira.mockImplementation(async (path, request) => {
+      if (path.startsWith("/rest/api/3/search/jql"))
+        return Response.json({ issues: [{ id: "101" }], isLast: true });
+      if (path === "/rest/api/3/project/99") return Response.json({ key: "PAY" });
+      return jira(path, request);
+    });
+    fixture.confluence.mockResolvedValue(new Response(null, { status: 403 }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+      await send("enableTracking");
+      await reconcileAllTracking();
+      expect(await send("trackingStatus")).toMatchObject({ phase: "pages", lastError: expect.any(String) });
+
+      vi.setSystemTime(new Date("2026-11-30T12:05:00.000Z"));
+      fixture.confluence.mockClear();
+      const requests = fixture.sqlRequests;
+      await reconcileAllTracking();
+      expect(fixture.sqlRequests - requests).toBe(1);
+      expect(fixture.confluence).not.toHaveBeenCalled();
+
+      fixture.confluence.mockImplementation(async () => Response.json({ results: [] }));
+      await send("retryTracking");
+      expect(await send("trackingStatus")).toMatchObject({ phase: "linked" });
+      await reconcileAllTracking();
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSuccessfulSync: "2026-11-30T12:05:00.000Z",
+      });
+      expect((await send("trackingStatus")).lastError).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("deduplicates retried source versions and preserves older captures for branches", async () => {
     const actor = await authorizeProject("99", "reviewer");
     const first = await captureAutomaticSource(actor, page);
@@ -401,6 +558,84 @@ describe("shared project workspace", () => {
       (await send("coverage", { checkpointId: first.id })).unavailable,
     ).toBe(1);
   });
+  it("pins readable Jira and Confluence observations at the chosen time without copying bodies", async () => {
+    const actor = await authorizeProject("99", "reviewer");
+    await captureAutomaticSource(actor, { kind: "jira", id: "101" });
+    const old = await captureAutomaticSource(actor, page);
+    const initial = await send("openProjectState", { captureId: old.id });
+    expect(initial.sourceCount).toBe(2);
+    expect(initial).not.toHaveProperty("sourceCheckpoints");
+    await expect(
+      send("openProjectState", { captureId: old.id }, "reviewer", "98"),
+    ).rejects.toThrow(/unavailable/);
+
+    pageVersion++;
+    pageBody = adf("Guest checkout is now allowed.");
+    const fresh = await captureAutomaticSource(actor, page);
+    const currentState = await send("openProjectState", {
+      captureId: fresh.id,
+    });
+    expect(await send("openProjectState", { captureId: old.id })).toEqual(
+      initial,
+    );
+    expect(
+      fixture
+        .db!.prepare(
+          "SELECT COUNT(*) AS total FROM kinlet_workspace WHERE kind = 'observation'",
+        )
+        .get(),
+    ).toMatchObject({ total: 3 });
+    expect(
+      (
+        await send("compareProjectStates", {
+          baseId: initial.id,
+          targetId: currentState.id,
+        })
+      ).sources,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: ticket, status: "same" }),
+        expect.objectContaining({ source: page, status: "changed" }),
+      ]),
+    );
+
+    const branchId = crypto.randomUUID();
+    await send("createBranch", {
+      checkpointId: initial.id,
+      requestId: branchId,
+      name: "Earlier context",
+    });
+    const runId = crypto.randomUUID();
+    await send("openRun", {
+      branchId,
+      requestId: runId,
+      expectedRevision: 0,
+      objective: "Review checkout",
+    });
+    const args = { projectId: "99", runId };
+    const principal = { principal: { accountId: "reviewer" } };
+    expect(
+      JSON.parse(
+        await toolReadContext(
+          { ...args, sourceKind: "confluence", sourceId: page.id },
+          principal,
+        ),
+      ),
+    ).toMatchObject({ body: "Checkout plan text.", version: "1" });
+    allowedPage = false;
+    expect(JSON.parse(await toolReadContext(args, principal))).toMatchObject({
+      sources: [expect.objectContaining({ source: ticket })],
+      run: { sources: [ticket] },
+      unavailable: 1,
+    });
+    expect(
+      await send("compareProjectStates", {
+        baseId: initial.id,
+        targetId: currentState.id,
+      }),
+    ).toMatchObject({ unavailable: 1 });
+  });
+
   it("pages project checkpoint history without skipping captures with the same timestamp", async () => {
     const ids = Array.from({ length: 31 }, () => crypto.randomUUID());
     const timestamp = "2026-11-24T12:00:00.000Z";
@@ -750,9 +985,371 @@ describe("shared project workspace", () => {
     },
   );
 
-  it("holds the dependent field and safely publishes an independent field of the same Jira ticket", async () => {
+  it("exposes a new exception for comparison when the exact quote still matches", async () => {
+    pageBody = adf("Retry the same order.");
+    const { checkpointId, branchId } = await savedBranch();
+    await send("saveDraft", {
+      branchId,
+      expectedRevision: 0,
+      requestId: crypto.randomUUID(),
+      change: {
+        source: ticket,
+        title: "Always reuse the original order",
+        citations: {
+          title: [
+            { source: page, quote: "Retry the same order.", required: true },
+          ],
+        },
+      },
+    });
+    const proposalId = crypto.randomUUID();
+    await send("submitProposal", {
+      branchId,
+      expectedRevision: 1,
+      requestId: proposalId,
+      name: "Checkout payment retries",
+    });
+    pageVersion++;
+    pageBody = adf(
+      "Retry the same order. Exception: PayPal retries during a dispute must create a new order.",
+    );
+
+    const result = await send("previewProposal", { proposalId });
+    expect(result.choices).toMatchObject([
+      {
+        field: "title",
+        available: true,
+        citations: [
+          {
+            status: "current",
+            quote: "Retry the same order.",
+            savedVersion: "1",
+            version: "2",
+          },
+        ],
+      },
+    ]);
+    expect(
+      await send("compare", { baseId: checkpointId, source: page }),
+    ).toMatchObject({
+      saved: {
+        status: "captured",
+        version: { version: "1", body: adf("Retry the same order.") },
+      },
+      current: { status: "captured", version: { version: "2", body: pageBody } },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("finds verified approvals that cite a changed page and opens one follow-up", async () => {
+    pageBody = adf("Retry the same order.");
+    const { checkpointId, branchId } = await savedBranch();
+    await send("saveDraft", {
+      branchId, expectedRevision: 0, requestId: crypto.randomUUID(),
+      change: {
+        source: ticket, title: "Check the payment retry", body: "Retry the same order.",
+        citations: { body: [{ source: page, quote: "Retry the same order.", required: true }] },
+      },
+    });
+    const proposalId = crypto.randomUUID();
+    await send("submitProposal", {
+      branchId, expectedRevision: 1, requestId: proposalId, name: "Payment retry checks",
+    });
+    pageBody = adf("Store policy. Retry the same order.");
+    pageVersion++;
+    const { choices } = await send("previewProposal", { proposalId });
+    const { id: publicationId } = await send("approve", {
+      proposalId, requestId: crypto.randomUUID(), selection: choices, reason: "Both checks are useful.",
+    });
+    const recheck = { checkpointId, source: page };
+    expect((await send("recheckDecisions", recheck)).hits).toEqual([]);
+    await send("publishNext", { publicationId });
+    await send("publishNext", { publicationId });
+    expect((await send("recheckDecisions", recheck)).hits).toEqual([]);
+
+    pageBody = adf("Retry the same order. Exception: disputes use a new order.");
+    pageVersion++;
+    const results = await send("recheckDecisions", recheck);
+    expect(results).toMatchObject({
+      hits: [{
+        publicationId, baseId: checkpointId, field: "body", taskKey: "PAY-1", approver: "you",
+        evidence: [{ status: "current", savedVersion: "1", version: "3" }],
+      }],
+      next: null,
+    });
+    expect(results.hits).toHaveLength(1);
+    const follow = { ...recheck, publicationId, step: results.hits[0].step, requestId: crypto.randomUUID() };
+    const branch = await send("followUpRecheck", follow);
+    expect(await send("followUpRecheck", follow)).toEqual(branch);
+    expect(await send("branch", { branchId: branch.id })).toMatchObject({ changes: [] });
+    expect(writes).toEqual(["Jira", "Jira"]);
+
+    pageBody = adf("Retries use a new order.");
+    pageVersion++;
+    expect((await send("recheckDecisions", recheck)).hits[0].evidence).toMatchObject([
+      { status: "changed" },
+    ]);
+    allowedPage = false;
+    expect(await send("recheckDecisions", recheck)).toEqual({
+      hits: [], next: null, sourceUnavailable: true,
+    });
+    await expect(send("followUpRecheck", follow)).rejects.toThrow(/unavailable/);
+  });
+
+  it("prepares stable Codex context from a Jira task and its readable linked requirements", async () => {
+    const jira = fixture.jira.getMockImplementation()!;
+    fixture.jira.mockImplementation(async (path, request) => {
+      if (path === sourceIssue + "/remotelink")
+        return Response.json([
+          { object: { url: "https://kinlet-test.atlassian.net/wiki/spaces/PAY/pages/201/Policy" } },
+          { object: { url: "https://kinlet-test.atlassian.net/wiki/spaces/PAY/pages/202/Restricted" } },
+          { object: { url: "https://other.atlassian.net/wiki/spaces/PAY/pages/203/Unrelated" } },
+        ]);
+      const response = await jira(path, request);
+      if (!path.startsWith(sourceIssue + "?") || !response.ok) return response;
+      return Response.json({
+        ...(await response.json()),
+        self: "https://kinlet-test.atlassian.net/rest/api/3/issue/101",
+      });
+    });
+    const context = await send("taskReviewContext", { issueId: ticket.id });
+    expect(context).toMatchObject({
+      task: { key: "PAY-1" },
+      pages: [{ id: "201", version: "1" }],
+      suggestionsIncomplete: true,
+    });
+    const prepare = {
+      issueId: ticket.id, version: context.task.version, pages: [{ id: "201", version: "1" }],
+      objective: "Check the payment retry", requestId: crypto.randomUUID(),
+    };
+    await expect(send("prepareTaskReview", { ...prepare, pages: [{ id: "203", version: "1" }] }))
+      .rejects.toThrow(/links changed/);
+    await expect(send("taskReviewContext", { issueId: ticket.id }, "reviewer", "98"))
+      .rejects.toThrow(/unavailable in this project/);
+    const first = await send("prepareTaskReview", prepare);
+    pageVersion++;
+    expect(await send("prepareTaskReview", prepare)).toEqual(first);
+    await expect(send("prepareTaskReview", { ...prepare, requestId: crypto.randomUUID() }))
+      .rejects.toThrow(/requirement changed/);
+    const saved = await send("context", { runId: first.id, source: page });
+    expect(saved).toMatchObject({ status: "captured", version: "1" });
+    allowedPage = false;
+    await expect(send("prepareTaskReview", prepare)).rejects.toThrow(/no longer available/);
+    const taskOnly = await send("prepareTaskReview", { ...prepare, pages: [], requestId: crypto.randomUUID() });
+    expect(await send("context", { runId: taskOnly.id })).toMatchObject({
+      sources: [{ source: ticket }],
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("records held edits at approval and links the repair receipt after verification", async () => {
     pageBody = adf("Sign-in is required. Retry the same order.");
     const { branchId } = await savedBranch();
+    await send("saveDraft", {
+      branchId,
+      expectedRevision: 0,
+      requestId: crypto.randomUUID(),
+      change: {
+        source: ticket,
+        title: "Require sign-in",
+        body: "Retry the same order.",
+        citations: {
+          title: [
+            { source: page, quote: "Sign-in is required.", required: true },
+          ],
+          body: [
+            { source: page, quote: "Retry the same order.", required: true },
+          ],
+        },
+      },
+    });
+    const proposalId = crypto.randomUUID();
+    await send("submitProposal", {
+      branchId,
+      expectedRevision: 1,
+      requestId: proposalId,
+      name: "Checkout acceptance",
+    });
+    pageVersion++;
+    pageBody = adf("Sign-in is optional. Retry the same order.");
+    const { choices } = await send("previewProposal", { proposalId });
+    const { id: publicationId } = await send("approve", {
+      proposalId,
+      requestId: crypto.randomUUID(),
+      selection: choices.filter(
+        ({ available }: { available: boolean }) => available,
+      ),
+      reason: "Keep the payment retry test.",
+    });
+    expect(await send("publication", { publicationId })).toMatchObject({
+      heldAtApproval: 1,
+      steps: [{ field: "body", status: "pending" }],
+    });
+
+    pageVersion++;
+    pageBody = adf("Sign-in is required. Retry the same order.");
+    expect(await send("publishNext", { publicationId })).toMatchObject({
+      done: true,
+      status: "applied",
+    });
+    expect(await send("publication", { publicationId })).toMatchObject({
+      heldAtApproval: 1,
+      steps: [{ field: "body", status: "applied" }],
+    });
+    expect(
+      (await send("previewProposal", { proposalId })).choices,
+    ).toMatchObject([{ field: "title", available: true }]);
+    expect(jiraTitle).toBe("Checkout");
+    expect(writes).toEqual(["Jira"]);
+
+    pageVersion++;
+    pageBody = adf("Sign-in is optional. Retry the same order.");
+    async function prepareRepair(parent: string, quote: string, title: string) {
+      const parentReview = await send("previewProposal", { proposalId: parent });
+      expect(parentReview.choices).toMatchObject([
+        { field: "title", hold: "evidence_changed" },
+      ]);
+      const branch = await send("repair", {
+        proposalId: parent,
+        fieldId: parentReview.choices[0].id,
+      });
+      await send("saveDraft", {
+        branchId: branch.id,
+        expectedRevision: 1,
+        requestId: crypto.randomUUID(),
+        change: {
+          source: ticket,
+          title,
+          citations: { title: [{ source: page, quote, required: true }] },
+        },
+      });
+      const repairProposalId = crypto.randomUUID();
+      await send("submitProposal", {
+        branchId: branch.id,
+        expectedRevision: 2,
+        requestId: repairProposalId,
+        name: title,
+      });
+      const review = await send("previewProposal", {
+        proposalId: repairProposalId,
+      });
+      const receipt = await send("approve", {
+        proposalId: repairProposalId,
+        requestId: crypto.randomUUID(),
+        selection: review.choices,
+        reason: "Use the revised checkout requirement.",
+      });
+      return { proposalId: repairProposalId, publicationId: receipt.id };
+    }
+
+    const first = await prepareRepair(
+      proposalId,
+      "Sign-in is optional.",
+      "Verify guest checkout",
+    );
+    const pending = await send("previewProposal", { proposalId });
+    expect(pending.choices).toMatchObject([
+      { field: "title", hold: "evidence_changed" },
+    ]);
+    expect(pending).not.toHaveProperty("repairs");
+    pageVersion++;
+    pageBody = adf("Guest payment retries are allowed. Retry the same order.");
+    expect(
+      await send("publishNext", { publicationId: first.publicationId }),
+    ).toMatchObject({ status: "source_changed" });
+
+    const second = await prepareRepair(
+      first.proposalId,
+      "Guest payment retries are allowed.",
+      "Verify guest payment retries",
+    );
+    const { publicationId: repairReceiptId } = second;
+    expect(
+      await send("publishNext", { publicationId: repairReceiptId }),
+    ).toMatchObject({ status: "applied" });
+    expect(
+      await send("previewProposal", { proposalId: first.proposalId }),
+    ).toMatchObject({
+      choices: [],
+      repairs: [{ field: "title", publicationId: repairReceiptId }],
+    });
+    expect(await send("previewProposal", { proposalId })).toMatchObject({
+      choices: [],
+      repairs: [
+        {
+          field: "title",
+          source: ticket,
+          label: "Verify guest payment retries",
+          publicationId: repairReceiptId,
+          verifiedAt: expect.any(String),
+        },
+      ],
+    });
+    expect(jiraBody).toEqual(adf("Retry the same order."));
+    expect(writes).toEqual(["Jira", "Jira"]);
+
+    allowedPage = false;
+    expect(await send("publication", { publicationId })).not.toHaveProperty(
+      "heldAtApproval",
+    );
+    const restricted = await send("previewProposal", { proposalId });
+    expect(restricted).not.toHaveProperty("repairs");
+    expect(restricted.choices).toMatchObject([
+      { field: "title", hold: "evidence_unavailable", proposed: "" },
+    ]);
+  });
+
+  it("lets the reviewer choose evidence when two sources caused a hold", async () => {
+    pageBody = adf("Sign-in is required.");
+    const { branchId } = await savedBranch();
+    await send("saveDraft", {
+      branchId,
+      expectedRevision: 0,
+      requestId: crypto.randomUUID(),
+      change: {
+        source: ticket,
+        body: "Test checkout with a signed-in shopper.",
+        citations: {
+          body: [
+            { source: ticket, quote: "Checkout", required: true },
+            { source: page, quote: "Sign-in is required.", required: true },
+          ],
+        },
+      },
+    });
+    const proposalId = crypto.randomUUID();
+    await send("submitProposal", {
+      branchId,
+      expectedRevision: 1,
+      requestId: proposalId,
+      name: "Signed-in checkout test",
+    });
+    jiraTitle = "Guest checkout";
+    pageBody = adf("Sign-in is optional.");
+    pageVersion++;
+    const { choices } = await send("previewProposal", { proposalId });
+    expect(choices[0]).toMatchObject({
+      hold: "evidence_changed",
+      citations: [{ status: "changed" }, { status: "changed" }],
+    });
+    const repair = await send("repair", { proposalId, fieldId: choices[0].id });
+    expect(
+      (await send("branch", { branchId: repair.id })).repairEvidence,
+    ).toBeUndefined();
+  });
+
+  it("holds the dependent field and safely publishes an independent field of the same Jira ticket", async () => {
+    pageBody = adf("Sign-in is required. Retry the same order.");
+    const actor = await authorizeProject("99", "reviewer");
+    await captureAutomaticSource(actor, { kind: "jira", id: "101" });
+    const capture = await captureAutomaticSource(actor, page);
+    const state = await send("openProjectState", { captureId: capture.id });
+    const branchId = crypto.randomUUID();
+    await send("createBranch", {
+      checkpointId: state.id,
+      requestId: branchId,
+      name: "Checkout requirement as recorded",
+    });
     await send("saveDraft", {
       branchId,
       expectedRevision: 0,
@@ -813,6 +1410,20 @@ describe("shared project workspace", () => {
     expect(jiraBody).toEqual(adf("Retry the same order."));
     const fieldId = updated.choices[0].id;
     const repair = await send("repair", { proposalId, fieldId });
+    const expectedRepairEvidence = {
+      source: page,
+      earlierQuotes: [{ quote: "Sign-in is required.", version: "1" }],
+    };
+    expect(await send("branch", { branchId: repair.id })).toMatchObject({
+      repairEvidence: expectedRepairEvidence,
+    });
+    pageVersion++;
+    pageBody = adf("Sign-in is required. Retry the same order.");
+    expect(await send("branch", { branchId: repair.id })).toMatchObject({
+      repairEvidence: expectedRepairEvidence,
+    });
+    pageVersion++;
+    pageBody = adf("Sign-in is optional. Retry the same order.");
     expect(await send("repair", { proposalId, fieldId })).toMatchObject({
       id: repair.id,
     });
@@ -886,6 +1497,9 @@ describe("shared project workspace", () => {
       }),
     ).rejects.toThrow(/assigned record and field/);
     allowedPage = false;
+    expect(
+      (await send("branch", { branchId: repair.id })).repairEvidence,
+    ).toBeUndefined();
     await expect(send("repair", { proposalId, fieldId })).rejects.toThrow(
       /Restore access/,
     );
@@ -1388,6 +2002,11 @@ describe("shared project workspace", () => {
         (step: { status: string }) => step.status,
       ),
     ).toEqual(["applied", "verification_required"]);
+    const interrupted = await send("publication", { publicationId });
+    expect(interrupted.steps[0].verifiedChanges).toEqual([
+      { field: "title", value: "Guest checkout" },
+    ]);
+    expect(interrupted.steps[1]).not.toHaveProperty("verifiedChanges");
     fixture.db!.exec(
       "UPDATE kinlet_workspace SET payload = json_set(payload,'$.checkedAt',0) WHERE kind = 'publish-lock'",
     );
@@ -1401,6 +2020,11 @@ describe("shared project workspace", () => {
     const result = await send("capturePublished", { publicationId });
     expect(result.id).toBe(publicationId);
     expect(pageTitle).toBe("Guest checkout plan");
+    allowedPage = false;
+    const limited = await send("publication", { publicationId });
+    expect(limited.steps[1]).not.toHaveProperty("verifiedChanges");
+    expect(limited.steps[1]).toMatchObject({ label: "Source unavailable" });
+    allowedPage = true;
     expect(
       (await send("searchApprovals", { query: "guests" })).hits[0]
         .publicationId,
@@ -1680,4 +2304,41 @@ describe("shared project workspace", () => {
       sourceCount: 6,
     });
   });
+});
+
+it("shows the newest saved branch revision in the workspace summary", async () => {
+  const account = "reviewer";
+  const actor = await authorizeProject("99", account);
+  const branchId = "1d83eb46-7c0a-4afe-b756-5cbe55ef213a";
+  await actor.store.insert("branch", branchId, {
+    id: branchId,
+    name: "Checkout review",
+    checkpointId: branchId,
+    createdAt: "2026-11-26T22:00:00.000Z",
+    revision: 0,
+  });
+  await actor.store.insert(
+    "revision",
+    branchId + ":1",
+    { revision: 1 },
+    branchId,
+    1,
+  );
+  await actor.store.insert(
+    "revision",
+    branchId + ":2",
+    { revision: 2 },
+    branchId,
+    2,
+  );
+  const other = await authorizeProject("98", account);
+  await other.store.insert(
+    "revision",
+    branchId + ":3",
+    { revision: 3 },
+    branchId,
+    3,
+  );
+  const workspace = await send("load");
+  expect(workspace.branches).toMatchObject([{ id: branchId, revision: 2 }]);
 });

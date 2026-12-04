@@ -1,0 +1,541 @@
+// Browser regression fixture for the Forge Custom UI. It is excluded from app builds.
+import { defaultReviewTemplates } from "../../src/domain/workspace";
+import type {
+  DraftChange,
+  PublicationStep,
+  ReviewChoice,
+  SourceRef,
+} from "../../src/domain/workspace";
+
+const fixture = new URLSearchParams(location.search).get("fixture");
+const isEmpty = fixture === "empty" || fixture === "member";
+const at = "2026-11-26T20:16:52-06:00";
+const project = { id: "10205", key: "NOVA" };
+const task = { kind: "jira", id: "10411" } as const;
+const policy = { kind: "confluence", id: "3866949" } as const;
+const taskTitle = "Test payment failures";
+const paid =
+  "Orders must only be marked as paid after successful payment confirmation.";
+const signIn = "Shoppers must sign in before checkout.";
+const guest = "Shoppers may check out as guests.";
+const retry = "Every payment retry must reuse the original order.";
+const retryException =
+  "Exception: PayPal retries during a dispute must create a new order.";
+const noDuplicate = "Payment retries must never create duplicate charges.";
+const body = "Verify checkout errors and recovery.";
+const retryCheck =
+  "A failed PayPal payment can be retried on the same order without a duplicate charge.";
+const oldTitle = "Verify payment retries after shopper sign-in";
+const newTitle = "Verify a guest can retry a failed PayPal payment";
+const policyTitle = "Nova Commerce — Product Requirements";
+const proposalName = "Nova checkout — eligibility and payment retry";
+const milestone = {
+  id: "recorded-nova",
+  name: "Recorded project state",
+  recordedAt: at,
+  startedAt: at,
+  finishedAt: at,
+  sourceCount: 2,
+};
+const older = {
+  ...milestone,
+  id: "older-nova",
+  recordedAt: "2026-11-24T13:25:00-06:00",
+};
+const automatic = {
+  id: "auto",
+  name: "Test payment failures (NOVA-6)",
+  startedAt: at,
+  finishedAt: at,
+  sourceCount: 1,
+  automatic: true,
+  activitySource: { kind: "jira", title: taskTitle, taskKey: "NOVA-6" },
+};
+const branch = {
+  id: "nova-branch",
+  name: "Nova checkout review",
+  checkpointId: milestone.id,
+  createdAt: at,
+  revision: 1,
+};
+const repairCheckpoint = {
+  ...milestone,
+  id: "repair-start",
+  name: "Revise held title",
+};
+const repairBranch = {
+  ...branch,
+  id: "repair",
+  name: "Revise held title",
+  checkpointId: repairCheckpoint.id,
+  repair: { source: task, field: "title", proposalId: "proposal" },
+};
+const run = { id: "nova-run", branchId: branch.id, createdAt: at };
+const sources = [
+  { source: task, label: taskTitle + " (NOVA-6)", status: "captured" },
+  {
+    source: policy,
+    label: policyTitle + " (" + policy.id + ")",
+    status: "captured",
+  },
+];
+let tracking = !isEmpty;
+let synced = !isEmpty && fixture !== "syncing";
+let checks = 0;
+let revision = 1;
+let repairDraft: DraftChange = { source: task, title: oldTitle };
+let chosen: string[] = [];
+let stepStatus: PublicationStep["status"] =
+  fixture === "verified"
+    ? "applied"
+    : fixture === "verify"
+      ? "verification_required"
+      : "pending";
+
+const calls: Array<{ action: string; payload: Record<string, unknown> }> = [];
+Object.assign(window, { kinletFixtureCalls: calls });
+
+const cite = {
+  required: true,
+  source: policy,
+  label: policyTitle,
+  savedVersion: "6",
+  version: "7",
+};
+const title: ReviewChoice = {
+  id: "title",
+  source: task,
+  label: taskTitle,
+  field: "title",
+  base: taskTitle,
+  current: taskTitle,
+  proposed: oldTitle,
+  conflict: false,
+  available: false,
+  hold: "evidence_changed",
+  evidence: "title-evidence",
+  citations: [{ ...cite, status: "changed", quote: signIn }],
+};
+const wording: ReviewChoice = {
+  id: "body",
+  source: task,
+  label: taskTitle,
+  field: "body",
+  base: body,
+  current: body,
+  proposed: body + "\n\n" + retryCheck,
+  conflict: false,
+  available: true,
+  evidence: "body-evidence",
+  citations: [{ ...cite, status: "current", quote: retry }],
+};
+const repaired: ReviewChoice = {
+  ...title,
+  hold: undefined,
+  proposed: repairDraft.title ?? newTitle,
+  available: true,
+  citations: [{ ...cite, savedVersion: "7", status: "current", quote: guest }],
+};
+function doc(...texts: string[]) {
+  return {
+    type: "doc",
+    version: 1,
+    content: texts.map((text) => ({
+      type: "paragraph",
+      content: [{ type: "text", text }],
+    })),
+  };
+}
+function observation(source: SourceRef, current: boolean) {
+  return {
+    status: "captured",
+    version: {
+      source,
+      title: source.kind === "jira" ? taskTitle : policyTitle,
+      key: source.kind === "jira" ? "NOVA-6" : policy.id,
+      version: current ? "7" : "6",
+      body:
+        source.kind === "jira"
+          ? doc(body)
+          : doc(
+              paid,
+              current ? guest : signIn,
+              retry,
+              noDuplicate,
+              ...(current && (fixture === "retained-quote" || fixture === "past-approval") ? [retryException] : []),
+            ),
+    },
+  };
+}
+export const router = {
+  async open(path: string) {
+    calls.push({ action: "native.open", payload: { path } });
+  },
+};
+
+export const view = {
+  getContext: async () => ({
+    cloudId: "fixture",
+    accountId: "fixture",
+    environmentId: "development",
+    siteUrl: "https://one-atlas-bgwc.atlassian.net",
+    extension: {
+      project,
+      ...(fixture === "review-handoff" && {
+        type: "jira:projectPage",
+        location: "https://one-atlas-bgwc.atlassian.net/jira/software/projects/NOVA/apps/kinlet?kinletView=reviews",
+      }),
+      ...(fixture?.startsWith("task-review") && {
+        type: "jira:issueAction",
+        issue: { id: task.id },
+      }),
+    },
+  }),
+  theme: {
+    enable: async () => {
+      const theme = new URLSearchParams(location.search).get("theme");
+      if (theme) document.documentElement.dataset.colorMode = theme;
+    },
+  },
+};
+export async function requestJira() {
+  return Response.json({ isLast: true, issues: [] });
+}
+export async function requestConfluence() {
+  return Response.json({}, { status: 404 });
+}
+export async function requestTeamworkGraph() {
+  return Response.json({});
+}
+
+export async function invoke(
+  key: string,
+  payload: Record<string, unknown> = {},
+) {
+  const action = key.replace(/^workspace\./, "");
+  calls.push({ action, payload });
+  switch (action) {
+    case "taskReviewContext":
+      return {
+        task: { key: "NOVA-6", title: taskTitle, version: at },
+        pages: fixture === "task-review-jira" ? [] : [{ id: policy.id, title: policyTitle, version: "7" }],
+        suggestionsIncomplete: false,
+      };
+    case "prepareTaskReview":
+      return { id: run.id };
+    case "recheckDecisions":
+      return {
+        hits: [{
+          publicationId: "receipt", baseId: milestone.id, step: 0,
+          task, taskKey: "NOVA-6", title: taskTitle, field: "body",
+          approvedAt: at, approver: "you", evidence: [{ ...cite, status: "current", quote: retry }],
+        }],
+        next: null,
+      };
+    case "followUpRecheck":
+      return { id: branch.id };
+    case "load":
+      return {
+        canManage: fixture !== "member",
+        scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
+        checkpoints: isEmpty ? [] : [milestone, older],
+        branches: isEmpty ? [] : [branch, repairBranch],
+        runs: isEmpty ? [] : [run],
+        proposals: isEmpty
+          ? []
+          : [
+              {
+                id: "proposal",
+                name: proposalName,
+                branchId: branch.id,
+                runId: run.id,
+                createdAt: at,
+              },
+            ],
+        publications:
+          fixture === "verified"
+            ? [
+                {
+                  id: "receipt",
+                  proposalId: "proposal",
+                  approvedAt: at,
+                  steps: ["applied"],
+                },
+              ]
+            : [],
+      };
+    case "attention":
+      if (fixture === "overview-error")
+        throw new Error("Could not check reviews");
+      return {
+        proposals: isEmpty
+          ? []
+          : [
+              { id: "proposal", name: proposalName, createdAt: at, held: 1 },
+              ...(fixture === "overview-attention"
+                ? [
+                    {
+                      id: "unreviewed",
+                      name: "Order tracking proposal",
+                      createdAt: at,
+                    },
+                    {
+                      id: "closed",
+                      name: "Completed catalog proposal",
+                      createdAt: at,
+                    },
+                  ]
+                : []),
+            ],
+        publications:
+          fixture === "overview-attention"
+            ? [
+                {
+                  id: "receipt",
+                  proposalId: "proposal",
+                  approvedAt: at,
+                  steps: ["pending"],
+                },
+                {
+                  id: "closed-receipt",
+                  proposalId: "closed",
+                  approvedAt: at,
+                  steps: ["applied"],
+                },
+              ]
+            : [],
+      };
+    case "trackingStatus":
+      if (!tracking) return { enabled: false };
+      if (fixture === "error")
+        return {
+          enabled: true,
+          lastError: "Confluence could not be reached.",
+          phase: "pages",
+        };
+      if (!synced && fixture !== "syncing" && ++checks >= 2) synced = true;
+      return synced
+        ? {
+            enabled: true,
+            lastSuccessfulSync: at,
+            lastSyncCounts: { issues: 5, pages: 3, additional: 0 },
+          }
+        : { enabled: true, phase: "issues" };
+    case "enableTracking":
+      tracking = true;
+      return { enabled: true };
+    case "retryTracking":
+      synced = true;
+      return { attempted: true };
+    case "disableTracking":
+      tracking = false;
+      return { enabled: false };
+    case "checkpointHistory":
+      return {
+        checkpoints: tracking ? [milestone, automatic, older] : [],
+        next: null,
+      };
+    case "checkpointSummary":
+      return milestone;
+    case "openProjectState":
+      return milestone;
+    case "coverage":
+      return { sources, unavailable: 0 };
+    case "compare": {
+      const source = payload.source as SourceRef;
+      return {
+        saved: observation(source, payload.baseId === repairCheckpoint.id),
+        current: observation(source, true),
+      };
+    }
+    case "compareProjectStates":
+      return {
+        sources: [
+          { source: task, status: "same", label: "NOVA-6" },
+          { source: policy, status: "changed", label: policyTitle },
+        ],
+        unavailable: 0,
+      };
+    case "templates":
+      return defaultReviewTemplates;
+    case "retention":
+      return { days: null };
+    case "discover":
+      return {
+        issues: [{ id: task.id, key: "NOVA-6", title: taskTitle }],
+        pages: [{ id: policy.id, title: policyTitle }],
+        pageError: "",
+      };
+    case "branchDecision":
+      return null;
+    case "branch":
+      return {
+        branch:
+          payload.branchId === "repair"
+            ? { ...repairBranch, revision }
+            : branch,
+        base: payload.branchId === "repair" ? repairCheckpoint : milestone,
+        ...(payload.branchId === "repair" && {
+          repairEvidence: {
+            source: policy,
+            earlierQuotes: [{ quote: signIn, version: "6" }],
+          },
+        }),
+        changes:
+          payload.branchId === "repair"
+            ? [repairDraft]
+            : [
+                {
+                  source: task,
+                  title: oldTitle,
+                  body: body + "\n\n" + retryCheck,
+                },
+              ],
+        revisions: [{ revision, createdAt: at }],
+      };
+    case "saveDraft":
+      if (payload.branchId === "repair") {
+        const change = payload.change as DraftChange;
+        if (
+          change.source.id !== task.id ||
+          change.body !== undefined ||
+          change.priorityId !== undefined
+        )
+          throw new Error("Only the title can be repaired.");
+        repairDraft = change;
+      }
+      return { revision: ++revision };
+    case "openRun":
+      return { id: run.id };
+    case "run":
+      return {
+        run: {
+          ...run,
+          revision: 1,
+          objective:
+            "Review Nova checkout against the saved payment requirements.",
+        },
+        own: true,
+        visible: true,
+        questions: [],
+      };
+    case "previewProposal":
+      return {
+        name:
+          payload.proposalId === "repair-proposal"
+            ? "Nova checkout title repair"
+            : proposalName,
+        choices:
+          payload.proposalId === "repair-proposal"
+            ? [repaired]
+            : [
+                ...(fixture === "repair-verified" ? [] : [title]),
+                ...(fixture === "shared-evidence" ? [
+                  { ...title, id: "priority-hold", field: "priority" },
+                  { ...title, id: "catalog-title", source: { kind: "jira", id: "10412" }, label: "Check catalog access" },
+                ] : []),
+                fixture === "target-conflict"
+                  ? { ...wording, conflict: true }
+                  : fixture === "empty-description"
+                    ? {
+                        ...wording,
+                        base: "",
+                        current: "",
+                        proposed: retryCheck,
+                      }
+                    : wording,
+              ],
+        unavailable: 0,
+        checkpointId: milestone.id,
+        ...(fixture === "repair-verified" && {
+          repairs: [
+            {
+              field: "title",
+              label: newTitle,
+              source: task,
+              publicationId: "repair-receipt",
+              verifiedAt: at,
+            },
+          ],
+        }),
+      };
+    case "approve":
+      chosen = (payload.selection as Array<{ id: string }>).map(({ id }) => id);
+      if (chosen.includes("title") && payload.proposalId !== "repair-proposal")
+        throw new Error("Evidence changed.");
+      return { id: "receipt" };
+    case "publishNext":
+      stepStatus = "applied";
+      return {};
+    case "publication":
+      if (payload.publicationId === "repair-receipt")
+        return {
+          id: "repair-receipt",
+          proposalId: "repair-proposal",
+          reason: "The guest checkout rule was verified.",
+          approvedAt: at,
+          canContinue: true,
+          steps: [
+            {
+              index: 0,
+              label: newTitle,
+              status: "applied",
+              source: task,
+              taskKey: "NOVA-6",
+              field: "title",
+              verifiedChanges: [{ field: "title", value: newTitle }],
+            },
+          ],
+        };
+      return {
+        id: "receipt",
+        reason: "The retry rule still applies.",
+        approvedAt: at,
+        canContinue: true,
+        proposalId: "proposal",
+        ...(chosen.includes("body") && { heldAtApproval: 1 }),
+        steps: [
+          {
+            index: 0,
+            label: taskTitle,
+            status: stepStatus,
+            source: task,
+            taskKey: "NOVA-6",
+            field: chosen.includes("title") ? "title" : "body",
+            ...(stepStatus === "applied" && {
+              verifiedChanges: chosen.includes("title")
+                ? [{ field: "title", value: newTitle }]
+                : [{ field: "body", value: body + "\n\n" + retryCheck }],
+            }),
+          },
+          ...(fixture === "multiple-publication-steps"
+            ? [
+                {
+                  index: 1,
+                  label: policyTitle,
+                  status: "pending",
+                  source: policy,
+                  field: "title",
+                },
+              ]
+            : []),
+        ],
+      };
+    case "repair":
+      return { id: repairBranch.id };
+    case "submitProposal":
+      return { id: "repair-proposal" };
+    case "timeline":
+      return {
+        entries: [
+          {
+            at,
+            title: "Approval recorded",
+            detail: "The retry rule still applies.",
+          },
+        ],
+      };
+    default:
+      throw new Error("Missing Forge regression fixture: " + action);
+  }
+}

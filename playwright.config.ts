@@ -6,7 +6,7 @@ export default defineConfig({
   timeout: 30000,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: "http://127.0.0.1:15173",
     viewport: { width: 1440, height: 1000 },
     headless: true,
     launchOptions: {
@@ -16,10 +16,19 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: "npm run dev",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: true,
-    timeout: 20000,
-  },
+  webServer: [
+    {
+      command: "npm exec vite -- --host 127.0.0.1 --port 15173 --strictPort",
+      url: "http://127.0.0.1:15173",
+      reuseExistingServer: false,
+      timeout: 20000,
+    },
+    {
+      command:
+        "npm exec vite -- --mode forge --config tests/forge-ui.config.mts",
+      url: "http://127.0.0.1:15176",
+      reuseExistingServer: false,
+      timeout: 20000,
+    },
+  ],
 });
