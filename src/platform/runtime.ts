@@ -7,7 +7,12 @@ export type HostContext = {
   localId?: string;
   siteUrl?: string;
   environmentId?: string;
+  locale?: string;
+  timezone?: string;
   extension: {
+    type?: string;
+    location?: string;
+    issue?: { id: string };
     project?: { id: string; key: string };
   };
 };
@@ -21,8 +26,12 @@ export const runtime: {
   connected: boolean;
   projectKey?: string;
   projectId?: string;
+  issueId?: string;
+  openReviews?: boolean;
   cloudId?: string;
   siteUrl?: string;
+  locale?: string;
+  timezone?: string;
 } = {
   host: import.meta.env.MODE === "forge" ? "forge" : "preview",
   connected: false,
@@ -57,15 +66,34 @@ export async function initializeRuntime(bridge?: ForgeBridge): Promise<void> {
     `checkpoint.forge-demo.v1.${namespace}`,
   );
   runtime.projectId = String(context.extension.project.id);
+  runtime.issueId =
+    context.extension.type === "jira:issueAction"
+      ? context.extension.issue?.id
+      : undefined;
   runtime.projectKey = context.extension.project.key;
+  runtime.openReviews = false;
+  if (
+    context.extension.type === "jira:projectPage" &&
+    context.siteUrl &&
+    context.extension.location
+  ) {
+    const site = new URL(context.siteUrl);
+    const location = new URL(context.extension.location, site);
+    runtime.openReviews =
+      location.origin === site.origin &&
+      location.searchParams.get("kinletView") === "reviews";
+  }
   runtime.cloudId = context.cloudId;
   runtime.accountId = context.accountId;
   runtime.siteUrl = context.siteUrl;
+  runtime.locale = context.locale;
+  runtime.timezone = context.timezone;
   runtime.connected = true;
 }
 
 async function loadForgeBridge(): Promise<ForgeBridge> {
   const { view } = await import("@forge/bridge");
+  void view.theme?.enable().catch(() => undefined);
   return {
     getContext: () => view.getContext() as Promise<HostContext>,
   };

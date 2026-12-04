@@ -1,3 +1,6 @@
+import { CircleHelp } from "lucide-react";
+import { GuidedReview } from "../components/GuidedReview";
+import { projectDate } from "../components/ProjectUI";
 import { LiveAttention } from "./LiveAttention";
 import { LiveWorkspace } from "./LiveWorkspace";
 import { ProjectSections, type ProjectSection } from "./ProjectSections";
@@ -30,7 +33,7 @@ import {
   type TicketText,
 } from "../platform/jira-checkpoints";
 
-const dateLabel = (value: string) => new Date(value).toLocaleString();
+const dateLabel = projectDate;
 const checkpointLabel = (file: CheckpointFile) =>
   dateLabel(file.created) +
   " · " +
@@ -45,6 +48,7 @@ export function JiraCheckpoints() {
   const lastReviewedIssue = useRef<string | undefined>(undefined);
   const [lastSearch, setLastSearch] = useState("");
   const showExample = params.get("example") === "checkout";
+  const showGuide = params.get("example") === "guided";
   const showSearch = params.get("view") === "decisions" && runtime.connected;
   const showInbox = params.get("view") === "branches" && runtime.connected;
   const showAttention = params.get("view") === "attention" && runtime.connected;
@@ -62,36 +66,94 @@ export function JiraCheckpoints() {
       "agents",
       "project-reviews",
       "settings",
+      "help",
     ] as const
   ).find((section) => section === view);
+  const record = params.get("record");
+  const recordId = params.get("id");
+  const active =
+    showGuide || showExample || showPractice
+      ? "help"
+      : showWorkspace
+        ? record === "branch"
+          ? "project-branches"
+          : record === "checkpoint"
+            ? "history"
+            : record === "session"
+              ? "agents"
+              : record === "proposal" || record === "publication"
+                ? "project-reviews"
+                : "settings"
+        : showSearch
+          ? "history"
+          : showInbox
+            ? "project-branches"
+            : showAttention || showPlans || showDecisionImpact
+              ? "project-reviews"
+              : (projectSection ?? "overview");
   useEffect(() => {
     window.scrollTo({ top: 0 });
-  }, [selected, view, showExample]);
+  }, [selected, view, showExample, showGuide, recordId]);
   return (
-    <main className="live-shell">
-      <header className="live-nav">
-        <Link to="/jira" className="live-brand">
-          <BrandMark /> Kinlet
-        </Link>
-        {runtime.connected && <span>{runtime.projectKey}</span>}
+    <main className="live-shell kx-shell">
+      <a
+        href="#kinlet-content"
+        className="kx-skip"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("kinlet-content")?.focus();
+        }}
+      >
+        Skip to Kinlet content
+      </a>
+      <header className="live-nav kx-header">
+        <div className="kx-header-inner">
+          <Link to="/jira" className="live-brand">
+            <BrandMark size={26} /> Kinlet
+          </Link>
+          {runtime.connected && (
+            <span className="kx-project-key">{runtime.projectKey}</span>
+          )}
+          <Link
+            to="/jira?view=help"
+            className="kx-help"
+            aria-current={active === "help" ? "page" : undefined}
+          >
+            <CircleHelp size={17} aria-hidden="true" /> Help
+          </Link>
+        </div>
         <nav aria-label="Project navigation" className="kinlet-project-nav">
-          <Link to="/jira">Overview</Link>
-          <Link to="/jira?view=history">History</Link>
-          <Link to="/jira?view=project-branches">Branches</Link>
-          <Link to="/jira?view=agents">Agents</Link>
-          <Link to="/jira?view=project-reviews">Reviews</Link>
-          <Link to="/jira?view=settings">Settings</Link>
+          {(
+            [
+              ["overview", "Overview"],
+              ["history", "History"],
+              ["project-branches", "Branches"],
+              ["agents", "Agents"],
+              ["project-reviews", "Reviews"],
+              ["settings", "Settings"],
+            ] as const
+          ).map(([key, label]) => (
+            <Link
+              key={key}
+              to={key === "overview" ? "/jira" : "/jira?view=" + key}
+              aria-current={active === key ? "page" : undefined}
+            >
+              {label}
+            </Link>
+          ))}
         </nav>
       </header>
-      <div className="page live-page">
+      <div className="page live-page" id="kinlet-content" tabIndex={-1}>
         {projectSection && runtime.connected ? (
           <ProjectSections section={projectSection as ProjectSection} />
+        ) : showGuide ? (
+          <GuidedReview />
         ) : showExample ? (
           <CheckoutExample />
         ) : showPractice ? (
           <>
-            <Link className="text-link kinlet-back" to="/jira">
-              Back to review home
+            <Link className="text-link kinlet-back" to="/jira?view=help">
+              Back to help
             </Link>
             <LiveCheckoutDemo
               onBranch={async (id) =>
@@ -110,7 +172,7 @@ export function JiraCheckpoints() {
               title="Plan reviews"
               actions={
                 <Link className="text-link" to="/jira?view=attention">
-                  Back to Needs attention
+                  Back to review priorities
                 </Link>
               }
             />
@@ -181,6 +243,8 @@ export function JiraCheckpoints() {
             />
             <JiraReviewTools ticketKey={selected} />
           </>
+        ) : runtime.connected ? (
+          <ProjectSections section="overview" />
         ) : (
           <JiraReviewHome
             onReviewSaved={(id) => {
@@ -279,7 +343,7 @@ function TicketHistory({
           if (version !== generation.current) return;
           if (!existing) current.files = [chosen, ...current.files];
           setTicket({ ...current });
-          setNotice("Checkpoint saved to " + current.key + ".");
+          setNotice("Version saved to " + current.key + ".");
           pending.current = null;
           setDraftPage(null);
         }
@@ -379,7 +443,7 @@ function TicketHistory({
               disabled={busy}
               onClick={() => void load(selectedFile.current, true)}
             >
-              Save checkpoint
+              Save version
             </Button>
           </div>
           {ticket.files.length > 0 ? (

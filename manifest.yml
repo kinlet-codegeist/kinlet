@@ -6,6 +6,12 @@ modules:
       layout: blank
       resolver:
         function: workspace-resolver
+  jira:issueAction:
+    - key: kinlet-prepare-task-review
+      title: Prepare agent review
+      resource: checkpoint-ui
+      resolver:
+        function: workspace-resolver
   rovo:agent:
     - key: kinlet-decision-assistant
       name: Kinlet Decision Assistant

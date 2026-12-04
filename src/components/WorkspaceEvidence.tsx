@@ -10,19 +10,33 @@ import {
   type Coverage,
   type DraftChange,
   type Observation,
+  type RepairEvidence,
+  type SourceVersion,
   type ReviewField,
   type ReviewTemplate,
   type SourceRef,
 } from "../domain/workspace";
+import { sentences } from "../domain/plan-diff";
 import { plainText } from "../platform/atlassian-text";
 import { runtime } from "../platform/runtime";
 import { workspaceRequest } from "../platform/workspace";
 import { Button } from "./ui";
+import {
+  Feedback,
+  NativeRecordLink,
+  nativeRecordUrl,
+  projectDate,
+  sourceLabel,
+} from "./ProjectUI";
 
-const fieldLabels = { title: "Title", body: "Wording", priority: "Priority" };
+const fieldLabels = {
+  title: "Title",
+  body: "Description or page content",
+  priority: "Priority",
+};
 const citationLabels = {
-  current: "Current wording matches",
-  changed: "Wording changed",
+  current: "Quote still matches",
+  changed: "Quote changed",
   ambiguous: "More than one match",
   unavailable: "Source unavailable",
 };
@@ -42,27 +56,30 @@ function sourceUrl(source: SourceRef) {
 export function CitationList({ citations }: { citations: CitationReview[] }) {
   return (
     <ul className="workspace-records">
-      {citations.map((cite, index) => (
-        <li key={index}>
-          <strong>
-            {cite.required ? "Required" : "Context"} ·{" "}
-            {citationLabels[cite.status]}
-          </strong>
-          {cite.source && (
-            <a href={sourceUrl(cite.source)} target="_blank" rel="noreferrer">
-              {cite.label}
-            </a>
-          )}
-          {cite.version && (
-            <small>
-              Saved {cite.savedVersion ?? "version"} · Current {cite.version}
-            </small>
-          )}
-          {cite.quote && (
-            <blockquote className="decision-quote">{cite.quote}</blockquote>
-          )}
-        </li>
-      ))}
+      {citations.map((cite, index) => {
+        const url = cite.source && nativeRecordUrl(cite.source, cite.taskKey);
+        return (
+          <li key={index}>
+            <strong>
+              {cite.required ? "Required" : "Context"} ·{" "}
+              {citationLabels[cite.status]}
+            </strong>
+            {url ? (
+              <NativeRecordLink href={url}>{cite.label}</NativeRecordLink>
+            ) : (
+              cite.label
+            )}
+            {cite.version && (
+              <small>
+                Saved {cite.savedVersion ?? "version"} · Current {cite.version}
+              </small>
+            )}
+            {cite.quote && (
+              <blockquote className="decision-quote">{cite.quote}</blockquote>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -75,6 +92,8 @@ export function CitationEditor({
   disputed,
   onDispute,
   onlyField,
+  repairEvidence,
+  expanded,
 }: {
   checkpointId: string;
   coverage: Coverage;
@@ -83,99 +102,157 @@ export function CitationEditor({
   disputed: ReviewField[];
   onDispute: (next: ReviewField[]) => void;
   onlyField?: ReviewField;
+  repairEvidence?: RepairEvidence;
+  expanded?: boolean;
 }) {
   const [selectedField, setField] = useState<ReviewField>("body");
   const field = onlyField ?? selectedField;
-  const [source, setSource] = useState("");
+  const [selectedSource, setSource] = useState<string>();
   const [quote, setQuote] = useState("");
   const [required, setRequired] = useState(true);
+  const [previewState, setPreviewState] = useState<"loading" | "unavailable">();
   const [passagePreview, setPassagePreview] = useState<{
     title: string;
     text: string;
+    version: string;
+    newer?: SourceVersion;
   }>();
   const items = citations[field] ?? [];
-  const from = coverage.sources.find(
-    (item) => sourceKey(item.source) === source,
-  )?.source;
+  const readable = coverage.sources.filter((item) => item.status === "captured");
+  const suggested = repairEvidence && sourceKey(repairEvidence.source);
+  const selected = selectedSource ?? suggested;
+  const from = readable.find((item) => sourceKey(item.source) === selected)
+    ?.source;
+  const source = from ? sourceKey(from) : "";
+  const earlierQuotes =
+    source === suggested ? repairEvidence?.earlierQuotes : undefined;
   useEffect(() => {
     let active = true;
     setPassagePreview(undefined);
+    setPreviewState(from ? "loading" : undefined);
     if (from)
-      void workspaceRequest<{ saved: Observation }>("compare", {
-        baseId: checkpointId,
-        source: from,
-      }).then(
-        ({ saved }) => {
-          if (active && saved.status === "captured")
+      void workspaceRequest<{ saved: Observation; current: Observation }>(
+        "compare",
+        { baseId: checkpointId, source: from },
+      ).then(
+        ({ saved, current }) => {
+          if (!active) return;
+          if (saved.status === "captured") {
             setPassagePreview({
               title: saved.version.title,
               text: plainText(saved.version.body),
+              version: saved.version.version,
+              ...(onlyField &&
+                current.status === "captured" &&
+                current.version.version !== saved.version.version && {
+                  newer: current.version,
+                }),
             });
+            setPreviewState(undefined);
+          } else {
+            setPreviewState("unavailable");
+          }
         },
-        () => {},
+        () => {
+          if (active) setPreviewState("unavailable");
+        },
       );
     return () => {
       active = false;
     };
-  }, [checkpointId, from]);
+  }, [checkpointId, from, onlyField]);
   function update(next: Citation[]) {
     onChange({ ...citations, [field]: next });
     if (next.length < 2) onDispute(disputed.filter((value) => value !== field));
   }
+  const excerpts = passagePreview
+    ? [
+        ...new Set(
+          sentences(passagePreview.text).filter((line) => line.length <= 600),
+        ),
+      ].slice(0, 5)
+    : [];
   return (
-    <details>
-      <summary>Evidence for draft edits</summary>
+    <details
+      className="kx-disclosure kx-evidence-editor"
+      open={expanded || undefined}
+    >
+      <summary>
+        {expanded ? "Replacement evidence" : "Supporting evidence"}
+      </summary>
       <p>
-        Copy a complete sentence or title from a saved source for the field
-        you’re changing.
+        {onlyField
+          ? "A quote from an updated requirement is required."
+          : "Attach an exact quote from a saved task or page."}
       </p>
-      <label>
-        Draft field
-        <select
-          value={field}
-          disabled={!!onlyField}
-          onChange={(event) => setField(event.target.value as ReviewField)}
-        >
-          {reviewFields.map((value) => (
-            <option key={value} value={value}>
-              {fieldLabels[value]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {items.map((item, index) => (
-        <div className="workspace-choice" key={index}>
-          <p>
-            {coverage.sources.find(
-              (entry) => sourceKey(entry.source) === sourceKey(item.source),
-            )?.label ?? "Saved source"}
-          </p>
-          <blockquote className="decision-quote">{item.quote}</blockquote>
-          <label>
-            <input
-              type="checkbox"
-              checked={item.required}
-              onChange={(event) => {
-                const checked = event.target.checked;
-                update(
-                  items.map((value, i) =>
-                    i === index ? { ...value, required: checked } : value,
-                  ),
-                );
-              }}
-            />{" "}
-            Required for this edit
-          </label>
-          <Button
-            size="small"
-            onClick={() => update(items.filter((_, i) => i !== index))}
-          >
-            Remove citation
-          </Button>
-        </div>
-      ))}
-      {items.length >= 2 && (
+      {!onlyField && (
         <label>
+          Draft field
+          <select
+            value={field}
+            onChange={(event) => setField(event.target.value as ReviewField)}
+          >
+            {reviewFields.map((value) => (
+              <option key={value} value={value}>
+                {fieldLabels[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {items.map((item, index) => {
+        const saved = coverage.sources.find(
+          (entry) => sourceKey(entry.source) === sourceKey(item.source),
+        );
+        return (
+          <div className="workspace-choice" key={index}>
+            <p>
+              {saved ? sourceLabel(saved.source, saved.label) : "Saved source"}
+            </p>
+            <blockquote className="decision-quote">{item.quote}</blockquote>
+            {onlyField ? (
+              !item.required && (
+                <Button
+                  size="small"
+                  onClick={() =>
+                    update(
+                      items.map((value, i) =>
+                        i === index ? { ...value, required: true } : value,
+                      ),
+                    )
+                  }
+                >
+                  Require this quote
+                </Button>
+              )
+            ) : (
+              <label className="workspace-checkbox kx-check">
+                <input
+                  type="checkbox"
+                  checked={item.required}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    update(
+                      items.map((value, i) =>
+                        i === index ? { ...value, required: checked } : value,
+                      ),
+                    );
+                  }}
+                />
+                Required for approval
+              </label>
+            )}
+            <Button
+              size="small"
+              onClick={() => update(items.filter((_, i) => i !== index))}
+            >
+              Remove evidence
+            </Button>
+          </div>
+        );
+      })}
+      {items.length >= 2 && (
+        <label className="workspace-checkbox kx-check">
           <input
             type="checkbox"
             checked={disputed.includes(field)}
@@ -193,35 +270,148 @@ export function CitationEditor({
       {items.length < 3 && (
         <>
           <label>
-            Checkpoint source
+            Evidence from
             <select
               value={source}
-              onChange={(event) => setSource(event.target.value)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === source) return;
+                setSource(value);
+                setPassagePreview(undefined);
+                setQuote("");
+              }}
             >
-              <option value="">Choose a saved source</option>
-              {coverage.sources
-                .filter((item) => item.status === "captured")
-                .map((item) => (
-                  <option
-                    key={sourceKey(item.source)}
-                    value={sourceKey(item.source)}
-                  >
-                    {item.label}
-                  </option>
-                ))}
+              <option value="">Choose a saved task or page</option>
+              {(["jira", "confluence"] as const).map((kind) => {
+                const records = readable.filter(
+                  (item) => item.source.kind === kind,
+                );
+                return (
+                  records.length > 0 && (
+                    <optgroup
+                      key={kind}
+                      label={
+                        kind === "jira" ? "Jira tasks" : "Confluence pages"
+                      }
+                    >
+                      {records.map((item) => (
+                        <option
+                          key={sourceKey(item.source)}
+                          value={sourceKey(item.source)}
+                        >
+                          {sourceLabel(item.source, item.label)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
           </label>
+          {previewState === "loading" && (
+            <Feedback kind="loading">Opening the saved version…</Feedback>
+          )}
+          {previewState === "unavailable" && (
+            <Feedback>
+              The saved version is unavailable. Choose another task or page.
+            </Feedback>
+          )}
           {passagePreview && (
-            <details>
-              <summary>Read saved source</summary>
-              <p>
-                <strong>{passagePreview.title}</strong>
-              </p>
-              <p className="plan-wording">{passagePreview.text}</p>
+            <details
+              className="kx-disclosure"
+              open={onlyField ? true : undefined}
+            >
+              <summary>
+                {onlyField
+                ? "Read requirement for this repair"
+                : "Read saved version"}
+              </summary>
+              <div className="kx-evidence-passages">
+                <div
+                  className={
+                    earlierQuotes?.length ? "proposal-passages" : undefined
+                  }
+                >
+                  {!!earlierQuotes?.length && (
+                    <section>
+                      <h4>Earlier evidence</h4>
+                      {earlierQuotes.map(({ quote, version }, index) => (
+                        <blockquote className="decision-quote" key={index}>
+                          {version && <small>v{version}</small>}
+                          <p>{quote}</p>
+                        </blockquote>
+                      ))}
+                    </section>
+                  )}
+                  <section>
+                    {onlyField && (
+                      <h4>
+                        {passagePreview.newer
+                          ? "Saved requirement"
+                          : "Requirement for this repair"}{" "}
+                        · v{passagePreview.version}
+                      </h4>
+                    )}
+                    <strong>{passagePreview.title}</strong>
+                    <p className="plan-wording">
+                      {passagePreview.text || "This version has no body text."}
+                    </p>
+                  </section>
+                </div>
+                {passagePreview.newer && (
+                  <details className="kx-disclosure">
+                    <summary>
+                      Read current version · v{passagePreview.newer.version}
+                    </summary>
+                    <p className="plan-wording">
+                      {plainText(passagePreview.newer.body) ||
+                        passagePreview.newer.title}
+                    </p>
+                    <p>Choose a quote from the version saved for this repair.</p>
+                  </details>
+                )}
+                <div className="kx-actions">
+                  {passagePreview.title.length <= 600 && (
+                    <Button
+                      size="small"
+                      onClick={() => setQuote(passagePreview.title)}
+                    >
+                      Use title
+                    </Button>
+                  )}
+                  {excerpts.length === 1 && (
+                    <Button size="small" onClick={() => setQuote(excerpts[0])}>
+                      Use text
+                    </Button>
+                  )}
+                </div>
+                {excerpts.length > 1 && onlyField && (
+                  <details
+                    className="kx-disclosure"
+                    open={!!earlierQuotes?.length || undefined}
+                  >
+                    <summary>Choose a passage</summary>
+                    <ul className="kx-list">
+                      {excerpts.map((excerpt) => (
+                        <li key={excerpt}>
+                          <span className="kx-row-body">{excerpt}</span>
+                          <Button
+                            size="small"
+                            aria-label={"Quote: " + excerpt}
+                            onClick={() => setQuote(excerpt)}
+                          >
+                            Quote
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
             </details>
           )}
           <label>
-            Exact saved wording
+            Exact quote
             <textarea
               rows={2}
               maxLength={600}
@@ -229,14 +419,16 @@ export function CitationEditor({
               onChange={(event) => setQuote(event.target.value)}
             />
           </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={required}
-              onChange={(event) => setRequired(event.target.checked)}
-            />{" "}
-            Required for this edit
-          </label>
+          {!onlyField && (
+            <label className="workspace-checkbox kx-check">
+              <input
+                type="checkbox"
+                checked={required}
+                onChange={(event) => setRequired(event.target.checked)}
+              />
+              Required for approval
+            </label>
+          )}
           <Button
             size="small"
             disabled={!from || !quote.trim()}
@@ -244,12 +436,16 @@ export function CitationEditor({
               if (!from) return;
               update([
                 ...items,
-                { source: from, quote: quote.trim(), required },
+                {
+                  source: from,
+                  quote: quote.trim(),
+                  required: onlyField ? true : required,
+                },
               ]);
               setQuote("");
             }}
           >
-            Add citation
+            Add evidence
           </Button>
         </>
       )}
@@ -525,7 +721,7 @@ export function BranchReferences({
           <h3>{origin.name}</h3>
           <p>{origin.reason}</p>
           <time dateTime={origin.approvedAt}>
-            {new Date(origin.approvedAt).toLocaleString()}
+            {projectDate(origin.approvedAt)}
           </time>
           <ul>
             {origin.checks.map((entry, index) => (
@@ -551,7 +747,7 @@ export function BranchReferences({
           </a>
           <p>
             Commit {bitbucket.commit.slice(0, 12)} · Captured{" "}
-            {new Date(bitbucket.observedAt).toLocaleString()}
+            {projectDate(bitbucket.observedAt)}
           </p>
           {bitbucket.statuses.length ? (
             <ul>
@@ -671,9 +867,7 @@ export function WorkspaceTimeline({
         <ol>
           {timeline.entries.map((entry, i) => (
             <li key={i}>
-              <time dateTime={entry.at}>
-                {new Date(entry.at).toLocaleString()}
-              </time>
+              <time dateTime={entry.at}>{projectDate(entry.at)}</time>
               {" · "}
               {entry.id ? (
                 <Link

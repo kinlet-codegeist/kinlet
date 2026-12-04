@@ -2,9 +2,12 @@ import "@fontsource-variable/inter";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { HashRouter } from "react-router-dom";
+import { IssueAgentReview } from "./screens/IssueAgentReview";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { initializeRuntime } from "./platform/runtime";
+import { initializeRuntime, runtime } from "./platform/runtime";
 import "./styles/app.css";
+import "./styles/project.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 root.render(
@@ -15,10 +18,18 @@ root.render(
 
 initializeRuntime()
   .then(() => {
+    if (runtime.openReviews && !window.location.hash)
+      window.history.replaceState(null, "", "#/jira?view=project-reviews");
     root.render(
       <React.StrictMode>
         <ErrorBoundary>
-          <App />
+          {runtime.issueId ? (
+            <HashRouter>
+              <IssueAgentReview issueId={runtime.issueId} />
+            </HashRouter>
+          ) : (
+            <App />
+          )}
         </ErrorBoundary>
       </React.StrictMode>,
     );
@@ -32,9 +43,7 @@ initializeRuntime()
             ? error.message
             : "The Jira connection is unavailable."}
         </p>
-        <p>
-          Reopen Kinlet from your Jira project, or retry the connection.
-        </p>
+        <p>Reopen Kinlet from your Jira project, or retry the connection.</p>
         <button
           className="button button-primary"
           onClick={() => window.location.reload()}

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   WorkspaceProposalReview,
   WorkspaceReceipt,
@@ -7,8 +7,19 @@ import {
   WorkspaceDecisionSearch,
   WorkspaceSession,
 } from "../components/WorkspaceWork";
+import { FieldDifference } from "../components/CheckpointComparison";
 import { Button, Notice, PageTitle } from "../components/ui";
+import {
+  Feedback,
+  Status,
+  countLabel,
+  fieldLabel,
+  projectDate,
+  recordLink,
+  sourceLabel,
+} from "../components/ProjectUI";
 import { LiveCheckoutDemo } from "../components/LiveCheckoutDemo";
+import { DecisionRechecks } from "../components/DecisionRechecks";
 import { DecisionFindings } from "../components/DecisionFindings";
 import {
   BranchReferences,
@@ -26,6 +37,8 @@ import {
   type Coverage,
   type DraftChange,
   type Observation,
+  type ProjectStateComparison,
+  type RepairEvidence,
   type Scope,
   type SourceRef,
   type ReviewField,
@@ -59,6 +72,7 @@ type DraftWorkspace = {
   base: CheckpointSummary;
   changes: DraftChange[];
   revisions: Omit<BranchRevision, "changes">[];
+  repairEvidence?: RepairEvidence;
 };
 const message = (error: unknown) =>
   error instanceof Error
@@ -72,9 +86,13 @@ const ids = (text: string) =>
 
 export function LiveWorkspace({
   deepLink,
+  settingsOnly = false,
 }: {
+  settingsOnly?: boolean;
   deepLink?: { kind: string | null; id: string | null };
 }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [workspace, setWorkspace] = useState<Workspace>();
   const [templates, setTemplates] = useState<ReviewTemplate[]>([]);
   const [error, setError] = useState("");
@@ -172,7 +190,7 @@ export function LiveWorkspace({
       pendingCapture.current = { name: label, id: crypto.randomUUID() };
     const requestId = pendingCapture.current.id;
     await perform(
-      "Reading selected Jira tickets and Confluence pages…",
+      "Reading selected Jira tasks and Confluence pages…",
       async () => {
         await workspaceRequest("capture", { requestId, name: label });
         pendingCapture.current = undefined;
@@ -190,52 +208,171 @@ export function LiveWorkspace({
       branchId={opened.id}
       templates={templates}
       canManage={workspace?.canManage ?? false}
+      startWithAgent={searchParams.get("action") === "agent"}
       onOpen={async (kind, id) => {
+        if (directBranch) {
+          navigate(
+            "/jira?view=workspace&record=" +
+              kind +
+              "&id=" +
+              encodeURIComponent(id),
+          );
+          return;
+        }
         await load();
         setOpened({ kind, id });
       }}
     />
   );
 
+  if (directBranch) {
+    return (
+      <>
+        <Link className="text-link kx-back" to="/jira?view=project-branches">
+          ← Branches
+        </Link>
+        {branchEditor}
+      </>
+    );
+  }
+
+  if (
+    opened &&
+    deepLink?.id &&
+    (opened.kind === "proposal" || opened.kind === "publication")
+  ) {
+    function openRecord(kind: string, id: string) {
+      navigate(
+        "/jira?view=workspace&record=" + kind + "&id=" + encodeURIComponent(id),
+      );
+    }
+
+    return (
+      <>
+        <PageTitle
+          title={opened.kind === "proposal" ? "Review proposal" : "Publication"}
+          actions={
+            <Link className="text-link" to="/jira?view=project-reviews">
+              Back to reviews
+            </Link>
+          }
+        />
+        {opened.kind === "proposal" ? (
+          <WorkspaceProposalReview
+            key={opened.id}
+            id={opened.id}
+            onBranch={async (id) => openRecord("branch", id)}
+            onApproved={async (id) => openRecord("publication", id)}
+          />
+        ) : (
+          <WorkspaceReceipt
+            key={opened.id}
+            id={opened.id}
+            onBranch={async (id) => openRecord("branch", id)}
+            onReview={(id) => openRecord("proposal", id)}
+            onCheckpoint={async (id) => openRecord("checkpoint", id)}
+          />
+        )}
+      </>
+    );
+  }
+
+  if (deepLink?.kind === "session" && deepLink.id) {
+    return (
+      <>
+        <PageTitle
+          title="Agent task"
+          actions={
+            <Link className="text-link" to="/jira?view=agents">
+              Back to agents
+            </Link>
+          }
+        />
+        <WorkspaceSession id={deepLink.id} />
+      </>
+    );
+  }
+
+  if (deepLink?.kind === "checkpoint" && deepLink.id) {
+    const selected = workspace?.checkpoints.find(
+      ({ id }) => id === deepLink.id,
+    );
+    return (
+      <>
+        <PageTitle
+          title="History"
+          actions={
+            <Link className="text-link" to="/jira?view=history">
+              Back to History
+            </Link>
+          }
+        />
+        {error && (
+          <p role="alert" className="live-error">
+            {error}
+          </p>
+        )}
+        {selected && workspace ? (
+          <CheckpointReview
+            key={selected.id}
+            checkpoint={selected}
+            entries={workspace.checkpoints}
+            onBranch={async (id) => {
+              navigate(
+                "/jira?view=workspace&record=branch&id=" +
+                  encodeURIComponent(id),
+              );
+            }}
+          />
+        ) : (
+          !error && <p role="status">Opening saved version…</p>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
-      <PageTitle
-        title="Project workspace"
-        description="Save selected Jira tickets and Confluence pages together. Compare checkpoints and try changes on a shared branch."
-        actions={
-          <div className="live-heading-actions">
-            <Link
-              className="button button-secondary button-normal"
-              to="/jira?view=compare-decision"
-            >
-              Compare decision options
-            </Link>
-            <Link className="text-link" to="/jira">
-              Back to review home
-            </Link>
-          </div>
-        }
-      />
-      {busy && <p role="status">{busy}</p>}
+      {!settingsOnly && (
+        <PageTitle
+          title="Project workspace"
+          description="Save project versions and compare changes."
+          actions={
+            <div className="live-heading-actions">
+              <Link
+                className="button button-secondary button-normal"
+                to="/jira?view=compare-decision"
+              >
+                Compare decision options
+              </Link>
+              <Link className="text-link" to="/jira">
+                Back to review home
+              </Link>
+            </div>
+          }
+        />
+      )}
+      {busy && <Feedback kind="loading">{busy}</Feedback>}
       {error && (
         <p role="alert" className="live-error">
           {error}
         </p>
       )}
-      {directBranch && branchEditor}
-      <details className="card padded-card workspace-card">
-        <summary>Help and tutorials</summary>
-        <LiveCheckoutDemo
-          onBranch={async (id) => {
-            await load();
-            setOpened({ kind: "branch", id });
-          }}
-          onCheckpoint={async (id) => {
-            await load();
-            setOpened({ kind: "checkpoint", id });
-          }}
-        />
-      </details>
+      {!settingsOnly && (
+        <details className="card padded-card workspace-card">
+          <summary>Help and tutorials</summary>
+          <LiveCheckoutDemo
+            onBranch={async (id) => {
+              await load();
+              setOpened({ kind: "branch", id });
+            }}
+            onCheckpoint={async (id) => {
+              await load();
+              setOpened({ kind: "checkpoint", id });
+            }}
+          />
+        </details>
+      )}
       <CrossProjectImpact />
       {workspace?.canManage && templates.length > 0 && (
         <TemplateSettings
@@ -266,7 +403,7 @@ export function LiveWorkspace({
       )}
       {workspace?.canManage && (
         <section className="card padded-card workspace-card">
-          <h2>Sources to capture</h2>
+          <h2>Milestone sources</h2>
           {
             <div>
               <p>
@@ -291,11 +428,11 @@ export function LiveWorkspace({
                   })
                 }
               >
-                Find project sources
+                Find tasks and pages
               </Button>
               {discovered && (
                 <div>
-                  <h3>Jira tasks found</h3>
+                  <h3>Jira tasks</h3>
                   {discovered.issues.length ? (
                     <ul>
                       {discovered.issues.map((issue) => (
@@ -305,7 +442,7 @@ export function LiveWorkspace({
                       ))}
                     </ul>
                   ) : (
-                    <p>No Jira tasks found.</p>
+                    <p>No Jira tasks.</p>
                   )}
                   {discovered.issuesTruncated && (
                     <p role="status">
@@ -394,11 +531,11 @@ export function LiveWorkspace({
                       )
                     }
                   >
-                    Save sources and capture project state
+                    Save selection and project version
                   </Button>
                   <p className="muted">
-                    Kinlet saves a snapshot when you capture one. Earlier
-                    project states are not available in this workspace.
+                    Save a named version of the tasks and pages selected here.
+                    History also shows versions saved by automatic tracking.
                   </p>
                 </div>
               )}
@@ -411,7 +548,7 @@ export function LiveWorkspace({
               className="workspace-form"
             >
               <label>
-                Jira ticket keys or IDs
+                Jira task keys or IDs
                 <textarea
                   rows={2}
                   value={issues}
@@ -430,14 +567,14 @@ export function LiveWorkspace({
                 />
               </label>
               <p className="muted">
-                Choose up to 20 tickets from this project and 5 pages from this
-                site.
+                Choose up to 20 Jira tasks and 5 Confluence pages for a
+                milestone.
               </p>
               <Button
                 type="submit"
                 disabled={!!busy || (!issues.trim() && !pages.trim())}
               >
-                Save sources
+                Save selection
               </Button>
             </form>
           </details>
@@ -454,74 +591,79 @@ export function LiveWorkspace({
           <WorkspaceRetention />
         </details>
       )}
-      {workspace && (workspace.scope || workspace.checkpoints.length > 0) && (
-        <section className="card padded-card workspace-card">
-          <h2>Project checkpoints</h2>
-          {workspace.scope && (
-            <form className="workspace-form" onSubmit={(e) => void capture(e)}>
-              <label>
-                Checkpoint name
-                <input
-                  maxLength={100}
-                  required
-                  value={name}
-                  placeholder="Before checkout launch"
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={!!busy}
-                />
-              </label>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={!!busy || !name.trim()}
+      {!settingsOnly &&
+        workspace &&
+        (workspace.scope || workspace.checkpoints.length > 0) && (
+          <section className="card padded-card workspace-card">
+            <h2>Project checkpoints</h2>
+            {workspace.scope && (
+              <form
+                className="workspace-form"
+                onSubmit={(e) => void capture(e)}
               >
-                Save project checkpoint
-              </Button>
-            </form>
-          )}
-          {workspace.checkpoints.length ? (
-            <ul className="workspace-records">
-              {workspace.checkpoints.map((entry) => (
-                <li key={entry.id}>
-                  <Button
-                    variant="ghost"
-                    onClick={() =>
-                      setOpened({ kind: "checkpoint", id: entry.id })
-                    }
-                  >
-                    {entry.name}
-                  </Button>
-                  <small>
-                    {entry.sourceCount} sources ·{" "}
-                    {entry.finishedAt
-                      ? new Date(entry.finishedAt).toLocaleString()
-                      : "Capture pending"}
-                  </small>
-                  {!entry.finishedAt && workspace.canManage && (
+                <label>
+                  Version name
+                  <input
+                    maxLength={100}
+                    required
+                    value={name}
+                    placeholder="Before checkout launch"
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={!!busy}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={!!busy || !name.trim()}
+                >
+                  Save project version
+                </Button>
+              </form>
+            )}
+            {workspace.checkpoints.length ? (
+              <ul className="workspace-records">
+                {workspace.checkpoints.map((entry) => (
+                  <li key={entry.id}>
                     <Button
-                      disabled={!!busy}
+                      variant="ghost"
                       onClick={() =>
-                        void perform("Finishing the capture…", async () => {
-                          await workspaceRequest("capture", {
-                            requestId: entry.id,
-                            name: entry.name,
-                          });
-                          await load();
-                        })
+                        setOpened({ kind: "checkpoint", id: entry.id })
                       }
                     >
-                      Continue capture
+                      {entry.name}
                     </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No project checkpoints saved yet.</p>
-          )}
-        </section>
-      )}
-      {workspace?.branches.length ? (
+                    <small>
+                      {entry.sourceCount} sources ·{" "}
+                      {entry.finishedAt
+                        ? projectDate(entry.finishedAt)
+                        : "Save in progress"}
+                    </small>
+                    {!entry.finishedAt && workspace.canManage && (
+                      <Button
+                        disabled={!!busy}
+                        onClick={() =>
+                          void perform("Finishing the capture…", async () => {
+                            await workspaceRequest("capture", {
+                              requestId: entry.id,
+                              name: entry.name,
+                            });
+                            await load();
+                          })
+                        }
+                      >
+                        Finish saving
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>No project checkpoints saved yet.</p>
+            )}
+          </section>
+        )}
+      {!settingsOnly && workspace?.branches.length ? (
         <section className="card padded-card workspace-card">
           <h2>Shared branches</h2>
           <ul className="workspace-records">
@@ -538,12 +680,13 @@ export function LiveWorkspace({
           </ul>
         </section>
       ) : null}
-      {!!workspace &&
+      {!settingsOnly &&
+        !!workspace &&
         (workspace.proposals.length > 0 ||
           workspace.runs.length > 0 ||
           workspace.publications.length > 0) && (
           <section className="card padded-card workspace-card">
-            <h2>Review and session history</h2>
+            <h2>Reviews and agent tasks</h2>
             <ul className="workspace-records">
               {workspace.proposals.map((entry) => (
                 <li key={entry.id}>
@@ -563,7 +706,7 @@ export function LiveWorkspace({
                     variant="ghost"
                     onClick={() => setOpened({ kind: "session", id: entry.id })}
                   >
-                    Codex run · {new Date(entry.createdAt).toLocaleString()}
+                    Codex task · {projectDate(entry.createdAt)}
                   </Button>
                 </li>
               ))}
@@ -627,16 +770,18 @@ export function LiveWorkspace({
           }}
         />
       )}
-      {!directBranch && branchEditor}
-      <section className="card padded-card workspace-card">
-        <WorkspaceDecisionSearch
-          onOpen={(id) => setOpened({ kind: "publication", id })}
-          onBranch={async (id) => {
-            await load();
-            setOpened({ kind: "branch", id });
-          }}
-        />
-      </section>
+      {branchEditor}
+      {!settingsOnly && (
+        <section className="card padded-card workspace-card">
+          <WorkspaceDecisionSearch
+            onOpen={(id) => setOpened({ kind: "publication", id })}
+            onBranch={async (id) => {
+              await load();
+              setOpened({ kind: "branch", id });
+            }}
+          />
+        </section>
+      )}
     </>
   );
 }
@@ -655,6 +800,9 @@ function CheckpointReview({
   const [source, setSource] = useState<SourceRef>();
   const [target, setTarget] = useState("");
   const [comparison, setComparison] = useState<Comparison>();
+  const [stateComparison, setStateComparison] =
+    useState<ProjectStateComparison>();
+  const [stateComparisonError, setStateComparisonError] = useState("");
   const [branch, setBranch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -730,27 +878,144 @@ function CheckpointReview({
     };
   }, [id, source, target]);
 
+  const recordedAt = checkpoint?.recordedAt;
+  const candidates = [
+    ...new Map(
+      [...entries, ...older].map((entry) => [entry.id, entry]),
+    ).values(),
+  ];
+  const comparingStates =
+    !!recordedAt &&
+    candidates.some((entry) => entry.id === target && entry.recordedAt);
+  useEffect(() => {
+    setStateComparison(undefined);
+    setStateComparisonError("");
+    if (!id || !comparingStates) return;
+    let active = true;
+    workspaceRequest<ProjectStateComparison>("compareProjectStates", {
+      baseId: id,
+      targetId: target,
+    }).then(
+      (value) => {
+        if (active) setStateComparison(value);
+      },
+      (reason) => {
+        if (active) setStateComparisonError(message(reason));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, target, comparingStates]);
+
   if (!checkpoint) return null;
   const checkpointId = checkpoint.id;
+  const savedSource = checkpoint.automatic ? coverage?.sources[0] : undefined;
+  const heading = savedSource
+    ? sourceLabel(savedSource.source, savedSource.label)
+    : checkpoint.automatic
+      ? "Saved source version"
+      : checkpoint.name;
   return (
     <section className="card padded-card workspace-card">
-      <h2>{checkpoint.name}</h2>
-      <p>
-        Capture started {new Date(checkpoint.startedAt).toLocaleString()}
-        {checkpoint.finishedAt &&
-          " and finished " + new Date(checkpoint.finishedAt).toLocaleString()}
-        .
-      </p>
+      <h2>{heading}</h2>
+      {checkpoint.finishedAt && (
+        <details className="kx-disclosure">
+          <summary>Create branch from this version</summary>
+          <form
+            className="workspace-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError("");
+              setBusy(true);
+              try {
+                const result = await workspaceRequest<Branch>("createBranch", {
+                  checkpointId,
+                  name: branch,
+                  requestId: crypto.randomUUID(),
+                });
+                await onBranch(result.id);
+              } catch (err) {
+                setError(message(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              New branch name
+              <input
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                maxLength={100}
+                required
+                disabled={busy}
+              />
+            </label>
+            <Button disabled={busy || !branch.trim()} type="submit">
+              Create branch
+            </Button>
+          </form>
+        </details>
+      )}
+      {recordedAt ? (
+        <>
+          <p>
+            Recorded {projectDate(recordedAt)}. Each source shows its last saved
+            version at that time.
+          </p>
+          <p>This view includes recorded sources that you can access.</p>
+          {checkpoint.limited && (
+            <p>
+              This view includes the 40 most recently captured sources at that
+              time.
+            </p>
+          )}
+        </>
+      ) : (
+        <p>
+          {checkpoint.finishedAt ? "Saved " : "Saving since "}
+          {projectDate(checkpoint.finishedAt ?? checkpoint.startedAt)}
+        </p>
+      )}
       {error && (
         <p role="alert" className="live-error">
           {error}
         </p>
       )}
+      {checkpoint.finishedAt && source?.kind === "confluence" && (
+        <DecisionRechecks
+          key={checkpointId + ":" + sourceKey(source)}
+          checkpointId={checkpointId}
+          source={source}
+          onBranch={onBranch}
+        />
+      )}
       {coverage ? (
         <>
+          {recordedAt && (
+            <p>
+              {countLabel(
+                coverage.sources.filter(
+                  ({ source, status }) =>
+                    source.kind === "jira" && status === "captured",
+                ).length,
+                "Jira task",
+              )}
+              {" · "}
+              {countLabel(
+                coverage.sources.filter(
+                  ({ source, status }) =>
+                    source.kind === "confluence" && status === "captured",
+                ).length,
+                "Confluence page",
+              )}
+            </p>
+          )}
           {coverage.unavailable > 0 && (
             <p>
-              {coverage.unavailable} sources are unavailable to this account.
+              {countLabel(coverage.unavailable, "source is", "sources are")}{" "}
+              unavailable to this account.
             </p>
           )}
           <SourcePicker
@@ -760,7 +1025,7 @@ function CheckpointReview({
           />
         </>
       ) : (
-        !error && <p role="status">Checking source access…</p>
+        !error && <p role="status">Checking access…</p>
       )}
       {source && (
         <>
@@ -774,18 +1039,19 @@ function CheckpointReview({
               }}
             >
               <option value="">Current Jira or Confluence</option>
-              {[
-                ...new Map(
-                  [...entries, ...older].map((entry) => [entry.id, entry]),
-                ).values(),
-              ]
-                .filter((entry) => entry.id !== id && entry.finishedAt)
+              {candidates
+                .filter(
+                  (entry) =>
+                    entry.id !== id &&
+                    entry.finishedAt &&
+                    (!recordedAt || entry.recordedAt),
+                )
                 .map((entry) => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name} ·{" "}
-                    {new Date(
-                      entry.finishedAt ?? entry.startedAt,
-                    ).toLocaleString()}
+                    {projectDate(
+                      entry.recordedAt ?? entry.finishedAt ?? entry.startedAt,
+                    )}
                   </option>
                 ))}
             </select>
@@ -795,81 +1061,124 @@ function CheckpointReview({
               disabled={loadingOlder}
               onClick={() => void loadOlderComparisons()}
             >
-              {loadingOlder ? "Loading…" : "Load older captures to compare"}
+              {loadingOlder ? "Loading…" : "Load older versions to compare"}
             </Button>
           )}
-          {comparison ? (
-            <div className="live-versions">
-              <Version
-                heading="Saved checkpoint"
-                observation={comparison.saved}
-              />
-              <Version
-                heading={target ? "Compared checkpoint" : "Current source"}
-                observation={comparison.current}
-              />
+          {recordedAt &&
+            !candidates.some(
+              (entry) => entry.id !== id && entry.recordedAt,
+            ) && (
+              <p>
+                To compare project states, open a second time from recorded
+                history.
+              </p>
+            )}
+          {comparingStates && (
+            <div>
+              <h3>Changes across the project</h3>
+              {stateComparisonError ? (
+                <p role="alert" className="live-error">
+                  {stateComparisonError}
+                </p>
+              ) : stateComparison ? (
+                <>
+                  <p>
+                    {
+                      stateComparison.sources.filter(
+                        ({ status }) => status === "same",
+                      ).length
+                    }{" "}
+                    unchanged ·{" "}
+                    {
+                      stateComparison.sources.filter(
+                        ({ status }) => status === "changed",
+                      ).length
+                    }{" "}
+                    changed ·{" "}
+                    {stateComparison.unavailable +
+                      stateComparison.sources.filter(
+                        ({ status }) => status === "unavailable",
+                      ).length}{" "}
+                    unavailable
+                  </p>
+                  <ul className="workspace-records">
+                    {stateComparison.sources
+                      .filter(
+                        ({ status }) =>
+                          status !== "same" && status !== "unavailable",
+                      )
+                      .map((entry) => (
+                        <li key={sourceKey(entry.source)}>
+                          {coverage?.sources.some(
+                            ({ source }) =>
+                              sourceKey(source) === sourceKey(entry.source),
+                          ) ? (
+                            <button
+                              type="button"
+                              className="button button-secondary button-normal"
+                              onClick={() => setSource(entry.source)}
+                            >
+                              {sourceLabel(entry.source, entry.label)}
+                            </button>
+                          ) : (
+                            sourceLabel(entry.source, entry.label)
+                          )}
+                          <small>
+                            {entry.status === "changed"
+                              ? "Changed"
+                              : entry.status === "only_before"
+                                ? "Only in this state"
+                                : "Only in compared state"}
+                          </small>
+                        </li>
+                      ))}
+                  </ul>
+                </>
+              ) : (
+                <p role="status">Comparing project states…</p>
+              )}
             </div>
+          )}
+          {comparison ? (
+            <SavedVersionComparison
+              comparison={comparison}
+              earlierLabel={recordedAt ? "This project state" : "Saved version"}
+              laterLabel={
+                target
+                  ? comparingStates
+                    ? "Compared project state"
+                    : "Compared version"
+                  : "Current version"
+              }
+            />
           ) : (
-            !error && <p role="status">Reading versions…</p>
+            !error && <p role="status">Opening versions…</p>
           )}
         </>
       )}
       {checkpoint.finishedAt && (
-        <Button
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError("");
-            try {
-              downloadJson(
-                "kinlet-checkpoint-" + checkpointId.slice(0, 8) + ".json",
-                await workspaceRequest("exportCheckpoint", { checkpointId }),
-              );
-            } catch (err) {
-              setError(message(err));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          Export visible checkpoint sources
-        </Button>
-      )}
-      {checkpoint.finishedAt && (
-        <form
-          className="workspace-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError("");
-            setBusy(true);
-            try {
-              const result = await workspaceRequest<Branch>("createBranch", {
-                checkpointId,
-                name: branch,
-                requestId: crypto.randomUUID(),
-              });
-              await onBranch(result.id);
-            } catch (err) {
-              setError(message(err));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label>
-            New branch name
-            <input
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              maxLength={100}
-              required
-              disabled={busy}
-            />
-          </label>
-          <Button disabled={busy || !branch.trim()} type="submit">
-            Create branch
+        <details className="kx-disclosure">
+          <summary>Export options</summary>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                downloadJson(
+                  "kinlet-checkpoint-" + checkpointId.slice(0, 8) + ".json",
+                  await workspaceRequest("exportCheckpoint", { checkpointId }),
+                );
+              } catch (err) {
+                setError(message(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Download saved sources (JSON)
           </Button>
-        </form>
+        </details>
       )}
     </section>
   );
@@ -885,26 +1194,101 @@ function SourcePicker({
   onSelect: (source: SourceRef) => void;
 }) {
   if (!coverage.sources.length)
-    return <p>No sources are visible in this checkpoint.</p>;
+    return <p>You don’t have access to any tasks or pages in this version.</p>;
   return (
-    <label className="live-select">
-      Source
+    <label className="live-select kx-source-select">
+      Task or page
       <select
         value={source ? sourceKey(source) : ""}
-        onChange={(e) => {
+        onChange={(event) => {
           const choice = coverage.sources.find(
-            (item) => sourceKey(item.source) === e.target.value,
+            (item) => sourceKey(item.source) === event.target.value,
           );
           if (choice) onSelect(choice.source);
         }}
       >
-        {coverage.sources.map((item) => (
-          <option key={sourceKey(item.source)} value={sourceKey(item.source)}>
-            {item.label}
-          </option>
-        ))}
+        {(["jira", "confluence"] as const).map((kind) => {
+          const records = coverage.sources.filter(
+            (item) => item.source.kind === kind,
+          );
+          return (
+            records.length > 0 && (
+              <optgroup
+                key={kind}
+                label={kind === "jira" ? "Jira tasks" : "Confluence pages"}
+              >
+                {records.map((item) => (
+                  <option
+                    key={sourceKey(item.source)}
+                    value={sourceKey(item.source)}
+                  >
+                    {sourceLabel(item.source, item.label)}
+                    {item.status !== "captured" ? " · version unavailable" : ""}
+                  </option>
+                ))}
+              </optgroup>
+            )
+          );
+        })}
       </select>
     </label>
+  );
+}
+
+function SavedVersionComparison({
+  comparison: { saved, current },
+  earlierLabel,
+  laterLabel,
+}: {
+  comparison: Comparison;
+  earlierLabel: string;
+  laterLabel: string;
+}) {
+  const versions = (
+    <div className="live-versions">
+      <Version heading={earlierLabel} observation={saved} />
+      <Version heading={laterLabel} observation={current} />
+    </div>
+  );
+  if (saved.status !== "captured" || current.status !== "captured")
+    return versions;
+  const before = saved.version;
+  const after = current.version;
+  const fields = [
+    { label: "Title", before: before.title, after: after.title },
+    {
+      label: fieldLabel("body", before.source.kind),
+      before: plainText(before.body),
+      after: plainText(after.body),
+    },
+    { label: "Status", before: before.status ?? "", after: after.status ?? "" },
+    {
+      label: "Priority",
+      before: before.priority?.name ?? "",
+      after: after.priority?.name ?? "",
+    },
+  ].filter((field) => field.before !== field.after);
+  return (
+    <div className="kx-version-changes">
+      {fields.length ? (
+        <>
+          <h3>What changed</h3>
+          {fields.map((field) => (
+            <FieldDifference
+              key={field.label}
+              {...field}
+              showVersions={false}
+            />
+          ))}
+        </>
+      ) : (
+        <p>No differences in the text, status or priority.</p>
+      )}
+      <details className="kx-disclosure">
+        <summary>Read both versions</summary>
+        {versions}
+      </details>
+    </div>
   );
 }
 
@@ -931,9 +1315,9 @@ function Version({
       ) : (
         <p>
           {observation.status === "too_large"
-            ? "The source exceeds the capture limit."
+            ? "This item was too large to save."
             : observation.status === "pending"
-              ? "Capture pending."
+              ? "This version is still being saved."
               : "Source unavailable."}
         </p>
       )}
@@ -946,15 +1330,18 @@ function BranchEditor({
   onOpen,
   templates,
   canManage,
+  startWithAgent,
 }: {
   branchId: string;
   templates: ReviewTemplate[];
   canManage: boolean;
+  startWithAgent: boolean;
   onOpen: (
     kind: "proposal" | "session" | "branch",
     id: string,
   ) => Promise<void>;
 }) {
+  const [agentMode, setAgentMode] = useState(startWithAgent);
   const [forkName, setForkName] = useState("");
   const [older, setOlder] = useState<{
     revision: number;
@@ -964,6 +1351,9 @@ function BranchEditor({
   const [proposalName, setProposalName] = useState("");
   const [objective, setObjective] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [focusSource, setFocusSource] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [pendingSource, setPendingSource] = useState<SourceRef>();
   const [templateId, setTemplateId] = useState("");
   const [citations, setCitations] = useState<
     NonNullable<DraftChange["citations"]>
@@ -980,6 +1370,24 @@ function BranchEditor({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const repair = draft?.branch.repair;
+  const repairField = repair
+    ? fieldLabel(repair.field, repair.source.kind)
+    : undefined;
+  const submissionHintId = useId();
+  const savedRepair = repair
+    ? draft?.changes.find(
+        (change) => sourceKey(change.source) === sourceKey(repair.source),
+      )
+    : undefined;
+  const repairEvidence = repair
+    ? (dirty ? citations : savedRepair?.citations)?.[repair.field]
+    : undefined;
+  const submissionHint =
+    repair && !repairEvidence?.some(({ required }) => required)
+      ? "Add a quote under Replacement evidence, then save the draft."
+      : dirty || (repair && (draft?.branch.revision ?? 0) < 2)
+        ? "Save your changes before submitting this proposal."
+        : "";
   async function refresh() {
     const [record, savedDecision] = await Promise.all([
       workspaceRequest<DraftWorkspace>("branch", { branchId }),
@@ -1042,6 +1450,7 @@ function BranchEditor({
           setBody(previous?.body ?? plainText(value.saved.version.body));
           setCitations(previous?.citations ?? {});
           setDisputed(previous?.disputed ?? []);
+          setDirty(false);
         }
       },
       (err) => {
@@ -1102,7 +1511,9 @@ function BranchEditor({
         change,
       });
       await refresh();
-      setNotice("Saved revision " + result.revision + ".");
+      if (pendingSource) setSource(pendingSource);
+      setPendingSource(undefined);
+      setNotice("Draft saved · revision " + result.revision);
     } catch (err) {
       setError(message(err));
     } finally {
@@ -1112,10 +1523,23 @@ function BranchEditor({
 
   async function openWork(event: FormEvent, kind: "session" | "proposal") {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || busy || (kind === "proposal" && submissionHint)) return;
     setBusy(true);
     setError("");
+    const focus = coverage?.sources.find(
+      (item) => sourceKey(item.source) === focusSource,
+    );
+    const contextDirections = [
+      focus ? "Start with this saved source: " + focus.label : "",
+      instructions.trim(),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     try {
+      if (kind === "session" && contextDirections.length > 4000)
+        throw new Error(
+          "Shorten the additional instructions to include the focus source.",
+        );
       const result = await workspaceRequest<{ id: string }>(
         kind === "session" ? "openRun" : "submitProposal",
         {
@@ -1124,8 +1548,8 @@ function BranchEditor({
           requestId: crypto.randomUUID(),
           ...(templateId && { templateId }),
           ...(kind === "session"
-            ? { objective, instructions }
-            : { name: proposalName }),
+            ? { objective, instructions: contextDirections }
+            : { name: proposalName.trim() || draft.branch.name.slice(0, 100) }),
         },
       );
       await onOpen(kind, result.id);
@@ -1137,262 +1561,484 @@ function BranchEditor({
   }
 
   return (
-    <section className="card padded-card workspace-card">
-      <div className="live-heading">
-        <h2>{draft?.branch.name ?? "Shared branch"}</h2>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            setError("");
-            void refresh().catch((err) => setError(message(err)));
-          }}
-        >
-          Refresh branch
-        </Button>
-      </div>
-      {draft && (
-        <p>
-          Based on {draft.base.name} · Revision {draft.branch.revision}
-        </p>
-      )}
-      {draft && (
-        <BranchReferences
-          key={draft.branch.id}
-          branch={draft.branch}
-          canManage={canManage}
-        />
-      )}
-      {error && (
-        <p role="alert" className="live-error">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {decision && (
-        <section className="decision-option">
-          <h3>Decision follow-ups</h3>
-          <p>
-            {decision.plan.title} · Based on Confluence v{decision.plan.version}
-          </p>
-          <blockquote className="decision-quote">
-            {decision.option.wording}
-          </blockquote>
-          <DecisionFindings findings={decision.findings} />
-          {!!decision.unavailable && (
-            <p className="muted">Some saved tickets are no longer available.</p>
-          )}
-        </section>
-      )}
-      {repair && (
-        <p>
-          Repair scope ·{" "}
-          {repair.field === "body"
-            ? "Wording"
-            : repair.field === "priority"
-              ? "Priority"
-              : "Title"}{" "}
-          only. Attach a citation from the new checkpoint before submitting.
-        </p>
-      )}
-      {coverage && !repair && (
-        <SourcePicker
-          coverage={coverage}
-          source={source}
-          onSelect={(next) => {
-            setError("");
-            setNotice("");
-            setSource(next);
-          }}
-        />
-      )}
-      {comparison && (
-        <div className="live-versions">
-          <Version heading="Checkpoint" observation={comparison.saved} />
-          <Version heading="Current source" observation={comparison.current} />
-        </div>
-      )}
-      {comparison?.saved.status === "captured" && (
-        <form className="workspace-form" onSubmit={(e) => void save(e)}>
-          <label>
-            Draft title
-            <input
-              maxLength={255}
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              disabled={busy || (!!repair && repair.field !== "title")}
-            />
-          </label>
-          <label>
-            Draft wording
-            <textarea
-              rows={6}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              disabled={busy || (!!repair && repair.field !== "body")}
-            />
-          </label>
-          {source?.kind === "jira" && (
-            <label>
-              Jira priority ID
-              <input
-                inputMode="numeric"
-                value={priorityId}
-                pattern="[0-9]*"
-                onChange={(e) => setPriorityId(e.target.value)}
-                disabled={busy || (!!repair && repair.field !== "priority")}
-              />
-            </label>
-          )}
-          {coverage && draft && (
-            <CitationEditor
-              key={source ? sourceKey(source) : branchId}
-              checkpointId={draft.base.id}
-              onlyField={repair?.field}
-              coverage={coverage}
-              citations={citations}
-              onChange={setCitations}
-              disputed={disputed}
-              onDispute={setDisputed}
-            />
-          )}
+    <>
+      <PageTitle
+        title={
+          repair
+            ? "Revise " + repairField?.toLowerCase()
+            : (draft?.branch.name ?? "Branch")
+        }
+        description={
+          draft ? (
+            <>
+              Starting version{" "}
+              <Link
+                className="text-link"
+                to={recordLink("checkpoint", draft.base.id)}
+              >
+                {repair
+                  ? projectDate(draft.base.finishedAt ?? draft.base.startedAt)
+                  : draft.base.name}
+              </Link>{" "}
+              ·{" "}
+              {draft.branch.revision
+                ? "Revision " + draft.branch.revision
+                : "No saved edits"}
+              {dirty && (
+                <>
+                  {" "}
+                  · <Status tone="warning">Unsaved edits</Status>
+                </>
+              )}
+            </>
+          ) : (
+            "Loading branch details…"
+          )
+        }
+        actions={
           <Button
-            type="submit"
-            variant="primary"
-            disabled={busy || !title.trim()}
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              void refresh().catch((err) => setError(message(err)));
+            }}
           >
-            Save draft revision
+            Refresh branch
           </Button>
-        </form>
-      )}
-      {!repair &&
-        comparison?.saved.status === "captured" &&
-        comparison.current.status === "captured" && (
-          <Button disabled={busy} onClick={(event) => void save(event, true)}>
-            Stage checkpoint values as a restore draft
-          </Button>
+        }
+      />
+      <section className="card padded-card workspace-card kx-branch-editor">
+        {error && <Feedback kind="error">{error}</Feedback>}
+        {notice && <Feedback kind="success">{notice}</Feedback>}
+        {!draft && !error && (
+          <Feedback kind="loading">
+            Loading saved drafts and source access…
+          </Feedback>
         )}
-      {draft && (
-        <label className="live-select">
-          Review template
-          <select
-            value={draft.branch.reviewTemplate?.id ?? templateId}
-            disabled={!!draft.branch.reviewTemplate}
-            onChange={(event) => setTemplateId(event.target.value)}
-          >
-            <option value="">General review</option>
-            {draft.branch.reviewTemplate ? (
-              <option value={draft.branch.reviewTemplate.id}>
-                {draft.branch.reviewTemplate.name}
-              </option>
-            ) : (
-              templates.map(({ id, name }) => (
+        {repair && (
+          <div className="kx-callout kx-callout-warning">
+            <Status tone="warning">Restricted repair</Status>
+            <h2>Only the {repairField?.toLowerCase()} can change</h2>
+            <Link
+              className="text-link"
+              to={recordLink("proposal", repair.proposalId)}
+            >
+              Open the original proposal
+            </Link>
+          </div>
+        )}
+        {draft && (
+          <div className="kx-segment" aria-label="Branch actions">
+            <button
+              type="button"
+              aria-pressed={!agentMode}
+              onClick={() => setAgentMode(false)}
+            >
+              {repair ? "Repair manually" : "Edit draft"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={agentMode}
+              onClick={() => {
+                if (!objective && decision)
+                  setObjective(
+                    "Check the follow-ups for this decision and draft any needed Jira changes.",
+                  );
+                setAgentMode(true);
+              }}
+            >
+              {repair ? "Give repair to Codex" : "Prepare Codex task"}
+            </button>
+          </div>
+        )}
+        {decision && (
+          <section className="decision-option">
+            <h3>Decision follow-ups</h3>
+            <p>
+              {decision.plan.title} · Based on Confluence v
+              {decision.plan.version}
+            </p>
+            <blockquote className="decision-quote">
+              {decision.option.wording}
+            </blockquote>
+            <DecisionFindings findings={decision.findings} />
+            {!!decision.unavailable && (
+              <p className="muted">Some saved Jira tasks are unavailable.</p>
+            )}
+          </section>
+        )}
+        {!agentMode && (
+          <>
+            {coverage && !repair && (
+              <SourcePicker
+                coverage={coverage}
+                source={source}
+                onSelect={(next) => {
+                  setError("");
+                  setNotice("");
+                  if (dirty) setPendingSource(next);
+                  else setSource(next);
+                }}
+              />
+            )}
+            {pendingSource && (
+              <div className="kx-callout kx-callout-warning">
+                <p>Save your edits before switching, or discard them.</p>
+                <div className="kx-actions">
+                  <Button
+                    size="small"
+                    onClick={() => setPendingSource(undefined)}
+                  >
+                    Stay here
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setSource(pendingSource);
+                      setPendingSource(undefined);
+                    }}
+                  >
+                    Discard and switch
+                  </Button>
+                </div>
+              </div>
+            )}
+            {comparison && (
+              <details className="kx-disclosure">
+                <summary>Compare saved and current source</summary>
+                <div className="live-versions">
+                  <Version
+                    heading="Starting state"
+                    observation={comparison.saved}
+                  />
+                  <Version
+                    heading="Current version"
+                    observation={comparison.current}
+                  />
+                </div>
+              </details>
+            )}
+            {comparison?.saved.status === "captured" && (
+              <form className="workspace-form" onSubmit={(e) => void save(e)}>
+                {(!repair || repair.field === "title") && (
+                  <label>
+                    Proposed title
+                    <input
+                      maxLength={255}
+                      required
+                      value={title}
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        setDirty(true);
+                      }}
+                      disabled={busy || (!!repair && repair.field !== "title")}
+                    />
+                  </label>
+                )}
+                {(!repair || repair.field === "body") && (
+                  <label>
+                    Proposed {fieldLabel("body", source?.kind).toLowerCase()}
+                    <textarea
+                      rows={6}
+                      value={body}
+                      onChange={(e) => {
+                        setBody(e.target.value);
+                        setDirty(true);
+                      }}
+                      disabled={busy || (!!repair && repair.field !== "body")}
+                    />
+                  </label>
+                )}
+                {source?.kind === "jira" &&
+                  (!repair || repair.field === "priority") && (
+                    <details
+                      className="kx-disclosure"
+                      open={repair?.field === "priority" || undefined}
+                    >
+                      <summary>Jira priority</summary>
+                      <label>
+                        Priority ID
+                        <input
+                          inputMode="numeric"
+                          value={priorityId}
+                          pattern="[0-9]*"
+                          onChange={(e) => {
+                            setPriorityId(e.target.value);
+                            setDirty(true);
+                          }}
+                          disabled={
+                            busy || (!!repair && repair.field !== "priority")
+                          }
+                        />
+                      </label>
+                    </details>
+                  )}
+                {coverage && draft && (
+                  <CitationEditor
+                    key={source ? sourceKey(source) : branchId}
+                    checkpointId={draft.base.id}
+                    onlyField={repair?.field}
+                    repairEvidence={draft.repairEvidence}
+                    expanded={!!repair}
+                    coverage={coverage}
+                    citations={citations}
+                    onChange={(value) => {
+                      setCitations(value);
+                      setDirty(true);
+                    }}
+                    disputed={disputed}
+                    onDispute={(value) => {
+                      setDisputed(value);
+                      setDirty(true);
+                    }}
+                  />
+                )}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={busy || !title.trim()}
+                >
+                  Save draft
+                </Button>
+              </form>
+            )}
+            {!repair &&
+              comparison?.saved.status === "captured" &&
+              comparison.current.status === "captured" && (
+                <details className="kx-disclosure">
+                  <summary>Restore a saved version</summary>
+                  <Button
+                    disabled={busy}
+                    onClick={(event) => void save(event, true)}
+                  >
+                    Use saved version as draft
+                  </Button>
+                </details>
+              )}
+          </>
+        )}
+        {draft && !draft.branch.reviewTemplate && (
+          <label className="live-select">
+            Review template
+            <select
+              value={templateId}
+              onChange={(event) => setTemplateId(event.target.value)}
+            >
+              <option value="">General review</option>
+              {templates.map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}
                 </option>
-              ))
-            )}
-          </select>
-        </label>
-      )}
-      {(draft?.branch.reviewTemplate || templateId) && (
-        <p className="muted">
-          {draft?.branch.reviewTemplate?.instructions ??
-            templates.find((item) => item.id === templateId)?.instructions}
-        </p>
-      )}
-      {draft && (
-        <details>
-          <summary
-            onClick={() => {
-              if (!objective && decision)
-                setObjective(
-                  "Check the follow-ups for this decision and draft any needed Jira changes.",
-                );
-            }}
-          >
-            Prepare a Codex run
-          </summary>
+              ))}
+            </select>
+          </label>
+        )}
+        {draft?.branch.reviewTemplate ? (
+          <details className="kx-disclosure">
+            <summary>
+              Review template · {draft.branch.reviewTemplate.name}
+            </summary>
+            <p>{draft.branch.reviewTemplate.instructions}</p>
+          </details>
+        ) : (
+          templateId && (
+            <p className="kx-meta">
+              {templates.find((item) => item.id === templateId)?.instructions}
+            </p>
+          )
+        )}
+        {draft && agentMode && (
           <form
             className="workspace-form"
-            onSubmit={(e) => void openWork(e, "session")}
+            onSubmit={(event) => void openWork(event, "session")}
           >
+            <h2>{repair ? "Prepare a repair task" : "Prepare a Codex task"}</h2>
+            {coverage && (
+              <details className="kx-disclosure">
+                <summary>
+                  Saved sources ·{" "}
+                  {countLabel(
+                    coverage.sources.filter(
+                      (entry) => entry.status === "captured",
+                    ).length,
+                    "readable item",
+                  )}
+                </summary>
+                <ul className="kx-list">
+                  {coverage.sources.map((entry) => (
+                    <li key={sourceKey(entry.source)}>
+                      {sourceLabel(entry.source, entry.label)}{" "}
+                      <Status>
+                        {entry.status === "captured"
+                          ? "Included"
+                          : "Unavailable"}
+                      </Status>
+                    </li>
+                  ))}
+                </ul>
+                {!!coverage.unavailable && (
+                  <p className="kx-meta">
+                    Some sources are unavailable to this account.
+                  </p>
+                )}
+              </details>
+            )}
             <label>
-              Objective
+              What should Codex do?
               <textarea
                 maxLength={1000}
                 value={objective}
                 required
-                rows={2}
-                disabled={busy}
-                onChange={(e) => setObjective(e.target.value)}
-              />
-            </label>
-            <label>
-              Instructions (optional)
-              <textarea
-                maxLength={4000}
-                value={instructions}
                 rows={3}
                 disabled={busy}
-                onChange={(e) => setInstructions(e.target.value)}
+                placeholder={
+                  repair
+                    ? "Revise the held field using the current requirement."
+                    : "Draft acceptance checks for payment retry."
+                }
+                onChange={(event) => setObjective(event.target.value)}
               />
             </label>
+            {coverage?.sources.some((item) => item.status === "captured") && (
+              <label>
+                Start with (optional)
+                <select
+                  value={focusSource}
+                  onChange={(event) => setFocusSource(event.target.value)}
+                >
+                  <option value="">No preferred item</option>
+                  {coverage.sources
+                    .filter((item) => item.status === "captured")
+                    .map((item) => (
+                      <option
+                        key={sourceKey(item.source)}
+                        value={sourceKey(item.source)}
+                      >
+                        {sourceLabel(item.source, item.label)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            <details className="kx-disclosure">
+              <summary>Additional instructions</summary>
+              <label>
+                Instructions
+                <textarea
+                  maxLength={focusSource ? 3550 : 4000}
+                  value={instructions}
+                  rows={3}
+                  disabled={busy}
+                  onChange={(event) => setInstructions(event.target.value)}
+                />
+              </label>
+            </details>
             {decision && (
               <p className="muted">
-                The context pack includes the visible decision follow-ups.
+                Includes related decisions you can access.
               </p>
             )}
-            <Button type="submit" disabled={busy || !objective.trim()}>
-              Create context pack
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || !objective.trim()}
+            >
+              {busy ? "Preparing…" : "Prepare Codex instructions"}
             </Button>
           </form>
-        </details>
-      )}
-      {!!draft?.changes.length && (
-        <details>
-          <summary>Submit draft for review</summary>
+        )}
+        {!agentMode && !!draft?.changes.length && (
           <form
-            className="workspace-form"
-            onSubmit={(e) => void openWork(e, "proposal")}
+            className="workspace-form kx-submit-draft"
+            onSubmit={(event) => void openWork(event, "proposal")}
           >
+            <h2>Send for review</h2>
             <label>
-              Proposal name
+              Proposal title
               <input
                 maxLength={100}
                 value={proposalName}
-                required
+                placeholder={draft.branch.name.slice(0, 100)}
                 disabled={busy}
-                onChange={(e) => setProposalName(e.target.value)}
+                onChange={(event) => setProposalName(event.target.value)}
               />
             </label>
-            <Button type="submit" disabled={busy || !proposalName.trim()}>
+            {submissionHint && (
+              <p className="kx-meta" id={submissionHintId} role="status">
+                {submissionHint}
+              </p>
+            )}
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || Boolean(submissionHint)}
+              aria-describedby={submissionHint ? submissionHintId : undefined}
+            >
               Submit proposal
             </Button>
           </form>
-        </details>
-      )}
-      {!!draft?.revisions.length && (
-        <details>
-          <summary>Revision history</summary>
-          <ol>
-            {draft.revisions.map((revision) => (
-              <li key={revision.revision}>
-                <Button
-                  variant="ghost"
-                  size="small"
-                  disabled={busy}
-                  onClick={async () => {
+        )}
+        {draft && (
+          <BranchReferences
+            key={draft.branch.id}
+            branch={draft.branch}
+            canManage={canManage}
+          />
+        )}
+        {!!draft?.revisions.length && (
+          <details>
+            <summary>Revision history</summary>
+            <ol>
+              {draft.revisions.map((revision) => (
+                <li key={revision.revision}>
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError("");
+                      setOlder(undefined);
+                      try {
+                        setOlder(
+                          await workspaceRequest("revision", {
+                            branchId,
+                            revision: revision.revision,
+                          }),
+                        );
+                      } catch (err) {
+                        setError(message(err));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    View revision {revision.revision}
+                  </Button>{" "}
+                  · {projectDate(revision.createdAt)}
+                </li>
+              ))}
+            </ol>
+            {older && (
+              <article>
+                <h3>Revision {older.revision}</h3>
+                <form
+                  className="workspace-form"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
                     setBusy(true);
                     setError("");
-                    setOlder(undefined);
                     try {
-                      setOlder(
-                        await workspaceRequest("revision", {
+                      const fork = await workspaceRequest<{ id: string }>(
+                        "forkRevision",
+                        {
                           branchId,
-                          revision: revision.revision,
-                        }),
+                          revision: older.revision,
+                          name: forkName,
+                          requestId: crypto.randomUUID(),
+                        },
                       );
+                      await onOpen("branch", fork.id);
                     } catch (err) {
                       setError(message(err));
                     } finally {
@@ -1400,83 +2046,51 @@ function BranchEditor({
                     }
                   }}
                 >
-                  Open revision {revision.revision}
-                </Button>{" "}
-                · {new Date(revision.createdAt).toLocaleString()}
-              </li>
-            ))}
-          </ol>
-          {older && (
-            <article>
-              <h3>Revision {older.revision}</h3>
-              <form
-                className="workspace-form"
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const fork = await workspaceRequest<{ id: string }>(
-                      "forkRevision",
-                      {
-                        branchId,
-                        revision: older.revision,
-                        name: forkName,
-                        requestId: crypto.randomUUID(),
-                      },
-                    );
-                    await onOpen("branch", fork.id);
-                  } catch (err) {
-                    setError(message(err));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <label>
-                  New branch name
-                  <input
-                    value={forkName}
-                    required
-                    maxLength={100}
-                    disabled={busy}
-                    onChange={(event) => setForkName(event.target.value)}
-                  />
-                </label>
-                <Button type="submit" disabled={busy || !forkName.trim()}>
-                  Fork this revision
-                </Button>
-              </form>
-              {older.changes.length ? (
-                older.changes.map((change) => (
-                  <div
-                    className="workspace-choice"
-                    key={sourceKey(change.source)}
-                  >
-                    <strong>
-                      {coverage?.sources.find(
-                        (item) =>
-                          sourceKey(item.source) === sourceKey(change.source),
-                      )?.label ?? "Source"}
-                    </strong>
-                    {change.title && <p>{change.title}</p>}
-                    {change.body !== undefined && (
-                      <p className="plan-wording">
-                        {change.body || "Clear wording"}
-                      </p>
-                    )}
-                    {change.priorityId && (
-                      <p>Priority ID {change.priorityId}</p>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <p>No visible draft changes.</p>
-              )}
-            </article>
-          )}
-        </details>
-      )}
-    </section>
+                  <label>
+                    New branch name
+                    <input
+                      value={forkName}
+                      required
+                      maxLength={100}
+                      disabled={busy}
+                      onChange={(event) => setForkName(event.target.value)}
+                    />
+                  </label>
+                  <Button type="submit" disabled={busy || !forkName.trim()}>
+                    Fork this revision
+                  </Button>
+                </form>
+                {older.changes.length ? (
+                  older.changes.map((change) => (
+                    <div
+                      className="workspace-choice"
+                      key={sourceKey(change.source)}
+                    >
+                      <strong>
+                        {coverage?.sources.find(
+                          (item) =>
+                            sourceKey(item.source) === sourceKey(change.source),
+                        )?.label ?? "Source"}
+                      </strong>
+                      {change.title && <p>{change.title}</p>}
+                      {change.body !== undefined && (
+                        <p className="plan-wording">
+                          {change.body || "Clear wording"}
+                        </p>
+                      )}
+                      {change.priorityId && (
+                        <p>Priority ID {change.priorityId}</p>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p>No visible draft changes.</p>
+                )}
+              </article>
+            )}
+          </details>
+        )}
+      </section>
+    </>
   );
 }

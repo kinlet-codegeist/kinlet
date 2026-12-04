@@ -21,14 +21,18 @@ export function FieldDifference({
   label,
   before,
   after,
-  earlierLabel = "Earlier checkpoint",
-  laterLabel = "Later checkpoint",
+  earlierLabel = "Earlier version",
+  laterLabel = "Later version",
+  showVersions = true,
+  versionsLabel = "Show both saved texts",
 }: {
   label: string;
   before: string;
   after: string;
   earlierLabel?: string;
   laterLabel?: string;
+  showVersions?: boolean;
+  versionsLabel?: string;
 }) {
   const diff = useMemo(() => compareWording(before, after), [before, after]);
   const same = before === after;
@@ -46,11 +50,9 @@ export function FieldDifference({
             : "Spacing or line breaks changed."}
         </p>
       )}
-      {(before || after) && (
+      {showVersions && (before || after) && (
         <details open={diff.fullText || undefined}>
-          <summary>
-            {same ? "Show saved text" : "Show both saved texts"}
-          </summary>
+          <summary>{same ? "Show saved text" : versionsLabel}</summary>
           <div className="proposal-passages">
             <section>
               <h4>{same ? "Saved text" : earlierLabel}</h4>
@@ -104,7 +106,7 @@ function PlanAtCheckpoints({
     <section>
       <h3>Linked Confluence plan</h3>
       {!before && !after ? (
-        <p>Neither checkpoint includes a plan.</p>
+        <p>Neither version includes a linked plan.</p>
       ) : before &&
         after &&
         before.id === after.id &&
@@ -112,7 +114,7 @@ function PlanAtCheckpoints({
         <>
           <p>
             {before.version === after.version
-              ? "Both checkpoints pin " + reference(before) + "."
+              ? "Both versions link to " + reference(before) + "."
               : "Page " +
                 before.id +
                 " · v" +
@@ -132,9 +134,9 @@ function PlanAtCheckpoints({
         </>
       ) : (
         <dl className="checkpoint-plan-refs">
-          <dt>Earlier checkpoint</dt>
+          <dt>Earlier version</dt>
           <dd>{reference(before)}</dd>
-          <dt>Later checkpoint</dt>
+          <dt>Later version</dt>
           <dd>{reference(after)}</dd>
         </dl>
       )}
@@ -180,7 +182,7 @@ function SavedComparison({
           setError(
             err instanceof Error
               ? err.message
-              : "Couldn’t read the selected checkpoints.",
+              : "Couldn’t open the selected versions.",
           );
       },
     );
@@ -203,7 +205,7 @@ function SavedComparison({
         </Button>
       </div>
     );
-  if (!pair) return <p role="status">Reading the two saved checkpoints…</p>;
+  if (!pair) return <p role="status">Opening the two saved versions…</p>;
   const [before, after] = pair;
   return (
     <div className="checkpoint-differences">
@@ -245,7 +247,7 @@ export function CheckpointComparison({
   if (choices.length === 1)
     return (
       <p className="review-note">
-        Save another checkpoint to compare two saved versions.
+        Save another version to compare the changes.
       </p>
     );
   const earlier = choices.find((item) => item.id === pair?.earlier);
@@ -264,11 +266,11 @@ export function CheckpointComparison({
   return (
     <>
       <Button size="small" onClick={open}>
-        Compare checkpoints
+        Compare versions
       </Button>
       {earlier && later && (
         <Dialog
-          title="Compare checkpoints"
+          title="Compare versions"
           subtitle={ticketKey + (sample ? " · Sample ticket" : "")}
           wide
           onClose={() => setPair(undefined)}
@@ -276,7 +278,7 @@ export function CheckpointComparison({
         >
           <div className="checkpoint-selectors">
             <label className="live-select">
-              Earlier checkpoint
+              Earlier version
               <select
                 value={earlier.id}
                 onChange={(e) => {
@@ -300,7 +302,7 @@ export function CheckpointComparison({
               </select>
             </label>
             <label className="live-select">
-              Later checkpoint
+              Later version
               <select
                 value={later.id}
                 onChange={(e) => {
