@@ -1,3 +1,4 @@
+import { projectDate } from "./ProjectUI";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { decisionLabels } from "../domain/decision-search";
 import { Button } from "./ui";
@@ -145,10 +146,7 @@ export function DecisionRow({
             {" "}
             ·{" "}
             <time dateTime={date.toISOString()}>
-              {date.toLocaleString(undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              })}
+              {projectDate(date.toISOString())}
             </time>
           </>
         )}
@@ -158,9 +156,7 @@ export function DecisionRow({
           <p className="decision-rationale">{decision.reason}</p>
           <details>
             <summary>
-              {wordingMatched
-                ? "Matched in the saved ticket wording"
-                : "Ticket wording at the time"}
+              {wordingMatched ? "Found in the saved task" : "Saved task text"}
             </summary>
             <strong>{decision.wording.summary}</strong>
             <p className="plan-wording">
@@ -178,7 +174,7 @@ export function DecisionRow({
         className="prepare-decision-handoff"
         onClick={() => setDialog("handoff")}
       >
-        Prepare handoff
+        Prepare agent instructions
       </Button>
       <Button
         size="small"

@@ -1,3 +1,4 @@
+import { projectDate } from "./ProjectUI";
 import { InboxDecisionDialog } from "./InboxDecisionDialog";
 import type { BranchReview } from "../platform/branch-publication";
 import { useEffect, useRef, useState } from "react";
@@ -136,7 +137,7 @@ export function BranchInbox({
                 ? "No pending edits found in the drafts checked so far."
                 : aside.length
                   ? "All remaining drafts are set aside."
-                  : "No pending draft edits. New wording saved in Ticket branches will appear here."}
+                  : "No drafts to review. Saved branch edits will appear here."}
             </p>
           )}
           {aside.length > 0 && (
@@ -233,7 +234,7 @@ function DraftList({
                 <small>
                   {draft.setAside ? "Set aside" : "Previously set aside"} by{" "}
                   {draft.decision.author} ·{" "}
-                  {new Date(draft.decision.created).toLocaleString()}
+                  {projectDate(draft.decision.created)}
                   <span className="inbox-saved-reason">
                     {draft.decision.reason}
                   </span>
@@ -241,7 +242,7 @@ function DraftList({
               )}
               {draft.decisionUnavailable && (
                 <small>
-                  Couldn’t verify the inbox decision. Refresh to try again.
+                  Couldn’t verify the decision. Refresh to try again.
                 </small>
               )}
               <small>

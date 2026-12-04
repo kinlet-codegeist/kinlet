@@ -128,11 +128,11 @@ export function Shell() {
         <Link
           className="nav-item"
           to="/jira"
-          aria-label="Jira checkpoints"
-          title="Jira checkpoints"
+          aria-label="Jira task history"
+          title="Jira task history"
         >
           <History size={18} />
-          <span>Jira checkpoints</span>
+          <span>Jira task history</span>
         </Link>
         <div className="workspace-card">
           <div className="workspace-icon">
@@ -263,7 +263,7 @@ export function Shell() {
                       }}
                     >
                       <History size={15} />
-                      Browse checkpoints
+                      Browse saved versions
                     </button>
                   </div>
                 </>

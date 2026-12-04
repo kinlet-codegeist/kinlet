@@ -23,7 +23,7 @@ export function JiraReviewHome({
     <div className="kinlet-home">
       <header className="kinlet-home-heading">
         <h1>Project overview</h1>
-        <p>Open a task, review plans, or save a project checkpoint.</p>
+        <p>Open a Jira task or review changes to a linked plan.</p>
       </header>
       {runtime.connected && (
         <>
@@ -92,14 +92,14 @@ export function JiraReviewHome({
           </div>
         </section>
         <Link className="text-link" to="/attention">
-          Open sample workspace
+          Open sample project
         </Link>
       </details>
     </div>
   );
 }
 
-function JiraTaskPicker() {
+export function JiraTaskPicker() {
   const navigate = useNavigate();
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -165,7 +165,7 @@ function JiraTaskPicker() {
         <p className="muted">No Jira tasks are visible in this project yet.</p>
       )}
       <details className="kinlet-task-lookup">
-        <summary>Find a task by ID or link</summary>
+        <summary>Find a task by key or link</summary>
         <form
           className="live-ticket-form"
           onSubmit={(event) => {
@@ -177,15 +177,15 @@ function JiraTaskPicker() {
               setError(
                 err instanceof Error
                   ? err.message
-                  : "Enter a Jira task ID or link.",
+                  : "Enter a Jira task key or link.",
               );
             }
           }}
         >
-          <label htmlFor="jira-task-reference">Task ID or Jira link</label>
+          <label htmlFor="jira-task-reference">Task key or link</label>
           <p id="jira-task-help" className="muted">
-            Jira puts an ID like {example} next to the task’s title. You can
-            paste that ID or the link you use to open the task.
+            Jira gives each task a key, such as {example} You can paste that ID
+            or the link you use to open the task.
           </p>
           <div>
             <input

@@ -10,13 +10,13 @@ import { Button, Dialog } from "./ui";
 
 const names = { summary: "Summary", description: "Description" };
 const statuses = {
-  unchanged: "The checkpoint, draft and ticket match.",
-  ticketOnly: "Only the ticket changed. Its current wording will be kept.",
-  matches: "The ticket already contains this draft wording.",
+  unchanged: "The saved version, draft, and task match.",
+  ticketOnly: "The current Jira text will be kept.",
+  matches: "Jira already has this text.",
   formatted:
     "This edit would replace formatted content. Edit this passage in Jira to preserve its formatting.",
-  ready: "The ticket still matches the checkpoint.",
-  conflict: "Both the ticket and the branch changed since the checkpoint.",
+  ready: "Jira still matches the saved version.",
+  conflict: "Both Jira and the branch changed since this version.",
 };
 
 export function BranchPublication({
@@ -160,15 +160,15 @@ export function BranchPublication({
           <Button onClick={refresh}>Refresh review</Button>
         </div>
       ) : !review ? (
-        <p role="status">Reading the checkpoint, branch and ticket…</p>
+        <p role="status">Comparing the saved version, branch, and Jira task…</p>
       ) : (
         <div className="branch-publication">
           <p>
-            Choose which draft fields to apply to{" "}
+            Choose which edits to publish to{" "}
             {sample ? "the sample ticket" : ticketKey}.
           </p>
           <p className="review-note">
-            Checkpoint #{revision.checkpointId} · Draft saved by{" "}
+            Saved version #{revision.checkpointId} · Draft saved by{" "}
             {revision.author}
             {review.base.plan &&
               " · Plan v" + review.base.plan.version + " at checkpoint"}
@@ -219,7 +219,7 @@ export function BranchPublication({
                   />
                   {status === "conflict"
                     ? "Replace the current " + field + " with this draft"
-                    : "Apply draft " + field}
+                    : "Publish selected edits " + field}
                 </label>
               )}
             </section>

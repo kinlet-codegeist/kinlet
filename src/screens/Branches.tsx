@@ -246,7 +246,7 @@ export function BranchDetail() {
   const draftSummary = async () => {
     if (state.flags.aiUnavailable) {
       notify(
-        "Simulated AI is unavailable. You can write the commit summary yourself.",
+        "The sample assistant is unavailable. Enter a summary to continue.",
         "error",
       );
       return;
@@ -390,7 +390,7 @@ export function BranchDetail() {
           <div className="padded-card">
             <SectionHeading
               title="Changes since checkpoint"
-              subtitle="Your branch compared with its starting checkpoint. Current Main is shown for context."
+              subtitle="Your branch compared with its starting version. Current Main is shown for context."
             />
             {changes.length ? (
               changes.map((c) => (
@@ -509,9 +509,7 @@ export function BranchDetail() {
               <Sparkles size={14} />
               {busy ? "Preparing sample suggestion…" : "Draft a sample summary"}
             </Button>
-            <Notice>
-              You can edit the sample summary before submitting.
-            </Notice>
+            <Notice>You can edit the sample summary before submitting.</Notice>
           </div>
         </Dialog>
       ) : null}
@@ -536,9 +534,7 @@ export function BranchDetail() {
             </>
           }
         >
-          <p>
-            Discarding removes the edits made since your last save.
-          </p>
+          <p>Discarding removes the edits made since your last save.</p>
         </Dialog>
       ) : null}
     </div>
@@ -603,7 +599,7 @@ function ArtifactEditor({
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              aria-label="Artifact title"
+              aria-label="Title"
             />
           </TextField>
           <div className="editor-label-row">

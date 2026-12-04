@@ -245,7 +245,7 @@ export function ReturnedProposal({
                 ) : (
                   onPrepare && (
                     <Button disabled={!!busy} onClick={onPrepare}>
-                      Prepare fresh handoff
+                      Prepare new instructions
                     </Button>
                   )
                 )}
@@ -292,7 +292,7 @@ export function ReturnedProposal({
                   />
                 </label>
                 <label>
-                  Handoff JSON
+                  Agent response (JSON)
                   <textarea
                     rows={8}
                     value={input}
@@ -340,7 +340,7 @@ export function ReturnedProposal({
                     <div className="proposal-passages">
                       <section>
                         <h3>
-                          At handoff · v{review.preview.plan.saved.version}
+                          Saved version · v{review.preview.plan.saved.version}
                         </h3>
                         <p>
                           {review.preview.plan.saved.text || "No plan text"}
@@ -361,7 +361,7 @@ export function ReturnedProposal({
                   <div className="proposal-passages">
                     {review.preview.needsSelection && (
                       <section>
-                        <h3>Ticket at handoff</h3>
+                        <h3>Saved task</h3>
                         <p>
                           {review.proposal.base.description || "No description"}
                         </p>
@@ -377,7 +377,7 @@ export function ReturnedProposal({
                 review.preview.choices.length ? (
                   <>
                     <fieldset className="returned-choices" disabled={!!busy}>
-                      <legend>Choose which edits to apply</legend>
+                      <legend>Choose edits to publish</legend>
                       {review.preview.choices.map(
                         ({ change, problem }, index) => (
                           <div className="reviewed-passage" key={index}>
@@ -398,7 +398,7 @@ export function ReturnedProposal({
                                   }));
                                 }}
                               />
-                              Apply edit {index + 1}
+                              Publish edit {index + 1}
                             </label>
                             <ProposedPassage change={change} />
                             {problem && (

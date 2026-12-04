@@ -153,7 +153,7 @@ function CaptureDialog() {
           <Notice>
             {ids.length === Object.keys(state.artifacts).length
               ? "This saves a complete snapshot of the tracked sample sources."
-              : "This is a selective checkpoint. It will not replace the complete Main observation."}{" "}
+              : "This version includes only the selected items."}{" "}
             No real Jira or Confluence calls are made.
           </Notice>
         </div>
@@ -297,7 +297,7 @@ function EvidenceDrawer({
           </div>
         </>
       ) : (
-        <p>This artifact was not included in that checkpoint.</p>
+        <p>This item isn’t in this version.</p>
       )}
     </Dialog>
   );
@@ -316,7 +316,7 @@ function DemoDrawer() {
       <div className="small-heading">Sample scenarios</div>
       <div className="scenario-list">
         <Scenario
-          title="AI unavailable"
+          title="Sample assistant unavailable"
           description="Turn off sample agent responses."
           checked={state.flags.aiUnavailable}
           onChange={(value) =>
@@ -408,7 +408,8 @@ function DemoDrawer() {
       <div className="demo-footnote">
         <ShieldCheck size={14} />
         <p>
-          Resetting clears this browser’s sample edits. Jira checkpoints stay on their tickets.
+          Resetting clears this browser’s sample edits. Jira checkpoints stay on
+          their tickets.
         </p>
       </div>
     </Dialog>
@@ -445,7 +446,11 @@ function HelpDialog() {
   const { close } = useApp();
   const navigate = useNavigate();
   const steps = [
-    ["Save a Jira checkpoint", "Save a ticket’s wording and compare it later.", "/jira"],
+    [
+      "Save a Jira checkpoint",
+      "Save a ticket’s wording and compare it later.",
+      "/jira",
+    ],
     [
       "Browse sample checkpoints",
       "Keep selected work, documents, and context together.",
@@ -468,12 +473,7 @@ function HelpDialog() {
     ],
   ];
   return (
-    <Dialog
-      title="Kinlet guide"
-      subtitle="Choose a task."
-      onClose={close}
-      wide
-    >
+    <Dialog title="Kinlet guide" subtitle="Choose a task." onClose={close} wide>
       <div className="help-steps">
         {steps.map(([title, desc, to], i) => (
           <button
@@ -492,7 +492,9 @@ function HelpDialog() {
           </button>
         ))}
       </div>
-      <Notice>Sample branches, reviews, and sessions are saved in this browser.</Notice>
+      <Notice>
+        Sample branches, reviews, and sessions are saved in this browser.
+      </Notice>
     </Dialog>
   );
 }

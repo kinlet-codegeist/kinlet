@@ -79,13 +79,17 @@ export function PassageChanges({ groups }: { groups: WordingChange[] }) {
       {change.before.length > 0 && (
         <div className="plan-removed">
           <strong>Removed</strong>
-          <p>{change.before.join(" ")}</p>
+          <p>
+            <del>{change.before.join(" ")}</del>
+          </p>
         </div>
       )}
       {change.after.length > 0 && (
         <div className="plan-added">
           <strong>Added</strong>
-          <p>{change.after.join(" ")}</p>
+          <p>
+            <ins>{change.after.join(" ")}</ins>
+          </p>
         </div>
       )}
     </div>

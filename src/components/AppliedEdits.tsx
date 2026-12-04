@@ -1,3 +1,4 @@
+import { projectDate } from "./ProjectUI";
 import { useEffect, useState } from "react";
 import { readAppliedEdits, type AppliedEdit } from "../platform/applied-edits";
 import type { HandoffSource } from "../platform/decision-handoff";
@@ -92,18 +93,15 @@ export function AppliedEdits({
                   <p className="decision-attribution">
                     {edit.author} ·{" "}
                     <time dateTime={edit.created}>
-                      {new Date(edit.created).toLocaleString(undefined, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}
+                      {projectDate(edit.created)}
                     </time>{" "}
                     · Used plan v{edit.planVersion}
                   </p>
                   {edit.review ? (
                     <>
                       <p>
-                        Handoff used plan v{edit.review.proposalPlanVersion}.
-                        Review used plan v{edit.planVersion}.
+                        Based on plan v{edit.review.proposalPlanVersion}. Review
+                        used plan v{edit.planVersion}.
                       </p>
                       <div>
                         <h4>Reviewer’s reason</h4>

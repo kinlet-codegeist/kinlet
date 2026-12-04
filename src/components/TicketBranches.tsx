@@ -1,3 +1,4 @@
+import { projectDate } from "./ProjectUI";
 import { useEffect, useRef, useState } from "react";
 import {
   orderedRevisions,
@@ -92,7 +93,7 @@ function BranchWorkspace({
           setError(
             err instanceof Error
               ? err.message
-              : "Couldn’t load this checkpoint’s branches.",
+              : "Couldn’t load branches for this version.",
           );
       },
     );
@@ -204,7 +205,7 @@ function BranchWorkspace({
     }
   }
   const labelRevision = (r: BranchRevision) =>
-    new Date(r.created).toLocaleString() +
+    projectDate(r.created) +
     " · " +
     r.author +
     " · " +
@@ -278,7 +279,7 @@ function BranchWorkspace({
     >
       <div className="ticket-branches">
         <label className="live-select">
-          Source checkpoint
+          Starting version
           <select
             value={choice.id}
             disabled={!!editor}
@@ -306,7 +307,7 @@ function BranchWorkspace({
           ) : (
             <p role="status">Reading saved drafts…</p>
           ))}
-        {discard && <p role="alert">Discard your unsaved wording?</p>}
+        {discard && <p role="alert">Discard unsaved edits?</p>}
         {data &&
           (editor ? (
             <fieldset className="branch-fields" disabled={saving || !!discard}>
@@ -354,7 +355,7 @@ function BranchWorkspace({
                     pendingId.current = "";
                   }}
                 >
-                  Keep wording in a new branch
+                  Keep edits in a new branch
                 </Button>
               )}
               <p className="review-note">
@@ -367,7 +368,7 @@ function BranchWorkspace({
             <>
               <div className="live-heading-actions">
                 <Button variant="primary" onClick={() => start(null, true)}>
-                  New branch from checkpoint
+                  Branch from this version
                 </Button>
                 <Button
                   size="small"
@@ -457,17 +458,17 @@ function BranchWorkspace({
                   </div>
                   <div className="checkpoint-differences">
                     <FieldDifference
-                      label="Summary changes from checkpoint"
+                      label="Title changes since this version"
                       before={data.base.summary}
                       after={selected.summary}
-                      earlierLabel="Source checkpoint"
+                      earlierLabel="Starting version"
                       laterLabel="Saved draft"
                     />
                     <FieldDifference
-                      label="Description changes from checkpoint"
+                      label="Description changes since this version"
                       before={data.base.description}
                       after={selected.description}
-                      earlierLabel="Source checkpoint"
+                      earlierLabel="Starting version"
                       laterLabel="Saved draft"
                     />
                   </div>
@@ -475,8 +476,8 @@ function BranchWorkspace({
               ) : (
                 <p>
                   {data.history.unavailable
-                    ? "No readable drafts for this checkpoint."
-                    : "No branches saved from this checkpoint yet."}
+                    ? "You don’t have access to any drafts from this version."
+                    : "No branches from this version yet."}
                 </p>
               )}
             </>

@@ -144,9 +144,7 @@ export function LiveCheckoutDemo({
               <ClipboardCheck size={20} aria-hidden="true" />
               <div>
                 <h3>Checkout task</h3>
-                <p>
-                  A sample Jira ticket that receives the changes you approve.
-                </p>
+                <p>A sample Jira task for your approved edits.</p>
               </div>
             </div>
             <div className="checkout-practice-ticket">
@@ -353,7 +351,7 @@ export function LiveCheckoutDemo({
         </>
       )}
 
-      {busy && proposalId && <p role="status">Updating your practice run…</p>}
+      {busy && proposalId && <p role="status">Saving practice progress…</p>}
       {error && (
         <p role="alert" className="live-error">
           {error}
@@ -366,7 +364,7 @@ export function LiveCheckoutDemo({
           disabled={busy}
           onClick={startNewRun}
         >
-          Start a new practice run
+          Restart with new sample tasks
         </Button>
       )}
     </section>

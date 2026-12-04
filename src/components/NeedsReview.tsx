@@ -52,7 +52,7 @@ export function ReviewPanel({
                   </small>
                   {item.ticketExcerpt && (
                     <span className="review-excerpt">
-                      Ticket wording ·{" "}
+                      Task description ·{" "}
                       {item.ticketExcerpt.length > 155
                         ? item.ticketExcerpt.slice(0, 152) + "…"
                         : item.ticketExcerpt}
@@ -266,7 +266,7 @@ function LiveReview({
         throw new Error("The ticket changed. Reopen the review.");
       if (!sameText(ticket, detail.ticket)) setOutcome("");
       setDetail({ ...detail, ticket });
-      setApplied("Current ticket wording loaded.");
+      setApplied("Current task loaded.");
     } catch (err) {
       if (active.current)
         setError(
@@ -376,7 +376,7 @@ function LiveReview({
                 disabled={saving || refreshing}
                 onClick={refreshWording}
               >
-                {refreshing ? "Refreshing…" : "Refresh ticket wording"}
+                {refreshing ? "Refreshing…" : "Refresh task"}
               </Button>
               <TicketDecisionHistory
                 ticket={detail.ticket}

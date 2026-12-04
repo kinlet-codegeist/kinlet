@@ -3,7 +3,7 @@ import { runtime } from "../platform/runtime";
 import { Badge } from "./ui";
 
 const statusLabel = {
-  update: "Update wording",
+  update: "Update text",
   matches: "Matches option",
   keep: "Keep this check",
   confirm: "Needs clarification",

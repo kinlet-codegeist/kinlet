@@ -83,7 +83,7 @@ export function DecisionHandoff({
       if (JSON.stringify(fresh) !== JSON.stringify(preview.evidence)) {
         setPreview({ evidence: fresh, checkedAt: new Date().toISOString() });
         setNotice(
-          "The sources changed. Review the updated handoff before sharing it.",
+          "A source changed. Check the updated instructions before sharing them.",
         );
         return;
       }
@@ -97,14 +97,12 @@ export function DecisionHandoff({
       }
       try {
         await navigator.clipboard.writeText(text);
-        if (operation.current === id) setNotice("Handoff copied.");
+        if (operation.current === id) setNotice("Instructions copied.");
       } catch {
         if (operation.current !== id) return;
         textArea.current?.focus();
         textArea.current?.select();
-        setNotice(
-          "The browser couldn’t copy automatically. Copy the selected handoff text.",
-        );
+        setNotice("Copy the selected instructions.");
       }
     } catch (err) {
       if (operation.current === id) {
@@ -121,7 +119,7 @@ export function DecisionHandoff({
   }
   return (
     <Dialog
-      title="Decision handoff"
+      title="Share decision context"
       subtitle={
         source.key +
         " · Reviewed plan v" +
@@ -149,7 +147,7 @@ export function DecisionHandoff({
             variant="primary"
             onClick={() => void deliver("text")}
           >
-            {previewFormat === "json" ? "Copy JSON" : "Copy handoff"}
+            {previewFormat === "json" ? "Copy JSON" : "Copy instructions"}
           </Button>
         </>
       }
@@ -194,7 +192,7 @@ export function DecisionHandoff({
               </select>
             </label>
             <label>
-              Handoff preview
+              Instructions preview
               <textarea
                 ref={textArea}
                 className="handoff-preview"

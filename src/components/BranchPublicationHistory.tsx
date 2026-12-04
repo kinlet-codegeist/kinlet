@@ -1,3 +1,4 @@
+import { projectDate } from "./ProjectUI";
 import { useEffect, useState } from "react";
 import { ticketFields } from "../platform/branch-publication";
 import type { PublicationHistory } from "../platform/branch-receipts";
@@ -131,7 +132,7 @@ export function BranchPublicationHistory({
                 </tbody>
               </table>
             ) : (
-              <p>This revision matches the source checkpoint.</p>
+              <p>This revision matches its starting version.</p>
             )}
           </section>
           <section>
@@ -158,10 +159,7 @@ export function BranchPublicationHistory({
                     <p className="decision-attribution">
                       {receipt.author} ·{" "}
                       <time dateTime={receipt.created}>
-                        {new Date(receipt.created).toLocaleString(undefined, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
+                        {projectDate(receipt.created)}
                       </time>
                       {!sample && " · Jira change #" + receipt.id}
                     </p>
@@ -178,7 +176,7 @@ export function BranchPublicationHistory({
                               <h4>Before</h4>
                               <p>
                                 {item.before === null
-                                  ? "Earlier wording unavailable."
+                                  ? "Earlier text is unavailable."
                                   : item.before || "(Empty)"}
                               </p>
                             </section>
@@ -186,7 +184,7 @@ export function BranchPublicationHistory({
                               <h4>After</h4>
                               <p>
                                 {item.after === null
-                                  ? "Applied wording unavailable."
+                                  ? "Published text is unavailable."
                                   : item.after || "(Empty)"}
                               </p>
                             </section>
