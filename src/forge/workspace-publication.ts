@@ -10,6 +10,7 @@ import {
   type ReviewChoice,
   type ReviewField,
   type SourceVersion,
+  type VerifiedRepair,
   type WorkspaceProposal,
   type WorkspacePublication,
   type WorkspaceRun,
@@ -229,6 +230,53 @@ function fieldApproval(proposal: WorkspaceProposal) {
     proposal.changes.some((change) => citationsOf(change).length)
   );
 }
+async function verifiedRepairs(
+  actor: Actor,
+  proposal: WorkspaceProposal,
+  read: ReturnType<typeof currentSources>,
+): Promise<VerifiedRepair[]> {
+  if (
+    !proposal.changes.some((change) =>
+      citationsOf(change).some(({ required }) => required),
+    )
+  )
+    return [];
+
+  const receipts = await actor.store.verifiedRepairPublications(proposal.id);
+  const access = sourceAccess(actor);
+  const found = new Map<string, VerifiedRepair>();
+  for (const receipt of receipts) {
+    const [step] = receipt.steps;
+    const [field] = step.fields;
+    const key = sourceKey(step.source) + ":" + field;
+    if (found.has(key)) continue;
+    const original = proposal.changes.find(
+      (change) =>
+        sourceKey(change.source) === sourceKey(step.source) &&
+        change.citations?.[field]?.some(({ required }) => required),
+    );
+    if (!original) continue;
+    const [originalVisible, repairVisible] = await Promise.all([
+      canSeeDraft(original, access),
+      canSeeDraft(
+        { source: step.source, citations: { [field]: step.citations } },
+        access,
+      ),
+    ]);
+    if (!originalVisible || !repairVisible) continue;
+    const live = await read(step.source);
+    if (!live) continue;
+    found.set(key, {
+      source: step.source,
+      field,
+      label: live.title,
+      publicationId: receipt.id,
+      verifiedAt: step.checkedAt ?? receipt.approvedAt,
+    });
+  }
+  return [...found.values()];
+}
+
 command("workspace.previewProposal", async (actor, payload) => {
   const proposal = (
     await required<WorkspaceProposal>(
@@ -237,7 +285,14 @@ command("workspace.previewProposal", async (actor, payload) => {
       recordId(payload.proposalId),
     )
   ).data;
-  const result = await reviewChoices(actor, proposal);
+  const read = currentSources(actor);
+  const [result, repairs] = await Promise.all([
+    reviewChoices(actor, proposal, read),
+    verifiedRepairs(actor, proposal, read),
+  ]);
+  const repaired = new Set(
+    repairs.map(({ source, field }) => sourceKey(source) + ":" + field),
+  );
   return {
     name:
       result.unavailable ||
@@ -245,6 +300,9 @@ command("workspace.previewProposal", async (actor, payload) => {
         ? "Review proposal"
         : proposal.name,
     ...result,
+    choices: result.choices.filter(({ id }) => !repaired.has(id)),
+    ...(repairs.length > 0 && { repairs }),
+    checkpointId: proposal.checkpointId,
   };
 });
 
@@ -343,17 +401,17 @@ command("workspace.approve", async (actor, payload) => {
     for (const group of separate ? list.map((choice) => [choice]) : [list]) {
       const fields = group.map(({ field }) => field);
       const desired: DraftChange = { source };
+      const approvalVersions: Record<string, string> = {};
       for (const { field, proposed, evidence } of group) {
         const refs = change.citations?.[field] ?? [];
-        if (
-          evidence !==
-            approvalEvidence(proposal, live, field, proposed, refs) ||
-          (await checkCitations(refs, read)).some(
-            ({ required, status }) =>
-              status === "unavailable" || (required && status !== "current"),
-          )
-        )
+        if (evidence !== approvalEvidence(proposal, live, field, proposed, refs))
           throw new Error("The source changed. Refresh the review.");
+        for (const citation of await checkCitations(refs, read)) {
+          if (citation.status === "unavailable" || (citation.required && citation.status !== "current"))
+            throw new Error("The source changed. Refresh the review.");
+          if (citation.source && citation.version)
+            approvalVersions[sourceKey(citation.source)] = citation.version;
+        }
         if (field === "priority") desired.priorityId = proposed;
         else desired[field] = proposed;
       }
@@ -366,13 +424,14 @@ command("workspace.approve", async (actor, payload) => {
         after: digest(fields.map((field) => draftValue(desired, field))),
         version:
           !separate && source.kind === "confluence" ? live.version : undefined,
-        ...(refs?.length && { citations: refs }),
+        ...(refs?.length && { citations: refs, approvalVersions }),
         ...(separate && { previous: fieldValue(live, fields[0]) }),
         status: "pending",
       });
     }
   }
-  const publication = {
+  const heldAtApproval = choices.filter(({ hold }) => hold).length;
+  const publication: WorkspacePublication = {
     id,
     proposalId,
     reason,
@@ -380,6 +439,7 @@ command("workspace.approve", async (actor, payload) => {
     approvedAt: new Date().toISOString(),
     steps,
     approvalKey,
+    ...(heldAtApproval > 0 && { heldAtApproval }),
     ...(separate && { fieldApproval: true }),
   };
   await actor.store.insert("publication", id, publication);
@@ -484,6 +544,9 @@ command("workspace.publication", async (actor, payload) => {
     id: data.id,
     proposalId: data.proposalId,
     reason: reasonVisible ? data.reason : "Review reason unavailable.",
+    ...(reasonVisible && data.heldAtApproval && {
+      heldAtApproval: data.heldAtApproval,
+    }),
     approvedAt: data.approvedAt,
     canContinue:
       data.approver === actor.id &&
@@ -502,8 +565,17 @@ command("workspace.publication", async (actor, payload) => {
           return {
             index,
             label: source.title,
+            source: step.source,
+            ...(source.source.kind === "jira" && { taskKey: source.key }),
             status: step.status,
             ...(data.fieldApproval && { field: step.fields[0] }),
+            ...(complete(step) && {
+              ...(step.citations?.length && { hasEvidence: true }),
+              verifiedChanges: step.fields.flatMap((field) => {
+                const value = draftValue(step.desired, field);
+                return value === undefined ? [] : [{ field, value }];
+              }),
+            }),
           };
         } catch {
           return { index, label: "Source unavailable", status: step.status };

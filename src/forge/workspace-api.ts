@@ -1,5 +1,7 @@
 import "./workspace-demo";
 import "./workspace-history";
+import "./workspace-recheck";
+import "./workspace-task-review";
 import "./workspace-decision-impact";
 import "./workspace-follow-up";
 import "./workspace-discovery";

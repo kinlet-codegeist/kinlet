@@ -46,7 +46,7 @@ function boundedText(value: unknown, max: number, allowEmpty = false) {
   return value.trim();
 }
 
-async function openRun(actor: Actor, payload: Record<string, unknown>) {
+export async function openRun(actor: Actor, payload: Record<string, unknown>) {
   const id = recordId(payload.requestId);
   const branchId = recordId(payload.branchId);
   const objective = boundedText(payload.objective, 1000);
@@ -73,11 +73,15 @@ async function openRun(actor: Actor, payload: Record<string, unknown>) {
   const revision = head?.revision ?? 0;
   if (payload.expectedRevision !== revision)
     throw new Error("Refresh the branch before preparing a context pack.");
-  const sources = [];
-  for (const source of base.sources)
+  const visible = new Set<string>();
+  await forEachBatch(base.sources, async (source) => {
     if ((await observation(actor, base, source)).status === "captured")
-      sources.push(source);
-  if (!sources.length)
+      visible.add(sourceKey(source));
+  });
+  const readableSources = base.sources.filter((source) =>
+    visible.has(sourceKey(source)),
+  );
+  if (!readableSources.length)
     throw new Error("Capture at least one accessible source for this run.");
   await actor.store.insert("run", id, {
     id,
@@ -87,7 +91,7 @@ async function openRun(actor: Actor, payload: Record<string, unknown>) {
     author: actor.id,
     objective,
     instructions,
-    sources,
+    sources: readableSources,
     ...(template && { template }),
     ...(bitbucket && { bitbucket }),
     createdAt: new Date().toISOString(),
@@ -159,8 +163,9 @@ async function readContext(actor: Actor, payload: Record<string, unknown>) {
     return {
       format: contextFormat,
       projectId: actor.project,
-      run,
+      run: { ...run, sources: sources.map(({ source }) => source) },
       sources,
+      ...(base.recordedAt && { recordedAt: base.recordedAt }),
       unavailable: base.sources.length - sources.length,
       ...(decision && { decision }),
       ...(reusedDecision && { reusedDecision }),
