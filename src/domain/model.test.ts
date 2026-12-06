@@ -67,7 +67,7 @@ describe("Versioned project workflow", () => {
   it("freezes context independently from subsequent draft edits", () => {
     const s = createInitialState();
     const b = s.branches[0];
-    const id = prepareContext(s, b.id, "Guest purchases", "Keep PayPal", [
+    const id = prepareContext(s, b.id, "Guest purchases", "Keep the demo payment provider", [
       "checkout",
       "policy",
     ]);
@@ -111,7 +111,7 @@ describe("Versioned project workflow", () => {
       s,
       b,
       "Implement guest checkout",
-      "Preserve PayPal",
+      "Preserve the payment integration",
       ["checkout", "design", "policy"],
     );
     const pid = simulateAgent(s, ctx);

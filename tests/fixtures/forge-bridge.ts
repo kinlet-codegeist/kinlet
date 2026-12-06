@@ -20,13 +20,13 @@ const signIn = "Shoppers must sign in before checkout.";
 const guest = "Shoppers may check out as guests.";
 const retry = "Every payment retry must reuse the original order.";
 const retryException =
-  "Exception: PayPal retries during a dispute must create a new order.";
+  "Exception: retrying a payment during a dispute must create a new order.";
 const noDuplicate = "Payment retries must never create duplicate charges.";
 const body = "Verify checkout errors and recovery.";
 const retryCheck =
-  "A failed PayPal payment can be retried on the same order without a duplicate charge.";
+  "A failed payment can be retried on the same order without a duplicate charge.";
 const oldTitle = "Verify payment retries after shopper sign-in";
-const newTitle = "Verify a guest can retry a failed PayPal payment";
+const newTitle = "Verify a guest can retry a failed payment";
 const policyTitle = "Nova Commerce — Product Requirements";
 const proposalName = "Nova checkout — eligibility and payment retry";
 const milestone = {

@@ -28,7 +28,7 @@ const before = {
 };
 const live = {
   summary: "Checkout",
-  description: "Allow guests to pay. Preserve the PayPal integration.",
+  description: "Allow guests to pay. Preserve the payment integration.",
 };
 const signIn = "Require sign-in before retrying payment.";
 const retry = "Let shoppers retry without creating a second order.";

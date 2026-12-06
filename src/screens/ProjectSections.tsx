@@ -836,6 +836,7 @@ function ReviewList({ workspace }: { workspace: WorkspaceSummary }) {
 }
 
 function HelpView() {
+  const [showTicketTools, setShowTicketTools] = useState(false);
   return (
     <>
       <PageTitle
@@ -866,6 +867,15 @@ function HelpView() {
           </Link>
         </div>
       </details>
+      {runtime.connected && (
+        <details
+          className="kx-disclosure"
+          onToggle={(event) => setShowTicketTools(event.currentTarget.open)}
+        >
+          <summary>Ticket checkpoint tools</summary>
+          {showTicketTools && <JiraTaskPicker />}
+        </details>
+      )}
     </>
   );
 }
@@ -970,10 +980,6 @@ function ConnectedSection({
           <OutstandingDecisions />
           <HistoryView workspace={workspace} compact scan={scan} />
         </div>
-        <details className="kx-disclosure">
-          <summary>Open an individual Jira task</summary>
-          <JiraTaskPicker />
-        </details>
       </>
     );
 

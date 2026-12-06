@@ -37,7 +37,7 @@ export function ContextBuilder() {
   const b = state.branches.find((b) => b.id === id);
   const [objective, setObjective] = useState(b?.objective || "");
   const [instructions, setInstructions] = useState(
-    "Preserve PayPal as the payment provider. Never store raw card details. Keep changes on this branch and submit them for human review.",
+    "Preserve the demo payment provider. Never store raw card details. Keep changes on this branch and submit them for human review.",
   );
   const [sources, setSources] = useState(
     ["checkout", "design", "policy"].filter((a) => b?.draft[a]),

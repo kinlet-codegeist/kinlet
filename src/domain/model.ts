@@ -340,11 +340,11 @@ export function simulateAgent(s: WorkspaceState, contextId: string): string {
     .toLowerCase()
     .includes("guest");
   target.description = guest
-    ? "Build checkout with guest purchases enabled. Creating an account is optional. Preserve PayPal, never store card details, and test successful purchases, failed payments, and receipt delivery."
+    ? "Build checkout with guest purchases enabled. Creating an account is optional. Preserve the payment integration, never store card details, and test successful purchases, failed payments, and receipt delivery."
     : `${target.description}\n\nImplementation plan: follow the captured specification, preserve the payment provider, add acceptance tests, and document outstanding decisions.\n\nTask objective: ${ctx.objective}`;
   if (guest && b.draft.design)
     b.draft.design.description =
-      "## Guest checkout\nCustomers can purchase without creating an account. Offer account creation after purchase.\n\n## Payment and privacy\nUse PayPal. Never store raw card details.\n\n## Acceptance criteria\nVerify guest purchase, receipt delivery, and payment failure recovery.";
+      "## Guest checkout\nCustomers can purchase without creating an account. Offer account creation after purchase.\n\n## Payment and privacy\nUse the demo payment provider. Never store raw card details.\n\n## Acceptance criteria\nVerify guest purchase, receipt delivery, and payment failure recovery.";
   b.revision += 1;
   s.runs.push({
     id,

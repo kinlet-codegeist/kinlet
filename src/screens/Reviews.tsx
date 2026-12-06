@@ -226,7 +226,7 @@ export function ReviewDetail() {
         choice: "custom",
         value:
           c.field === "description"
-            ? `${live}\n\nImplementation note: verify guest purchases, preserve PayPal, and test payment recovery before release.`
+            ? `${live}\n\nImplementation note: verify guest purchases, preserve the payment integration, and test payment recovery before release.`
             : live,
       };
     }

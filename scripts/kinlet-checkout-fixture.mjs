@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
 
 const original = "Require shoppers to sign in before payment.";
-const retry = "Verify that a PayPal retry uses the original order.";
+const retry = "Verify that a payment retry uses the original order.";
 const savedCards = "Require sign-in only for saved cards.";
 const recovery = "Show a recovery screen when a payment fails.";
 const tasks = {
@@ -13,7 +13,7 @@ const tasks = {
     "Compare how choices about checkout access affect the linked tasks.",
   ],
   signIn: ["Checkout sign-in test", original],
-  retry: ["PayPal retry test", retry],
+  retry: ["Payment retry test", retry],
   savedCards: ["Saved cards test", savedCards],
   recovery: ["Payment recovery", recovery],
 };

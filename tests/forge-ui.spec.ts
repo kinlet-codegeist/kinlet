@@ -158,7 +158,7 @@ test("held evidence is read on demand and only selected eligible fields are appr
     });
   await expect(page.getByRole("link", { name: "Open in Jira" })).toHaveCount(1);
   await expect(
-    page.getByText(/A failed PayPal payment can be retried/),
+    page.getByText(/A failed payment can be retried/),
   ).toBeVisible();
   await expect(heldAtApproval).toBeVisible();
   const returnToReview = page.getByRole("button", { name: "Return to review" });
@@ -221,7 +221,7 @@ test("reviewers can compare a changed source even when the quote still matches",
     .getByRole("button", { name: "Compare source versions" })
     .click();
   const exception =
-    "Exception: PayPal retries during a dispute must create a new order.";
+    "Exception: retrying a payment during a dispute must create a new order.";
   await expect(
     description.locator(".plan-added ins").filter({ hasText: exception }),
   ).toBeVisible();
@@ -246,7 +246,7 @@ test("repair is limited to the cited field and can open a Codex task", async ({
   ).toBeVisible();
   await page
     .getByLabel("Proposed title")
-    .fill("Verify a guest can retry a failed PayPal payment");
+    .fill("Verify a guest can retry a failed payment");
   await expect(page.getByLabel("Proposed description")).toHaveCount(0);
   const evidence = page.getByLabel("Evidence from");
   await expect(evidence).not.toContainText("3866949");
@@ -279,7 +279,7 @@ test("repair is limited to the cited field and can open a Codex task", async ({
     (entry) => entry.action === "saveDraft",
   )?.payload.change;
   expect(change).toMatchObject({
-    title: "Verify a guest can retry a failed PayPal payment",
+    title: "Verify a guest can retry a failed payment",
     citations: {
       title: [{ quote: "Shoppers may check out as guests.", required: true }],
     },
@@ -305,7 +305,7 @@ test("the original proposal links to the verified repair and leaves other edits 
   await page.goto(forge + "/?fixture=repair-verified" + proposal);
   const repairs = page.getByRole("region", { name: "Verified repairs" });
   await expect(repairs).toContainText(
-    "Title · Verify a guest can retry a failed PayPal payment",
+    "Title · Verify a guest can retry a failed payment",
   );
   await expect(page.getByRole("button", { name: "Revise title" })).toHaveCount(0);
   await expect(
@@ -648,7 +648,7 @@ test("History finds a past decision, compares the changed policy and starts a fo
   await expect(past.getByText("NOVA-6 · Description · Test payment failures")).toBeVisible();
   await expect(past.getByRole("link", { name: "Open approval receipt" })).toHaveAttribute("href", /id=receipt$/);
   await past.getByRole("button", { name: "Compare source versions" }).click();
-  await expect(past.locator("ins").filter({ hasText: "Exception: PayPal" })).toBeVisible();
+  await expect(past.locator("ins").filter({ hasText: "Exception: retrying" })).toBeVisible();
   await past.getByRole("button", { name: "Start a follow-up" }).click();
   await expect.poll(async () => (await calls(page)).find(({ action }) => action === "followUpRecheck"))
     .toMatchObject({ payload: { publicationId: "receipt", step: 0 } });

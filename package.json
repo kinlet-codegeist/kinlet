@@ -7,7 +7,9 @@
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc -b --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "pretest": "node scripts/check-node.mjs",
     "test": "vitest run",
+    "pretest:browser": "node scripts/check-node.mjs",
     "test:browser": "playwright test",
     "dev:forge": "vite --mode forge --host 0.0.0.0 --port 5174",
     "build:forge": "tsc -b --noEmit && vite build --mode forge",
@@ -47,6 +49,6 @@
     "yaml": "^2.9.1"
   },
   "engines": {
-    "node": "^22.23.4 || ^24.22.1"
+    "node": "^24.22.1"
   }
 }

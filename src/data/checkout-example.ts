@@ -4,7 +4,7 @@ export const checkoutExample = {
   summary: "Implement the checkout flow",
   before: "An account is required before payment.",
   after: "Customers can purchase without signing in.",
-  payment: "Keep PayPal as the payment provider.",
+  payment: "Keep the demo payment provider.",
   ticketBefore:
     "Require customers to sign in or create an account before taking payment. Preserve the existing payment provider and never store card details.",
   ticketAfter:

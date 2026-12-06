@@ -10,4 +10,5 @@ artifacts/
 .env*
 *.local
 *.md
+!/README.md
 /forge/

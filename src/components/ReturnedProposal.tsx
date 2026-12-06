@@ -30,7 +30,7 @@ export function sampleResponse(
   const retry = {
     original: "",
     replacement:
-      "Verify that a failed PayPal payment lets the customer retry without creating a second order.",
+      "Verify that a failed payment lets the customer retry without creating a second order.",
     reason:
       "The checkout ticket needs an acceptance check for a failed payment.",
   };

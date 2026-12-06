@@ -119,9 +119,9 @@ export function createInitialState(): WorkspaceState {
   initial.design.version = 6;
   const accountDraft = structuredClone(initial);
   accountDraft.checkout.description =
-    "Implement the account-first checkout. Redirect visitors to sign in before payment, use PayPal for payment authorization, and show a receipt after purchase. Add tests for account creation and sign-in.";
+    "Implement the account-first checkout. Redirect visitors to sign in before payment, use the demo provider for payment authorization, and show a receipt after purchase. Add tests for account creation and sign-in.";
   accountDraft.design.description +=
-    "\n\n## Implementation approach\nCreate an account-first checkout with a required authentication step and a PayPal payment screen.";
+    "\n\n## Implementation approach\nCreate an account-first checkout with a required authentication step and a payment screen.";
   const paymentDraft = structuredClone(artifacts);
   paymentDraft.payment.description +=
     "\n\nUse an idempotency key for each payment attempt. Allow up to three retries, show a clear status message, and preserve the original transaction reference.";
@@ -196,7 +196,7 @@ export function createInitialState(): WorkspaceState {
         checkpointId: "C12",
         objective: "Implement the agreed checkout flow.",
         instructions:
-          "Keep PayPal. Never store card details. Propose project changes for human review. Follow the captured specification.",
+          "Keep the demo payment provider. Never store card details. Propose project changes for human review. Follow the captured specification.",
         sourceIds: ["checkout", "design", "policy"],
         createdAt: "2026-11-12T15:37:00",
         sources: structuredClone(initial),
@@ -259,7 +259,7 @@ export function createInitialState(): WorkspaceState {
           },
           {
             title: "Decision requested",
-            description: "Confirm whether PayPal remains the payment provider.",
+            description: "Confirm whether to keep the demo payment provider.",
             time: "09:31",
             provenance: "recorded",
           },
@@ -320,7 +320,7 @@ export function createInitialState(): WorkspaceState {
     questions: [
       {
         id: "question-provider",
-        title: "Keep PayPal for guest checkout?",
+        title: "Keep the demo payment provider for guest checkout?",
         description:
           "The review agent needs a provider decision before continuing its payment recovery work.",
         runId: "run-085",

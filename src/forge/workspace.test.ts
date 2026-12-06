@@ -1011,7 +1011,7 @@ describe("shared project workspace", () => {
     });
     pageVersion++;
     pageBody = adf(
-      "Retry the same order. Exception: PayPal retries during a dispute must create a new order.",
+      "Retry the same order. Exception: retrying a payment during a dispute must create a new order.",
     );
 
     const result = await send("previewProposal", { proposalId });
@@ -2130,7 +2130,7 @@ describe("shared project workspace", () => {
 
   it("saves two decision branches from one verified set of sources and carries visible findings into Codex", async () => {
     const original = "Require shoppers to sign in before payment.";
-    const retry = "Verify that a PayPal retry uses the original order.";
+    const retry = "Verify that a payment retry uses the original order.";
     const cards = "Require sign-in only for saved cards.";
     const records = [
       {
@@ -2139,7 +2139,7 @@ describe("shared project workspace", () => {
         title: "Checkout sign-in test",
         text: original,
       },
-      { id: "103", key: "PAY-3", title: "PayPal retry test", text: retry },
+      { id: "103", key: "PAY-3", title: "Payment retry test", text: retry },
       { id: "104", key: "PAY-4", title: "Saved cards", text: cards },
       {
         id: "105",

@@ -588,7 +588,7 @@ function SearchDialog() {
 function QuestionDialog({ questionId }: { questionId: string }) {
   const { state, act, close } = useApp();
   const [answer, setAnswer] = useState(
-    "Keep PayPal as the provider. Support guest purchases without storing card details.",
+    "Keep the demo payment provider. Support guest purchases without storing card details.",
   );
   const q = state.questions.find((q) => q.id === questionId);
   return (
