@@ -1,3 +1,4 @@
+import { UserFacingError } from "./workspace-errors";
 import type { AdfNode } from "../platform/atlassian-text";
 
 export const workspaceLimits = {
@@ -174,16 +175,16 @@ export const validRecordId = (id: unknown): id is string =>
 
 export function requireSource(value: unknown): SourceRef {
   if (!value || typeof value !== "object")
-    throw new Error("Choose a Jira ticket or Confluence page.");
+    throw new UserFacingError("Choose a Jira ticket or Confluence page.");
   const { id, kind } = value as Partial<SourceRef>;
   if ((kind !== "jira" && kind !== "confluence") || !validNativeId(id))
-    throw new Error("Choose a Jira ticket or Confluence page.");
+    throw new UserFacingError("Choose a Jira ticket or Confluence page.");
   return { kind, id };
 }
 
 export function requireName(value: unknown) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > 100)
-    throw new Error("Enter a name of up to 100 characters.");
+    throw new UserFacingError("Enter a name of up to 100 characters.");
   return value.trim();
 }
 

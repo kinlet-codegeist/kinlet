@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import {
   reviewFields,
   requireSource,
@@ -127,7 +128,7 @@ export async function validateDraftEvidence(
         (field) => !reviewFields.includes(field as ReviewField),
       )
     )
-      throw new Error("Choose evidence for a supported draft field.");
+      throw new UserFacingError("Choose evidence for a supported draft field.");
     for (const field of reviewFields) {
       const items = raw.citations[field];
       if (items === undefined) continue;
@@ -136,7 +137,7 @@ export async function validateDraftEvidence(
         items.length > citationLimit ||
         values[field] === undefined
       )
-        throw new Error(
+        throw new UserFacingError(
           "Attach evidence to a changed field, with up to three citations.",
         );
       if (!items.length) continue;
@@ -149,7 +150,7 @@ export async function validateDraftEvidence(
             item.quote.length > maxQuote ||
             typeof item.required !== "boolean"
           )
-            throw new Error(
+            throw new UserFacingError(
               "Select a saved sentence or title of up to 600 characters.",
             );
           const source = requireSource(item.source);
@@ -160,7 +161,7 @@ export async function validateDraftEvidence(
             entry.status !== "captured" ||
             occurrences(entry.version, item.quote) !== 1
           )
-            throw new Error(
+            throw new UserFacingError(
               "The cited wording must appear once in a readable checkpoint source.",
             );
           return {
@@ -181,7 +182,7 @@ export async function validateDraftEvidence(
           ),
         ).size !== items.length
       )
-        throw new Error("Choose distinct pieces of evidence for this field.");
+        throw new UserFacingError("Choose distinct pieces of evidence for this field.");
     }
   }
   if (
@@ -192,7 +193,7 @@ export async function validateDraftEvidence(
           !reviewFields.includes(field) || (citations[field]?.length ?? 0) < 2,
       ))
   )
-    throw new Error("Choose two citations before flagging a disagreement.");
+    throw new UserFacingError("Choose two citations before flagging a disagreement.");
   if (Object.keys(citations).length) change.citations = citations;
   if (raw.disputed?.length) change.disputed = [...new Set(raw.disputed)];
   return change;

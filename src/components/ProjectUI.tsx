@@ -216,12 +216,3 @@ export function fieldLabel(field: ReviewField, kind?: SourceRef["kind"]) {
     return kind === "confluence" ? "Page content" : "Description";
   return field === "title" ? "Title" : "Priority";
 }
-
-export function projectError(error: unknown, fallback: string) {
-  return error instanceof Error
-    ? error.message.replace(
-        /^There was an error invoking the function\s*-\s*/,
-        "",
-      )
-    : fallback;
-}

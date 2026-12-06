@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -462,7 +463,7 @@ export function TemplateSettings({
 }) {
   const [editing, setEditing] = useState<ReviewTemplate>();
   const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
   return (
     <details className="card padded-card workspace-card">
@@ -484,7 +485,7 @@ export function TemplateSettings({
             onSaved(saved);
             setStatus("Template saved.");
           } catch (err) {
-            setError(String(err instanceof Error ? err.message : err));
+            setError(projectError(err, "load this evidence"));
           } finally {
             setBusy(false);
           }
@@ -579,7 +580,7 @@ export function TemplateSettings({
           </>
         )}
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {status && <p role="status">{status}</p>}
     </details>
   );
@@ -591,7 +592,7 @@ export function CrossProjectImpact() {
     useState<
       Array<{ key: string; title: string; relation: string; status?: string }>
     >();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
   return (
     <details className="card padded-card workspace-card">
@@ -611,9 +612,7 @@ export function CrossProjectImpact() {
             );
           } catch (err) {
             setError(
-              err instanceof Error
-                ? err.message
-                : "Couldn’t check linked tickets.",
+              projectError(err, "check linked tickets"),
             );
           } finally {
             setBusy(false);
@@ -632,7 +631,7 @@ export function CrossProjectImpact() {
           Check linked work
         </Button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {items?.length === 0 && (
         <p>No visible linked tickets in other projects.</p>
       )}
@@ -682,7 +681,7 @@ export function BranchReferences({
   const [bitbucket, setBitbucket] = useState<BitbucketEvidence | null>();
   const [file, setFile] = useState<File>();
   const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
   return (
     <details
@@ -704,7 +703,7 @@ export function BranchReferences({
           },
           (err) =>
             setError(
-              err instanceof Error ? err.message : "Couldn’t load references.",
+              projectError(err, "load references"),
             ),
         );
       }}
@@ -780,9 +779,7 @@ export function BranchReferences({
               );
             } catch (err) {
               setError(
-                err instanceof Error
-                  ? err.message
-                  : "Couldn’t import the evidence.",
+                projectError(err, "import the evidence"),
               );
             } finally {
               setBusy(false);
@@ -813,7 +810,7 @@ export function BranchReferences({
           </Button>
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorNotice error={error} /></p>}
     </details>
   );
 }
@@ -837,7 +834,7 @@ export function WorkspaceTimeline({
     entries: TimelineEntry[];
     unavailable?: boolean;
   }>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   return (
     <details
       onToggle={(event) => {
@@ -851,15 +848,13 @@ export function WorkspaceTimeline({
             },
             (err) =>
               setError(
-                err instanceof Error
-                  ? err.message
-                  : "Couldn’t load the timeline.",
+                projectError(err, "load the timeline"),
               ),
           );
       }}
     >
       <summary>{label}</summary>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {timeline?.unavailable && (
         <p>The timeline contains sources you can no longer view.</p>
       )}

@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { createHash } from "node:crypto";
 import {
   analyzeDecision,
@@ -68,7 +69,7 @@ function inputs({ anchorKey, planId }: Record<string, unknown>) {
     !/^[A-Z][A-Z0-9_]{0,29}-[1-9]\d{0,11}$/.test(anchorKey) ||
     !validNativeId(planId)
   )
-    throw new Error(
+    throw new UserFacingError(
       "Enter a Jira ticket key and a Confluence page from this site.",
     );
   return { anchorKey, planId };
@@ -88,7 +89,7 @@ async function readDecisionSources(
     }),
   ]);
   if (!fitsWorkspace(plan) || !fitsWorkspace(anchor))
-    throw new Error(
+    throw new UserFacingError(
       "The selected plan or Jira ticket exceeds the capture limit.",
     );
   const ids = [...new Set(anchor.related?.map((item) => item.id) ?? [])].filter(
@@ -114,7 +115,7 @@ async function readDecisionSources(
     })
     .slice(0, decisionLimits.tickets);
   if (!tickets.length)
-    throw new Error(
+    throw new UserFacingError(
       "Link at least one readable ticket from this project to the starting ticket in Jira.",
     );
   const versions = [plan, anchor, ...tickets];
@@ -139,7 +140,7 @@ function wording(value: unknown) {
     !value.trim() ||
     value.length > decisionLimits.wording
   )
-    throw new Error(
+    throw new UserFacingError(
       "Enter decision wording within the displayed length limit.",
     );
   return value.trim();
@@ -167,7 +168,7 @@ command("workspace.saveDecisionBranches", async (actor, payload) => {
       ),
     ).size !== 3
   )
-    throw new Error(
+    throw new UserFacingError(
       "Compare two options with different names and different wording.",
     );
   const checkpointId = stableId(
@@ -186,7 +187,7 @@ command("workspace.saveDecisionBranches", async (actor, payload) => {
   let versions: SourceVersion[];
   if (prior?.data.finishedAt) {
     if (prior.data.author !== actor.id)
-      throw new Error("Open your own decision comparison.");
+      throw new UserFacingError("Open your own decision comparison.");
     const saved = await Promise.all(
       prior.data.sources.map((source) =>
         observation(actor, prior.data, source),
@@ -196,13 +197,13 @@ command("workspace.saveDecisionBranches", async (actor, payload) => {
       item.status === "captured" ? [item.version] : [],
     );
     if (versions.length !== prior.data.sources.length)
-      throw new Error(
+      throw new UserFacingError(
         "A source is no longer available. Load the sources again.",
       );
   } else {
     const current = await readDecisionSources(actor, target);
     if (current.preview.signature !== signature)
-      throw new Error(
+      throw new UserFacingError(
         "The plan or linked tickets changed. Load the sources again before saving.",
       );
     versions = current.versions;
@@ -210,7 +211,7 @@ command("workspace.saveDecisionBranches", async (actor, payload) => {
   const [plan, anchor] = versions;
   const text = plainText(plan.body);
   if (!decisionPassages(text).includes(original))
-    throw new Error("Choose a single occurrence of the current plan wording.");
+    throw new UserFacingError("Choose a single occurrence of the current plan wording.");
   const start = text.indexOf(original);
   const prepared = [first, second].map((option, index) => {
     const branchId = stableId(digest(["decision-branch", checkpointId, index]));
@@ -220,7 +221,7 @@ command("workspace.saveDecisionBranches", async (actor, payload) => {
       text.slice(start + original.length);
     const changes = [{ source: plan.source, body }];
     if (!fitsWorkspace(changes, workspaceLimits.draftBytes))
-      throw new Error("The alternative plan is too large to save as a draft.");
+      throw new UserFacingError("The alternative plan is too large to save as a draft.");
     return {
       branchId,
       seed: {

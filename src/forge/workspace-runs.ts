@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import {
   contextFormat,
   sessionFormat,
@@ -42,7 +43,7 @@ function boundedText(value: unknown, max: number, allowEmpty = false) {
     (!allowEmpty && !value.trim()) ||
     value.length > max
   )
-    throw new Error("Enter text within the displayed length limit.");
+    throw new UserFacingError("Enter text within the displayed length limit.");
   return value.trim();
 }
 
@@ -63,7 +64,7 @@ export async function openRun(actor: Actor, payload: Record<string, unknown>) {
         (branch.reviewTemplate?.id ?? payload.templateId ?? "") ||
       existing.data.revision !== payload.expectedRevision
     )
-      throw new Error("This run request is already in use.");
+      throw new UserFacingError("This run request is already in use.");
     return { id };
   }
   const [template, bitbucket] = await Promise.all([
@@ -72,7 +73,7 @@ export async function openRun(actor: Actor, payload: Record<string, unknown>) {
   ]);
   const revision = head?.revision ?? 0;
   if (payload.expectedRevision !== revision)
-    throw new Error("Refresh the branch before preparing a context pack.");
+    throw new UserFacingError("Refresh the branch before preparing a context pack.");
   const visible = new Set<string>();
   await forEachBatch(base.sources, async (source) => {
     if ((await observation(actor, base, source)).status === "captured")
@@ -82,7 +83,7 @@ export async function openRun(actor: Actor, payload: Record<string, unknown>) {
     visible.has(sourceKey(source)),
   );
   if (!readableSources.length)
-    throw new Error("Capture at least one accessible source for this run.");
+    throw new UserFacingError("Capture at least one accessible source for this run.");
   await actor.store.insert("run", id, {
     id,
     branchId,
@@ -107,7 +108,7 @@ async function loadRun(actor: Actor, id: unknown) {
 async function ownedRun(actor: Actor, id: unknown) {
   const run = await loadRun(actor, id);
   if (run.author !== actor.id)
-    throw new Error("Open a run owned by your Atlassian account.");
+    throw new UserFacingError("Open a run owned by your Atlassian account.");
   return run;
 }
 
@@ -253,10 +254,10 @@ command("workspace.retention", async (actor) => retention(actor));
 
 command("workspace.saveRetention", async (actor, payload) => {
   if (!actor.canManage)
-    throw new Error("A Jira project administrator manages retention.");
+    throw new UserFacingError("A Jira project administrator manages retention.");
   const days = payload.days;
   if (days !== null && days !== 30 && days !== 90 && days !== 365)
-    throw new Error("Choose a valid session retention period.");
+    throw new UserFacingError("Choose a valid session retention period.");
   const before = await actor.store.get<SessionPolicy>(
     "settings",
     "session-retention",
@@ -270,14 +271,14 @@ command("workspace.saveRetention", async (actor, payload) => {
         value,
       )
     : await actor.store.insert("settings", "session-retention", value);
-  if (!saved) throw new Error("Retention changed. Refresh before saving.");
+  if (!saved) throw new UserFacingError("Retention changed. Refresh before saving.");
   return value;
 });
 
 command("workspace.removeSession", async (actor, payload) => {
   const run = await loadRun(actor, payload.runId);
   if (!actor.canManage && run.author !== actor.id)
-    throw new Error(
+    throw new UserFacingError(
       "Only the run owner or a project administrator can remove this session.",
     );
   const row = await actor.store.get<SavedSession>("session", run.id);
@@ -287,7 +288,7 @@ command("workspace.removeSession", async (actor, payload) => {
 
 command("workspace.removeExpiredSessions", async (actor) => {
   if (!actor.canManage)
-    throw new Error("A Jira project administrator manages retention.");
+    throw new UserFacingError("A Jira project administrator manages retention.");
   const { days } = await retention(actor);
   if (days === null) return { count: 0 };
   const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -334,7 +335,7 @@ command("workspace.run", async (actor, payload) => {
 command("workspace.importSession", async (actor, payload) => {
   const run = await ownedRun(actor, payload.runId);
   if (!(await canViewRun(actor, run)))
-    throw new Error(
+    throw new UserFacingError(
       "You need access to the run’s captured sources to share this session.",
     );
   const value = payload.session as Partial<SessionExport> | undefined;
@@ -349,7 +350,7 @@ command("workspace.importSession", async (actor, payload) => {
     value.events.length > 200 ||
     !fitsWorkspace(value, 96 * 1024)
   )
-    throw new Error(
+    throw new UserFacingError(
       "Choose a Kinlet session export for this run, up to 96 KB and 200 events.",
     );
   const events = value.events.map((event: SessionEvent) => {
@@ -361,7 +362,7 @@ command("workspace.importSession", async (actor, payload) => {
       (event.text !== undefined &&
         (typeof event.text !== "string" || event.text.length > 4000))
     )
-      throw new Error("The session export contains an unsupported event.");
+      throw new UserFacingError("The session export contains an unsupported event.");
     return {
       kind: event.kind,
       at: new Date(event.at).toISOString(),
@@ -377,12 +378,12 @@ command("workspace.importSession", async (actor, payload) => {
   };
   const current = await actor.store.get<SessionExport>("session", run.id);
   if (current && current.data.threadId !== value.threadId)
-    throw new Error("This run already has a different Codex session.");
+    throw new UserFacingError("This run already has a different Codex session.");
   const saved = current
     ? await actor.store.replace("session", run.id, current.seq, session)
     : await actor.store.insert("session", run.id, session);
   if (!saved)
-    throw new Error(
+    throw new UserFacingError(
       "The saved session changed. Reopen this run before importing again.",
     );
   return { count: events.length };
@@ -391,7 +392,7 @@ command("workspace.importSession", async (actor, payload) => {
 command("workspace.ask", async (actor, payload) => {
   const run = await ownedRun(actor, payload.runId);
   if (!(await canViewRun(actor, run)))
-    throw new Error("The run’s sources are unavailable.");
+    throw new UserFacingError("The run’s sources are unavailable.");
   const id = recordId(payload.requestId);
   const question = boundedText(payload.question, 600);
   await actor.store.insert(
@@ -412,7 +413,7 @@ command("workspace.answer", async (actor, payload) => {
   const row = await required<WorkspaceQuestion>(actor.store, "question", id);
   const run = await loadRun(actor, row.data.runId);
   if (!(await canViewRun(actor, run)))
-    throw new Error("The run’s sources are unavailable.");
+    throw new UserFacingError("The run’s sources are unavailable.");
   if (
     row.data.answer ||
     !(await actor.store.replace("question", id, row.seq, {
@@ -420,7 +421,7 @@ command("workspace.answer", async (actor, payload) => {
       answer: boundedText(payload.answer, 600),
     }))
   )
-    throw new Error("Someone already answered this question. Refresh the run.");
+    throw new UserFacingError("Someone already answered this question. Refresh the run.");
   return { id };
 });
 
@@ -448,7 +449,7 @@ async function fromTool(
   try {
     const id = context?.principal?.accountId;
     if (!validNativeId(payload.projectId) || typeof id !== "string" || !id)
-      throw new Error(
+      throw new UserFacingError(
         "Use the project ID from Kinlet and sign in with your Atlassian account.",
       );
     const actor = await authorizeProject(payload.projectId, id);
@@ -501,7 +502,7 @@ export function toolSaveDraft(
       typeof payload.changeJson !== "string" ||
       payload.changeJson.length > 128 * 1024
     )
-      throw new Error(
+      throw new UserFacingError(
         "Supply a JSON draft change within the workspace size limit.",
       );
     const change = JSON.parse(payload.changeJson);

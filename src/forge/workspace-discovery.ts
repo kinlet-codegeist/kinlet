@@ -1,4 +1,5 @@
 import { route } from "@forge/api";
+import { UserFacingError } from "../domain/workspace-errors";
 import { validNativeId, workspaceLimits } from "../domain/workspace";
 import { command } from "./workspace-resolver";
 import { resolvePage } from "./workspace-sources";
@@ -11,17 +12,18 @@ command("workspace.discover", async (actor) => {
   const projectResponse = await actor.client.requestJira(
     route`/rest/api/3/project/${actor.project}`,
   );
-  if (!projectResponse.ok) throw new Error("Could not read this Jira project.");
+  if (!projectResponse.ok)
+    throw new UserFacingError("Could not read this Jira project.");
   const project = await projectResponse.json();
   if (typeof project.key !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(project.key))
-    throw new Error("The Jira project key is unavailable.");
+    throw new UserFacingError("The Jira project key is unavailable.");
 
   const jql = `project = ${actor.project} ORDER BY key ASC`;
   const issuesResponse = await actor.client.requestJira(
     route`/rest/api/3/search/jql?jql=${jql}&fields=summary&maxResults=${workspaceLimits.issues + 1}`,
   );
   if (!issuesResponse.ok)
-    throw new Error("Could not find this project's Jira tasks.");
+    throw new UserFacingError("Could not find this project's Jira tasks.");
   const issuesResult = await issuesResponse.json();
   const foundIssues = Array.isArray(issuesResult.issues)
     ? issuesResult.issues
@@ -43,14 +45,20 @@ command("workspace.discover", async (actor) => {
     const spacesResponse = await actor.client.requestConfluence(
       route`/wiki/api/v2/spaces?keys=${project.key}&status=current&limit=1`,
     );
-    if (!spacesResponse.ok) throw new Error();
+    if (!spacesResponse.ok)
+      throw new UserFacingError(
+        "The matching Confluence space is unavailable. Check access and try again.",
+      );
     const spaces = await spacesResponse.json();
     const space = spaces.results?.[0];
     if (space && validNativeId(String(space.id))) {
       const response = await actor.client.requestConfluence(
         route`/wiki/api/v2/spaces/${String(space.id)}/pages?status=current&limit=${workspaceLimits.pages + 1}`,
       );
-      if (!response.ok) throw new Error();
+      if (!response.ok)
+        throw new UserFacingError(
+          "Pages in the matching Confluence space are unavailable. Check access and try again.",
+        );
       const result = await response.json();
       const foundPages = (result.results ?? []).filter(
         (page: FoundPage) => String(page.id) !== String(space.homepageId),
@@ -62,9 +70,11 @@ command("workspace.discover", async (actor) => {
           candidates.set(id, { id, title: String(page.title) });
       }
     }
-  } catch {
+  } catch (error) {
     pageError =
-      "Confluence suggestions are unavailable. Check access and try again.";
+      error instanceof UserFacingError
+        ? error.message
+        : "Confluence suggestions are unavailable. Check access and try again.";
   }
   // Jira remote links may point to a Confluence space with a different key.
   // Resolve each page as the current viewer before suggesting it.

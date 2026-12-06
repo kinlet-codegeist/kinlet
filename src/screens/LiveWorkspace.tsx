@@ -1,3 +1,5 @@
+import { UserFacingError } from "../domain/workspace-errors";
+import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -74,10 +76,6 @@ type DraftWorkspace = {
   revisions: Omit<BranchRevision, "changes">[];
   repairEvidence?: RepairEvidence;
 };
-const message = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : "The workspace request failed. Try again.";
 const ids = (text: string) =>
   text
     .split(/[\s,]+/)
@@ -95,7 +93,7 @@ export function LiveWorkspace({
   const [searchParams] = useSearchParams();
   const [workspace, setWorkspace] = useState<Workspace>();
   const [templates, setTemplates] = useState<ReviewTemplate[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState("");
   const [issues, setIssues] = useState("");
   const [pages, setPages] = useState("");
@@ -158,7 +156,7 @@ export function LiveWorkspace({
     try {
       await work();
     } catch (err) {
-      setError(message(err));
+      setError(projectError(err, "complete this step"));
     } finally {
       setBusy("");
     }
@@ -309,7 +307,7 @@ export function LiveWorkspace({
         />
         {error && (
           <p role="alert" className="live-error">
-            {error}
+            <ErrorNotice error={error} />
           </p>
         )}
         {selected && workspace ? (
@@ -355,7 +353,7 @@ export function LiveWorkspace({
       {busy && <Feedback kind="loading">{busy}</Feedback>}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {!settingsOnly && (
@@ -802,10 +800,10 @@ function CheckpointReview({
   const [comparison, setComparison] = useState<Comparison>();
   const [stateComparison, setStateComparison] =
     useState<ProjectStateComparison>();
-  const [stateComparisonError, setStateComparisonError] = useState("");
+  const [stateComparisonError, setStateComparisonError] = useState<UiError | string>("");
   const [branch, setBranch] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [older, setOlder] = useState<CheckpointSummary[]>([]);
   const [olderCursor, setOlderCursor] = useState<{
     at: string;
@@ -834,7 +832,7 @@ function CheckpointReview({
       setOlder((current) => [...current, ...page.checkpoints]);
       setOlderCursor(page.next);
     } catch (err) {
-      setError(message(err));
+      setError(projectError(err, "load earlier versions"));
     } finally {
       setLoadingOlder(false);
     }
@@ -850,7 +848,7 @@ function CheckpointReview({
         }
       },
       (err) => {
-        if (active) setError(message(err));
+        if (active) setError(projectError(err, "load this project version"));
       },
     );
     return () => {
@@ -870,7 +868,7 @@ function CheckpointReview({
         if (active) setComparison(value);
       },
       (err) => {
-        if (active) setError(message(err));
+        if (active) setError(projectError(err, "compare source versions"));
       },
     );
     return () => {
@@ -900,7 +898,7 @@ function CheckpointReview({
         if (active) setStateComparison(value);
       },
       (reason) => {
-        if (active) setStateComparisonError(message(reason));
+        if (active) setStateComparisonError(projectError(reason, "compare project versions"));
       },
     );
     return () => {
@@ -936,7 +934,7 @@ function CheckpointReview({
                 });
                 await onBranch(result.id);
               } catch (err) {
-                setError(message(err));
+                setError(projectError(err, "create this branch"));
               } finally {
                 setBusy(false);
               }
@@ -980,7 +978,7 @@ function CheckpointReview({
       )}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {checkpoint.finishedAt && source?.kind === "confluence" && (
@@ -1078,7 +1076,7 @@ function CheckpointReview({
               <h3>Changes across the project</h3>
               {stateComparisonError ? (
                 <p role="alert" className="live-error">
-                  {stateComparisonError}
+                  <ErrorNotice error={stateComparisonError} />
                 </p>
               ) : stateComparison ? (
                 <>
@@ -1170,7 +1168,7 @@ function CheckpointReview({
                   await workspaceRequest("exportCheckpoint", { checkpointId }),
                 );
               } catch (err) {
-                setError(message(err));
+                setError(projectError(err, "download the saved sources"));
               } finally {
                 setBusy(false);
               }
@@ -1345,6 +1343,7 @@ function BranchEditor({
   const [forkName, setForkName] = useState("");
   const [older, setOlder] = useState<{
     revision: number;
+    createdAt: string;
     changes: DraftChange[];
   }>();
   const [priorityId, setPriorityId] = useState("");
@@ -1368,7 +1367,7 @@ function BranchEditor({
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const repair = draft?.branch.repair;
   const repairField = repair
     ? fieldLabel(repair.field, repair.source.kind)
@@ -1426,7 +1425,7 @@ function BranchEditor({
     );
   }
   useEffect(() => {
-    void refresh().catch((err) => setError(message(err)));
+    void refresh().catch((err) => setError(projectError(err, "open this branch")));
   }, [branchId]);
   useEffect(() => {
     if (!draft || !source) return;
@@ -1454,7 +1453,7 @@ function BranchEditor({
         }
       },
       (err) => {
-        if (active) setError(message(err));
+        if (active) setError(projectError(err, "compare this source"));
       },
     );
     return () => {
@@ -1504,7 +1503,7 @@ function BranchEditor({
       change.disputed = disputed.filter((field) => active.includes(field));
     }
     try {
-      const result = await workspaceRequest<{ revision: number }>("saveDraft", {
+      await workspaceRequest("saveDraft", {
         branchId,
         expectedRevision: draft.branch.revision,
         requestId: crypto.randomUUID(),
@@ -1513,9 +1512,9 @@ function BranchEditor({
       await refresh();
       if (pendingSource) setSource(pendingSource);
       setPendingSource(undefined);
-      setNotice("Draft saved · revision " + result.revision);
+      setNotice("Draft saved.");
     } catch (err) {
-      setError(message(err));
+      setError(projectError(err, "save this draft"));
     } finally {
       setBusy(false);
     }
@@ -1537,7 +1536,7 @@ function BranchEditor({
       .join("\n\n");
     try {
       if (kind === "session" && contextDirections.length > 4000)
-        throw new Error(
+        throw new UserFacingError(
           "Shorten the additional instructions to include the focus source.",
         );
       const result = await workspaceRequest<{ id: string }>(
@@ -1554,7 +1553,7 @@ function BranchEditor({
       );
       await onOpen(kind, result.id);
     } catch (err) {
-      setError(message(err));
+      setError(projectError(err, kind === "session" ? "prepare the Codex task" : "submit the proposal"));
     } finally {
       setBusy(false);
     }
@@ -1582,7 +1581,7 @@ function BranchEditor({
               </Link>{" "}
               ·{" "}
               {draft.branch.revision
-                ? "Revision " + draft.branch.revision
+                ? "Draft saved"
                 : "No saved edits"}
               {dirty && (
                 <>
@@ -1600,7 +1599,7 @@ function BranchEditor({
             disabled={busy}
             onClick={() => {
               setError("");
-              void refresh().catch((err) => setError(message(err)));
+              void refresh().catch((err) => setError(projectError(err, "refresh this branch")));
             }}
           >
             Refresh branch
@@ -1608,7 +1607,7 @@ function BranchEditor({
         }
       />
       <section className="card padded-card workspace-card kx-branch-editor">
-        {error && <Feedback kind="error">{error}</Feedback>}
+        {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
         {notice && <Feedback kind="success">{notice}</Feedback>}
         {!draft && !error && (
           <Feedback kind="loading">
@@ -1987,7 +1986,7 @@ function BranchEditor({
         )}
         {!!draft?.revisions.length && (
           <details>
-            <summary>Revision history</summary>
+            <summary>Draft history</summary>
             <ol>
               {draft.revisions.map((revision) => (
                 <li key={revision.revision}>
@@ -2000,28 +1999,29 @@ function BranchEditor({
                       setError("");
                       setOlder(undefined);
                       try {
-                        setOlder(
-                          await workspaceRequest("revision", {
-                            branchId,
-                            revision: revision.revision,
-                          }),
-                        );
+                        const saved = await workspaceRequest<{
+                          revision: number;
+                          changes: DraftChange[];
+                        }>("revision", {
+                          branchId,
+                          revision: revision.revision,
+                        });
+                        setOlder({ ...saved, createdAt: revision.createdAt });
                       } catch (err) {
-                        setError(message(err));
+                        setError(projectError(err, "open this saved draft"));
                       } finally {
                         setBusy(false);
                       }
                     }}
                   >
-                    View revision {revision.revision}
-                  </Button>{" "}
-                  · {projectDate(revision.createdAt)}
+                    View draft saved {projectDate(revision.createdAt)}
+                  </Button>
                 </li>
               ))}
             </ol>
             {older && (
               <article>
-                <h3>Revision {older.revision}</h3>
+                <h3>Draft saved {projectDate(older.createdAt)}</h3>
                 <form
                   className="workspace-form"
                   onSubmit={async (event) => {
@@ -2040,7 +2040,7 @@ function BranchEditor({
                       );
                       await onOpen("branch", fork.id);
                     } catch (err) {
-                      setError(message(err));
+                      setError(projectError(err, "create a branch from this draft"));
                     } finally {
                       setBusy(false);
                     }
@@ -2057,7 +2057,7 @@ function BranchEditor({
                     />
                   </label>
                   <Button type="submit" disabled={busy || !forkName.trim()}>
-                    Fork this revision
+                    Create branch from this draft
                   </Button>
                 </form>
                 {older.changes.length ? (

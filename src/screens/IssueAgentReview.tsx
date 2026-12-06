@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { workspaceRequest } from "../platform/workspace";
 import { runtime } from "../platform/runtime";
@@ -6,7 +7,6 @@ import { Feedback } from "../components/ProjectUI";
 import { Button } from "../components/ui";
 import {
   AgentInstructions,
-  workspaceMessage,
 } from "../components/WorkspaceWork";
 
 export function IssueAgentReview({ issueId }: { issueId: string }) {
@@ -16,7 +16,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
   const [run, setRun] = useState<{ id: string; objective: string }>();
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const requestId = useRef(crypto.randomUUID());
   const preparing = useRef(false);
 
@@ -40,7 +40,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
         );
       },
       (reason) => {
-        if (active) setError(workspaceMessage(reason));
+        if (active) setError(projectError(reason, "find linked requirements"));
       },
     );
     return () => {
@@ -69,7 +69,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
       );
       setRun({ id, objective: objective.trim() });
     } catch (reason) {
-      setError(workspaceMessage(reason));
+      setError(projectError(reason, "prepare Codex instructions"));
     } finally {
       preparing.current = false;
       setBusy(false);
@@ -98,7 +98,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
       <h2>{run ? "Agent review ready" : "Prepare agent review"}</h2>
       {error && (
         <Feedback kind="error">
-          {error}
+          <ErrorNotice error={error} />
           {!run && (
             <Button
               size="small"

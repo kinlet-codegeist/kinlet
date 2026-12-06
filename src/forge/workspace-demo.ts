@@ -1,3 +1,5 @@
+import { UserFacingError } from "../domain/workspace-errors";
+import { requiresAtlassianConsent } from "./workspace-errors";
 import { route, type Response } from "@forge/api";
 import { validNativeId, sourceKey, type SourceRef } from "../domain/workspace";
 import { textDocument } from "../domain/editable-passages";
@@ -40,7 +42,7 @@ type Demo = {
 async function owned(actor: Actor, id: string) {
   const row = await required<Demo>(actor.store, kind, id);
   if (row.data.owner !== actor.id)
-    throw new Error("Open your own checkout demo.");
+    throw new UserFacingError("Open your own checkout demo.");
   return row;
 }
 
@@ -51,7 +53,7 @@ async function advance(
   data: Demo,
 ) {
   if (!(await actor.store.replace(kind, id, row.seq, data)))
-    throw new Error("Another request advanced this demo. Check progress.");
+    throw new UserFacingError("Another request advanced this demo. Check progress.");
   return owned(actor, id);
 }
 
@@ -67,7 +69,7 @@ async function writeSample(
   } catch (error) {
     // Forge prompts for consent after an unauthenticated request is rejected.
     // Restore the run before rethrowing so setup can resume after consent.
-    if (error instanceof Error && error.name === "NEEDS_AUTHENTICATION_ERR")
+    if (requiresAtlassianConsent(error))
       await advance(actor, id, reserved, previous);
     throw error;
   }
@@ -94,12 +96,12 @@ async function findCreated(
   let matches: { id: string }[];
   const confluence = slot === "policy" && demo.mode === "confluence";
   if (confluence) {
-    if (!demo.space) throw new Error("The demo space is unavailable.");
+    if (!demo.space) throw new UserFacingError("The demo space is unavailable.");
     const response = await actor.client.requestConfluence(
       route`/wiki/api/v2/pages?space-id=${demo.space}&title=${titleFor(id, slot)}&status=current&limit=2`,
     );
     if (!response.ok)
-      throw new Error("Could not verify the sample policy page.");
+      throw new UserFacingError("Could not verify the sample policy page.");
     matches = (await response.json()).results;
   } else {
     const jql =
@@ -109,14 +111,14 @@ async function findCreated(
       payload({ jql, fields: ["summary"], maxResults: 2 }),
     );
     if (!response.ok)
-      throw new Error("Could not verify the sample Jira record.");
+      throw new UserFacingError("Could not verify the sample Jira record.");
     matches = (await response.json()).issues.filter(
       (issue: { fields: { summary: string } }) =>
         issue.fields.summary === titleFor(id, slot),
     );
   }
   if (matches.length > 1)
-    throw new Error("Multiple sample records match this run. Start a new run.");
+    throw new UserFacingError("Multiple sample records match this run. Start a new run.");
   return validNativeId(matches[0]?.id)
     ? { kind: confluence ? "confluence" : "jira", id: matches[0].id }
     : undefined;
@@ -133,7 +135,7 @@ async function createRecord(
   if (demo.pending === slot) {
     const recovered = await findCreated(actor, demo, id, slot);
     if (!recovered)
-      throw new Error(
+      throw new UserFacingError(
         "Kinlet is waiting for confirmation that the practice item was created. Choose Continue setup to check again.",
       );
     return advance(actor, id, row, {
@@ -149,7 +151,7 @@ async function createRecord(
       route`/rest/api/3/issue/createmeta/${actor.project}/issuetypes`,
     );
     if (!response.ok)
-      throw new Error(
+      throw new UserFacingError(
         "Jira could not list issue types you can create in this project.",
       );
     const { issueTypes } = await response.json();
@@ -161,7 +163,7 @@ async function createRecord(
       standard[0]
     )?.id;
     if (!validNativeId(issueType))
-      throw new Error(
+      throw new UserFacingError(
         "Choose a Jira project where you can create standard issues.",
       );
   }
@@ -201,17 +203,17 @@ async function createRecord(
       ![408, 429].includes(response.status)
     ) {
       await advance(actor, id, reserved, { ...demo, pending: undefined });
-      throw new Error(
+      throw new UserFacingError(
         "Atlassian could not create the sample record. Check creation permissions and required fields, or open the built-in example.",
       );
     }
-    throw new Error(
+    throw new UserFacingError(
       "Atlassian hasn’t confirmed creation yet. Choose Continue setup to check again.",
     );
   }
   const record = await response.json();
   if (!validNativeId(record.id))
-    throw new Error(
+    throw new UserFacingError(
       "Atlassian hasn’t returned the practice item ID yet. Choose Continue setup to check again.",
     );
   return advance(actor, id, reserved, {
@@ -224,15 +226,15 @@ async function createRecord(
 command("workspace.setupCheckoutDemo", async (actor, input) => {
   const id = recordId(input.requestId);
   if (input.confirmed !== true)
-    throw new Error("Confirm where to create the sample records.");
+    throw new UserFacingError("Confirm where to create the sample records.");
   if (!(await actor.store.get(kind, id))) {
     const seed: Demo = { owner: actor.id, mode: "jira" };
     if (input.pageId) {
       if (!validNativeId(input.pageId))
-        throw new Error("Enter a numeric Confluence page ID.");
+        throw new UserFacingError("Enter a numeric Confluence page ID.");
       const page = await resolvePage(actor.client, input.pageId);
       if (!validNativeId(page.spaceId))
-        throw new Error("Choose a readable page in your demo space.");
+        throw new UserFacingError("Choose a readable page in your demo space.");
       seed.mode = "confluence";
       seed.space = page.spaceId;
     }
@@ -299,20 +301,20 @@ command("workspace.changeCheckoutDemoPolicy", async (actor, input) => {
   const row = await owned(actor, id);
   const { data } = row;
   if (!data.policy || !data.proposalId)
-    throw new Error("Finish creating the checkout demo first.");
+    throw new UserFacingError("Finish creating the checkout demo first.");
   const policy = data.policy;
   const source = await captureSource(actor.client, actor.project, policy);
   if (plainText(source.body) === policyText(guests)) return { changed: true };
   if (plainText(source.body) !== policyText(signIn))
-    throw new Error(
+    throw new UserFacingError(
       "The sample policy was edited outside the demo. Start a new run.",
     );
   if (source.title !== titleFor(id, "policy"))
-    throw new Error(
+    throw new UserFacingError(
       "The sample policy was renamed. Start a separate sample run.",
     );
   if (data.policyWrite)
-    throw new Error(
+    throw new UserFacingError(
       "Atlassian has yet to confirm the policy write. Check progress.",
     );
   const reserved = await advance(actor, id, row, {
@@ -352,7 +354,7 @@ command("workspace.changeCheckoutDemoPolicy", async (actor, input) => {
       ![408, 429].includes(response.status)
     )
       await advance(actor, id, reserved, data);
-    throw new Error(
+    throw new UserFacingError(
       "Atlassian could not confirm the sample policy change. Check progress and edit permissions.",
     );
   }
@@ -363,10 +365,10 @@ command("workspace.prepareCheckoutDemoRepair", async (actor, input) => {
   const id = recordId(input.requestId);
   const { data } = await owned(actor, id);
   if (!data.target || !data.policy || !data.proposalId)
-    throw new Error("Finish creating the checkout demo first.");
+    throw new UserFacingError("Finish creating the checkout demo first.");
   const target = await captureSource(actor.client, actor.project, data.target);
   if (plainText(target.body) !== retry)
-    throw new Error("Apply the independent retry check first.");
+    throw new UserFacingError("Apply the independent retry check first.");
   const branch = await beginRepair(
     actor,
     data.proposalId,
@@ -377,7 +379,7 @@ command("workspace.prepareCheckoutDemoRepair", async (actor, input) => {
   if (await actor.store.get("proposal", proposalId)) return { id: proposalId };
   const { head } = await branchState(actor, branch.id);
   if (head?.revision !== 1 && head?.requestId !== savedId)
-    throw new Error("Open the repair branch to review your saved edits.");
+    throw new UserFacingError("Open the repair branch to review your saved edits.");
   const { revision } = await saveWorkspaceDraft(actor, {
     branchId: branch.id,
     expectedRevision: 1,

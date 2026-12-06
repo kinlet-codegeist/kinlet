@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { route } from "@forge/api";
 import {
   validNativeId,
@@ -62,7 +63,7 @@ async function readTask(actor: Actor, issueId: string) {
   const issue = await resolveIssue(actor.client, actor.project, issueId, true);
   const task = jiraSourceVersion(issue);
   if (!fitsWorkspace(task))
-    throw new Error("This Jira task is too large to save for review.");
+    throw new UserFacingError("This Jira task is too large to save for review.");
   let origin = "";
   try {
     origin = new URL(issue.self ?? "").origin;
@@ -94,7 +95,7 @@ command(
   "workspace.taskReviewContext",
   async (actor, payload): Promise<TaskReviewContext> => {
     if (!validNativeId(payload.issueId))
-      throw new Error("Open a Jira task to prepare a review.");
+      throw new UserFacingError("Open a Jira task to prepare a review.");
     const { task, candidates, incomplete } = await readTask(
       actor,
       payload.issueId,
@@ -133,7 +134,7 @@ command("workspace.prepareTaskReview", async (actor, payload) => {
     objective.trim().length > 1000 ||
     typeof version !== "string"
   )
-    throw new Error("Choose a Jira task and enter an objective.");
+    throw new UserFacingError("Choose a Jira task and enter an objective.");
   const pages = payload.pages as
     Array<{ id: string; version: string }> | undefined;
   if (
@@ -148,7 +149,7 @@ command("workspace.prepareTaskReview", async (actor, payload) => {
     ) ||
     new Set(pages.map(({ id }) => id)).size !== pages.length
   )
-    throw new Error("Choose the linked requirements to include.");
+    throw new UserFacingError("Choose the linked requirements to include.");
   const selected = pages
     .map(({ id, version }) => ({ id, version }))
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -171,7 +172,7 @@ command("workspace.prepareTaskReview", async (actor, payload) => {
       first?.status !== "captured" ||
       versions.some((item) => item.status !== "captured")
     )
-      throw new Error(
+      throw new UserFacingError(
         "A saved source is no longer available. Review the task again.",
       );
     key = first.version.key;
@@ -181,7 +182,7 @@ command("workspace.prepareTaskReview", async (actor, payload) => {
       task.version !== version ||
       selected.some(({ id }) => !candidates.slice(0, pageLimit).includes(id))
     )
-      throw new Error(
+      throw new UserFacingError(
         "The task or its links changed. Reload the context before preparing the review.",
       );
     const linked = await Promise.all(
@@ -191,7 +192,7 @@ command("workspace.prepareTaskReview", async (actor, payload) => {
           id,
         });
         if (!fitsWorkspace(page) || page.version !== version)
-          throw new Error(
+          throw new UserFacingError(
             "A selected requirement changed. Reload the context before preparing the review.",
           );
         return page;

@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { DecisionFindings } from "../components/DecisionFindings";
@@ -23,10 +24,6 @@ type Comparison = {
   options: [DecisionOption, DecisionOption];
 };
 const emptyOption: DecisionOption = { name: "", wording: "" };
-const errorMessage = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : "Kinlet couldn’t complete the request. Try again.";
 
 export function DecisionImpact({ initialTicket }: { initialTicket: string }) {
   const [anchor, setAnchor] = useState(initialTicket);
@@ -38,7 +35,7 @@ export function DecisionImpact({ initialTicket }: { initialTicket: string }) {
   const [comparison, setComparison] = useState<Comparison>();
   const [branches, setBranches] = useState<Branch[]>();
   const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const requestId = useRef("");
   const passages = useMemo(
     () => decisionPassages(loaded?.sources.plan.text ?? ""),
@@ -64,7 +61,7 @@ export function DecisionImpact({ initialTicket }: { initialTicket: string }) {
       setOriginal("");
       setLoaded({ target, sources });
     } catch (err) {
-      setError(errorMessage(err));
+      setError(projectError(err, "load the linked sources"));
     } finally {
       setBusy("");
     }
@@ -113,7 +110,7 @@ export function DecisionImpact({ initialTicket }: { initialTicket: string }) {
         }),
       );
     } catch (err) {
-      setError(errorMessage(err));
+      setError(projectError(err, "save the two branches"));
     } finally {
       setBusy("");
     }
@@ -312,7 +309,7 @@ export function DecisionImpact({ initialTicket }: { initialTicket: string }) {
       {busy && <p role="status">{busy}</p>}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
     </>

@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import {
   ArrowRight,
   CheckCircle2,
@@ -102,7 +103,7 @@ export function JiraReviewHome({
 export function JiraTaskPicker() {
   const navigate = useNavigate();
   const [input, setInput] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [attempt, setAttempt] = useState(0);
   const [recent, setRecent] =
     useState<Awaited<ReturnType<typeof recentTickets>>>();
@@ -175,9 +176,7 @@ export function JiraTaskPicker() {
               navigate("/jira?ticket=" + encodeURIComponent(key));
             } catch (err) {
               setError(
-                err instanceof Error
-                  ? err.message
-                  : "Enter a Jira task key or link.",
+                projectError(err, "open this Jira task"),
               );
             }
           }}
@@ -209,7 +208,7 @@ export function JiraTaskPicker() {
           </div>
           {error && (
             <p role="alert" id="jira-task-error" className="live-error">
-              {error}
+              <ErrorNotice error={error} />
             </p>
           )}
         </form>

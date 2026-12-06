@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { plainText } from "./atlassian-text";
 import { runtime } from "./runtime";
 
@@ -33,14 +34,14 @@ export function parsePageId(input: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new Error("Enter a Confluence page URL or its numeric page ID.");
+    throw new UserFacingError("Enter a Confluence page URL or its numeric page ID.");
   }
   if (
     !runtime.siteUrl ||
     url.origin !== new URL(runtime.siteUrl).origin ||
     url.protocol !== "https:"
   ) {
-    throw new Error(
+    throw new UserFacingError(
       "Choose a Confluence page on this Jira site, or enter its page ID.",
     );
   }
@@ -52,7 +53,7 @@ export function parsePageId(input: string): string {
       ? url.searchParams.get("pageId")
       : null);
   if (!isPageId(id))
-    throw new Error(
+    throw new UserFacingError(
       "Open the page and copy its address from the browser, or enter its numeric page ID.",
     );
   return id;

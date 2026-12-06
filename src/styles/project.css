@@ -316,6 +316,13 @@
   margin-top: 2px;
   color: var(--blue);
 }
+.kx-copy-reference-button {
+  font-size: inherit;
+  text-decoration: underline;
+}
+.kx-copy-reference > [role="status"]:not(:empty) {
+  margin-inline-start: 8px;
+}
 .kx-feedback-error {
   background: var(--danger-soft);
   border-color: var(--danger);

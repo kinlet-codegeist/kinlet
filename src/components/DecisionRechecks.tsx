@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -9,7 +10,7 @@ import {
 import { workspaceRequest } from "../platform/workspace";
 import { Feedback, fieldLabel, projectDate, recordLink } from "./ProjectUI";
 import { Button } from "./ui";
-import { SupportingRequirement, workspaceMessage } from "./WorkspaceWork";
+import { SupportingRequirement } from "./WorkspaceWork";
 
 export function DecisionRechecks({
   checkpointId,
@@ -22,7 +23,7 @@ export function DecisionRechecks({
 }) {
   const [result, setResult] = useState<DecisionRecheckPage>();
   const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const requests = useRef(new Map<string, string>());
   async function perform(label: string, work: () => Promise<void>) {
     setBusy(label);
@@ -30,7 +31,7 @@ export function DecisionRechecks({
     try {
       await work();
     } catch (err) {
-      setError(workspaceMessage(err));
+      setError(projectError(err));
     } finally {
       setBusy(undefined);
     }
@@ -78,7 +79,7 @@ export function DecisionRechecks({
           ? "Checking past approvals…"
           : "What should we recheck?"}
       </Button>
-      {error && <Feedback kind="error">{error}</Feedback>}
+      {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {result?.sourceUnavailable && (
         <Feedback>
           The current Confluence page is unavailable or too large to open.

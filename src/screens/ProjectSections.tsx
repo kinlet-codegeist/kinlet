@@ -1,3 +1,5 @@
+import type { Failure } from "../domain/workspace-errors";
+import { ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpRight,
@@ -22,7 +24,6 @@ import {
   projectDay,
   projectTime,
   countLabel,
-  projectError,
   recordLink,
 } from "../components/ProjectUI";
 import { WorkspaceDecisionSearch } from "../components/WorkspaceWork";
@@ -67,7 +68,7 @@ type TrackingStatus = {
   phase?: "issues" | "pages" | "linked";
   lastSuccessfulSync?: string;
   lastSyncCounts?: { issues: number; pages: number; additional: number };
-  lastError?: string;
+  syncFailure?: Failure;
 };
 const routes = {
   history: "/jira?view=history",
@@ -88,7 +89,7 @@ export type ProjectSection =
 
 function useWorkspace() {
   const [data, setData] = useState<WorkspaceSummary>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [request, retry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -99,7 +100,7 @@ function useWorkspace() {
       },
       (reason) => {
         if (active)
-          setError(projectError(reason, "Could not load this project."));
+          setError(projectError(reason, "load this project"));
       },
     );
     return () => {
@@ -125,12 +126,12 @@ function Tracking({
   setScan?: (at: string) => void;
 }) {
   const [status, setStatus] = useState<TrackingStatus>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const initial =
-    status?.enabled && !status.lastSuccessfulSync && !status.lastError;
+    status?.enabled && !status.lastSuccessfulSync && !status.syncFailure;
   const scanAt = status?.lastSuccessfulSync;
   useEffect(() => {
     if (scanAt) setScan?.(scanAt);
@@ -147,7 +148,7 @@ function Tracking({
         if (active) setStatus(next);
       } catch (reason) {
         if (active)
-          setError(projectError(reason, "Could not read tracking status."));
+          setError(projectError(reason, "read tracking status"));
       }
     }
     const timer =
@@ -176,7 +177,10 @@ function Tracking({
           "Automatic tracking is off. Saved history is still available.",
         );
     } catch (reason) {
-      setError(projectError(reason, "Could not update tracking."));
+      const task =
+        action === "enableTracking" ? "start tracking" :
+        action === "disableTracking" ? "stop tracking" : "check for changes";
+      setError(projectError(reason, task));
     } finally {
       setBusy(false);
     }
@@ -184,7 +188,7 @@ function Tracking({
   const counts = status?.lastSyncCounts;
   const badge =
     status &&
-    (status.lastError && status.enabled ? (
+    (status.syncFailure && status.enabled ? (
       <Status tone="warning">Needs attention</Status>
     ) : initial ? (
       <Status tone="info">First scan</Status>
@@ -220,9 +224,9 @@ function Tracking({
           versions will appear in History.
         </Feedback>
       )}
-      {status?.lastError && status.enabled && (
+      {status?.syncFailure && status.enabled && (
         <Feedback kind="error">
-          <strong>Tracking couldn’t finish.</strong> {status.lastError}
+          <ErrorNotice error={failureNotice(status.syncFailure, "sync this project")} />
         </Feedback>
       )}
       {counts && (
@@ -269,7 +273,7 @@ function Tracking({
           A Jira project administrator can turn on tracking.
         </p>
       )}
-      {error && <Feedback kind="error">{error}</Feedback>}
+      {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {notice && <Feedback kind="success">{notice}</Feedback>}
       <div className="kx-actions">
         {canManage && status && !status.enabled && (
@@ -286,7 +290,7 @@ function Tracking({
             <Button disabled={busy} onClick={() => void act("retryTracking")}>
               {busy ? "Working…" : "Check for changes"}
             </Button>
-            {status.lastError && (
+            {status.syncFailure && (
               <Button
                 disabled={busy}
                 onClick={() => void act("enableTracking")}
@@ -356,7 +360,7 @@ function HistoryView({
 }) {
   const navigate = useNavigate();
   const [history, setHistory] = useState<HistoryPage>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState("");
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -373,7 +377,7 @@ function HistoryView({
       },
       (reason) => {
         if (active)
-          setError(projectError(reason, "Could not load project history."));
+          setError(projectError(reason, "load project history"));
       },
     );
     return () => {
@@ -387,7 +391,7 @@ function HistoryView({
     try {
       await task();
     } catch (reason) {
-      setError(projectError(reason, "Could not complete this history action."));
+      setError(projectError(reason, "complete this history action"));
     } finally {
       setBusy("");
     }
@@ -524,7 +528,7 @@ function HistoryView({
         )}
         {error && (
           <Feedback kind="error">
-            {error}{" "}
+            <ErrorNotice error={error} />{" "}
             <Button size="small" onClick={() => setRetry((value) => value + 1)}>
               Reload history
             </Button>
@@ -688,17 +692,17 @@ type ReviewAttention = {
 
 function OutstandingDecisions() {
   const [data, setData] = useState<ReviewAttention>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<UiError>();
   const [request, retry] = useState(0);
   useEffect(() => {
     let active = true;
-    setFailed(false);
+    setFailure(undefined);
     workspaceRequest<ReviewAttention>("attention").then(
       (result) => {
         if (active) setData(result);
       },
-      () => {
-        if (active) setFailed(true);
+      (error) => {
+        if (active) setFailure(projectError(error, "check recent proposals and publications"));
       },
     );
     return () => {
@@ -718,9 +722,9 @@ function OutstandingDecisions() {
     ) ?? [];
   return (
     <Panel title="Outstanding decisions">
-      {failed ? (
+      {failure ? (
         <Feedback kind="error">
-          Couldn’t check recent proposals and publications.
+          <ErrorNotice error={failure} />
           <Button size="small" onClick={() => retry((value) => value + 1)}>
             Try again
           </Button>
@@ -957,7 +961,7 @@ function ConnectedSection({
   if (error)
     return (
       <Feedback kind="error">
-        {error} <Button onClick={retry}>Reload project</Button>
+        <ErrorNotice error={error} /> <Button onClick={retry}>Reload project</Button>
       </Feedback>
     );
   if (!workspace)
@@ -1032,7 +1036,7 @@ function ConnectedSection({
                         <span>{base?.name ?? "Saved project state"}</span>
                         <span>
                           {branch.revision
-                            ? "Revision " + branch.revision
+                            ? "Draft saved"
                             : "No saved edits"}
                         </span>
                         <time dateTime={branch.createdAt}>
@@ -1209,7 +1213,7 @@ function ConnectionPanel() {
         </>
       }
     >
-      <p>Connect Kinlet to Codex or Copilot through Atlassian MCP.</p>
+      <p>Connect Kinlet to Codex through Atlassian MCP.</p>
       <details className="kx-disclosure">
         <summary>Set up MCP</summary>
         <ol className="kx-steps">

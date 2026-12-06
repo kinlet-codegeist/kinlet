@@ -1,3 +1,4 @@
+import { CopyReference, ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "./ui";
 import { Check, Copy, ExternalLink, LockKeyhole } from "lucide-react";
@@ -10,7 +11,6 @@ import {
   fieldLabel,
   countLabel,
   projectDate,
-  projectError,
   sourceLabel,
 } from "./ProjectUI";
 import { plainText } from "../platform/atlassian-text";
@@ -97,9 +97,6 @@ const holdMessage = {
     "The supporting evidence conflicts. Resolve it in a follow-up branch.",
   evidence_required: "Add the required evidence before approving this edit.",
 };
-
-export const workspaceMessage = (err: unknown) =>
-  projectError(err, "The workspace request failed. Try again.");
 
 export function changePassages(before: string, after: string) {
   const left = before.split("\n");
@@ -208,7 +205,7 @@ export function SupportingRequirement({
   readComparison?: (source: SourceRef) => Promise<EvidenceComparison>;
 }) {
   const [comparison, setComparison] = useState<EvidenceComparison>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
   const url = cite.source && nativeRecordUrl(cite.source, cite.taskKey);
   const sourceUpdated =
@@ -226,7 +223,7 @@ export function SupportingRequirement({
           workspaceRequest("compare", { baseId: checkpointId, source: cite.source })),
       );
     } catch (error) {
-      setError(workspaceMessage(error));
+      setError(projectError(error, "compare the supporting requirement"));
     } finally {
       setBusy(false);
     }
@@ -284,7 +281,7 @@ export function SupportingRequirement({
             </Button>
           </div>
         )}
-      {error && <Feedback kind="error">{error}</Feedback>}
+      {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {comparison &&
         (comparison.current.status !== "captured" ? (
           <Feedback>
@@ -355,7 +352,7 @@ export function WorkspaceProposalReview({
   const [followName, setFollowName] = useState("");
   const followRequest = useRef<{ key: string; id: string } | null>(null);
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(true);
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
   const evidenceId = useId();
@@ -386,7 +383,7 @@ export function WorkspaceProposalReview({
       );
     } catch (err) {
       setPreview(undefined);
-      setError(workspaceMessage(err));
+      setError(projectError(err, "open this proposal"));
     } finally {
       setBusy(false);
     }
@@ -445,7 +442,7 @@ export function WorkspaceProposalReview({
       });
       await onApproved(result.id);
     } catch (err) {
-      setError(workspaceMessage(err));
+      setError(projectError(err, "approve the selected edits"));
     } finally {
       setBusy(false);
     }
@@ -461,7 +458,7 @@ export function WorkspaceProposalReview({
       {busy && <Feedback kind="loading">Checking the latest changes…</Feedback>}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {summary && !practice && !!preview?.choices.length && (
@@ -706,7 +703,7 @@ export function WorkspaceProposalReview({
                         );
                         await onBranch(branch.id);
                       } catch (err) {
-                        setError(workspaceMessage(err));
+                        setError(projectError(err, "start this repair"));
                       } finally {
                         setBusy(false);
                       }
@@ -755,7 +752,7 @@ export function WorkspaceProposalReview({
                           });
                           await load();
                         } catch (err) {
-                          setError(workspaceMessage(err));
+                          setError(projectError(err, "mark the evidence as conflicting"));
                           setBusy(false);
                         }
                       }}
@@ -829,7 +826,7 @@ export function WorkspaceProposalReview({
               );
               await onBranch(branch.id);
             } catch (err) {
-              setError(workspaceMessage(err));
+              setError(projectError(err, "create the follow-up branch"));
             } finally {
               setBusy(false);
             }
@@ -866,7 +863,7 @@ function PublishedEvidence({
 }) {
   const [result, setResult] = useState<PublishedEvidenceCheck>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
 
   async function check() {
     setBusy(true);
@@ -880,7 +877,7 @@ function PublishedEvidence({
         ),
       );
     } catch (reason) {
-      setError(workspaceMessage(reason));
+      setError(projectError(reason, "compare the published evidence"));
     } finally {
       setBusy(false);
     }
@@ -898,7 +895,7 @@ function PublishedEvidence({
             ? "Check again"
             : "Check current evidence"}
       </Button>
-      {error && <Feedback kind="error">{error}</Feedback>}
+      {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {result && (
         <>
           <p role="status">
@@ -942,7 +939,7 @@ export function WorkspaceReceipt({
   onBranch: (id: string) => Promise<void>;
 }) {
   const [receipt, setReceipt] = useState<Receipt>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(true);
   const [reversalName, setReversalName] = useState("");
   const reversalRequest = useRef<{ name: string; id: string } | null>(null);
@@ -957,7 +954,7 @@ export function WorkspaceReceipt({
     try {
       await work();
     } catch (err) {
-      setError(workspaceMessage(err));
+      setError(projectError(err, "complete this publication step"));
     } finally {
       setBusy(false);
     }
@@ -1035,7 +1032,7 @@ export function WorkspaceReceipt({
       {busy && <p role="status">Checking publication…</p>}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {receipt && (
@@ -1304,7 +1301,7 @@ const eventLabels = {
 
 export function WorkspaceSession({ id }: { id: string }) {
   const [detail, setDetail] = useState<RunDetail>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [notice, setNotice] = useState("");
   const [question, setQuestion] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -1318,7 +1315,7 @@ export function WorkspaceSession({ id }: { id: string }) {
   useEffect(() => {
     setBusy(true);
     load()
-      .catch((err) => setError(workspaceMessage(err)))
+      .catch((err) => setError(projectError(err, "open this agent task")))
       .finally(() => setBusy(false));
   }, [id]);
   async function perform(work: () => Promise<void>) {
@@ -1328,7 +1325,7 @@ export function WorkspaceSession({ id }: { id: string }) {
     try {
       await work();
     } catch (err) {
-      setError(workspaceMessage(err));
+      setError(projectError(err, "update this agent task"));
     } finally {
       setBusy(false);
     }
@@ -1353,14 +1350,11 @@ export function WorkspaceSession({ id }: { id: string }) {
       )}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
 
-      {detail?.run.revision !== undefined && (
-        <p>Based on branch revision {detail.run.revision}.</p>
-      )}
       {busy && <p role="status">Reading session…</p>}
       {detail && !detail.visible && (
         <p>
@@ -1371,16 +1365,9 @@ export function WorkspaceSession({ id }: { id: string }) {
       {detail?.visible && (
         <details className="kx-disclosure">
           <summary>Advanced options</summary>
-          <dl className="kx-meta">
-            <dt>Jira project ID</dt>
-            <dd>
-              <code>{runtime.projectId}</code>
-            </dd>
-            <dt>Run ID</dt>
-            <dd>
-              <code>{id}</code>
-            </dd>
-          </dl>
+          <p>
+            <CopyReference reference={"projectId: " + runtime.projectId + "\nrunId: " + id} />
+          </p>
           {detail.own && (
             <>
               <Button
@@ -1754,7 +1741,7 @@ export function AgentInstructions({
 export function WorkspaceRetention() {
   const [days, setDays] = useState("keep");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [notice, setNotice] = useState("");
   async function perform(work: () => Promise<void>) {
     setBusy(true);
@@ -1763,7 +1750,7 @@ export function WorkspaceRetention() {
     try {
       await work();
     } catch (err) {
-      setError(workspaceMessage(err));
+      setError(projectError(err, "save session storage settings"));
     } finally {
       setBusy(false);
     }
@@ -1829,7 +1816,7 @@ export function WorkspaceRetention() {
         </Button>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorNotice error={error} /></p>}
     </form>
   );
 }
@@ -1854,7 +1841,7 @@ export function WorkspaceDecisionSearch({
   const [draftName, setDraftName] = useState("");
   const reuseRequest = useRef<{ key: string; id: string } | null>(null);
   const [hits, setHits] = useState<Hit[]>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
   return (
     <details>
@@ -1882,7 +1869,7 @@ export function WorkspaceDecisionSearch({
               ).hits,
             );
           } catch (err) {
-            setError(workspaceMessage(err));
+            setError(projectError(err, "search for decisions"));
           } finally {
             setBusy(false);
           }
@@ -1910,7 +1897,7 @@ export function WorkspaceDecisionSearch({
           Search approvals
         </Button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {hits?.length === 0 && (
         <p>No matching approvals among recent publications.</p>
       )}
@@ -1972,7 +1959,7 @@ export function WorkspaceDecisionSearch({
               );
               await onBranch(branch.id);
             } catch (err) {
-              setError(workspaceMessage(err));
+              setError(projectError(err, "reuse this decision"));
             } finally {
               setBusy(false);
             }

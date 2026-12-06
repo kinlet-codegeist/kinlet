@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import {
   requireName,
   type Branch,
@@ -23,7 +24,7 @@ command("workspace.forkRevision", async (actor: Actor, payload) => {
     !Number.isSafeInteger(revision) ||
     revision < 1
   )
-    throw new Error("Choose a saved branch revision to fork.");
+    throw new UserFacingError("Choose a saved branch revision to fork.");
   const origin = (await required<Branch>(actor.store, "branch", from)).data;
   const base = (
     await required<Checkpoint>(actor.store, "checkpoint", origin.checkpointId)
@@ -41,7 +42,7 @@ command("workspace.forkRevision", async (actor: Actor, payload) => {
       (await observation(actor, base, change.source)).status !== "captured" ||
       !(await canSeeDraft(change, read))
     )
-      throw new Error(
+      throw new UserFacingError(
         "A source in this revision is unavailable to your account.",
       );
   }
@@ -68,7 +69,7 @@ command("workspace.forkRevision", async (actor: Actor, payload) => {
     stored.forkedFrom?.branchId !== from ||
     stored.forkedFrom?.revision !== revision
   )
-    throw new Error("This branch request is already in use.");
+    throw new UserFacingError("This branch request is already in use.");
   await actor.store.insert(
     "revision",
     id + ":1",

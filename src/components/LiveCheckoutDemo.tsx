@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useState } from "react";
 import { ClipboardCheck, FileText } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -6,7 +7,6 @@ import { runtime } from "../platform/runtime";
 import { workspaceRequest } from "../platform/workspace";
 import { Button } from "./ui";
 import {
-  workspaceMessage,
   WorkspaceProposalReview,
   WorkspaceReceipt,
 } from "./WorkspaceWork";
@@ -54,7 +54,7 @@ export function LiveCheckoutDemo({
     id: string;
   }>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const proposalId = status?.proposalId;
   const ticketUrl =
     status?.ticketKey && runtime.siteUrl
@@ -74,18 +74,13 @@ export function LiveCheckoutDemo({
     setStatus(next);
   }
 
-  async function act(work: () => Promise<void>) {
+  async function act(action: string, work: () => Promise<void>) {
     setBusy(true);
     setError("");
     try {
       await work();
     } catch (err) {
-      setError(
-        workspaceMessage(err).replace(
-          /^There was an error invoking the function - /,
-          "",
-        ),
-      );
+      setError(projectError(err, action));
     } finally {
       setBusy(false);
     }
@@ -123,7 +118,7 @@ export function LiveCheckoutDemo({
           className="workspace-form checkout-practice-setup"
           onSubmit={(event) => {
             event.preventDefault();
-            void act(async () => {
+            void act("set up checkout practice", async () => {
               const activeRun = run ?? {
                 id: crypto.randomUUID(),
                 pageId: useConfluence ? parsePageId(page) : undefined,
@@ -226,7 +221,7 @@ export function LiveCheckoutDemo({
                   variant="primary"
                   disabled={busy}
                   onClick={() =>
-                    void act(async () => {
+                    void act("update the practice rule", async () => {
                       await workspaceRequest("changeCheckoutDemoPolicy", {
                         requestId,
                       });
@@ -272,7 +267,7 @@ export function LiveCheckoutDemo({
                       variant="primary"
                       disabled={busy}
                       onClick={() =>
-                        void act(async () => {
+                        void act("prepare the title repair", async () => {
                           const result = await workspaceRequest<{ id: string }>(
                             "prepareCheckoutDemoRepair",
                             { requestId },
@@ -343,7 +338,7 @@ export function LiveCheckoutDemo({
             <Button
               variant="ghost"
               disabled={busy}
-              onClick={() => void act(() => refresh())}
+              onClick={() => void act("check practice progress", () => refresh())}
             >
               Check progress
             </Button>
@@ -354,7 +349,7 @@ export function LiveCheckoutDemo({
       {busy && proposalId && <p role="status">Saving practice progress…</p>}
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {run && (

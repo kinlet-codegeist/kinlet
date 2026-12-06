@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { CircleHelp } from "lucide-react";
 import { GuidedReview } from "../components/GuidedReview";
 import { projectDate } from "../components/ProjectUI";
@@ -40,8 +41,6 @@ const checkpointLabel = (file: CheckpointFile) =>
   (file.author?.displayName ?? "Jira user") +
   " · #" +
   file.id;
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : "The request failed. Try again.";
 
 export function JiraCheckpoints() {
   const [params, setParams] = useSearchParams();
@@ -268,7 +267,7 @@ function TicketHistory({
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<UiError | string>("");
   const [notice, setNotice] = useState("");
   const selectedFile = useRef("");
   const [draftPage, setDraftPage] = useState<string | null>(null);
@@ -365,7 +364,7 @@ function TicketHistory({
         }
         // Keep the explicit page selection on a failed save so retry cannot downgrade it to ticket-only.
         if (save) setDraftPage(pageInput);
-        setError(message(err));
+        setError(projectError(err, "load this Jira task"));
       }
     } finally {
       if (version === generation.current) setBusy(false);
@@ -409,7 +408,7 @@ function TicketHistory({
       </div>
       {error && (
         <p role="alert" className="live-error">
-          {error}
+          <ErrorNotice error={error} />
         </p>
       )}
       {notice && <p role="status">{notice}</p>}

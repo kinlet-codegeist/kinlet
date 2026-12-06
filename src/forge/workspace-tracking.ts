@@ -1,3 +1,5 @@
+import { UserFacingError, type Failure } from "../domain/workspace-errors";
+import { reportFailure } from "./workspace-errors";
 import api, { getAppContext, route } from "@forge/api";
 import { type Scope, type SourceRef, validNativeId } from "../domain/workspace";
 import { command, forEachBatch, type Actor } from "./workspace-resolver";
@@ -6,7 +8,7 @@ import {
   projectStore,
   trackingProjects,
 } from "./workspace-store";
-import { workspacePermissions } from "./workspace-sources";
+import { isAccessUnavailable, workspacePermissions } from "./workspace-sources";
 import { captureAutomaticSource } from "./workspace-tracking-capture";
 
 type SyncCounts = { issues: number; pages: number; additional: number };
@@ -23,18 +25,19 @@ type Tracking = {
   lastSuccessfulSync?: string;
   lastReconciledAt?: string;
   lastReconcileFailureAt?: string;
-  lastError?: string;
+  lastError?: string; // Legacy records may contain raw error text.
+  syncFailure?: Failure;
 };
 
 function requireManager(actor: Actor) {
   if (!actor.canManage)
-    throw new Error("A project administrator must manage tracking.");
+    throw new UserFacingError("A project administrator must manage tracking.");
 }
 
 async function backgroundActor(project: string, owner: string): Promise<Actor> {
   const client = api.asUser(owner);
   if (!(await workspacePermissions(client, project)))
-    throw new Error(
+    throw new UserFacingError(
       "The tracking account no longer administers this project. An administrator must restart tracking.",
     );
   return {
@@ -87,6 +90,7 @@ export async function reconcileTracking(
     lastReconciledAt: checkedAt,
     lastReconcileFailureAt: undefined,
     lastError: undefined,
+    syncFailure: undefined,
   };
   try {
     const actor = await backgroundActor(project, previous.owner);
@@ -164,6 +168,10 @@ export async function reconcileTracking(
         const spaces = await actor.client.requestConfluence(
           route`/wiki/api/v2/spaces?keys=${projectInfo.key}&status=current&limit=1`,
         );
+        if (isAccessUnavailable(spaces.status))
+          throw new UserFacingError(
+            "The tracking account can't open Confluence. Restore its access, then select Check for changes.",
+          );
         if (!spaces.ok)
           throw new Error(
             "Confluence space discovery is unavailable. Check access and retry.",
@@ -193,6 +201,10 @@ export async function reconcileTracking(
           : await actor.client.requestConfluence(
               route`/wiki/api/v2/spaces/${spaceId}/pages?status=current&limit=10`,
             );
+        if (isAccessUnavailable(response.status))
+          throw new UserFacingError(
+            "The tracking account can't open pages in this Confluence space. Ask a space administrator for access, then select Check for changes.",
+          );
         if (!response.ok)
           throw new Error(
             "Confluence page discovery is unavailable. Check access and retry.",
@@ -239,10 +251,8 @@ export async function reconcileTracking(
       ...previous,
       lastReconciledAt: checkedAt,
       lastReconcileFailureAt: checkedAt,
-      lastError:
-        error instanceof Error
-          ? error.message
-          : "Synchronization failed. Retry or check permissions.",
+      lastError: undefined,
+      syncFailure: reportFailure("reconcile tracking", error),
     };
   }
   const saved = await store.replace("tracking", "current", row.seq, next);
@@ -256,9 +266,15 @@ command("workspace.trackingStatus", async (actor) => {
     owner: _owner,
     lastReconciledAt: _lastReconciledAt,
     lastReconcileFailureAt: _lastReconcileFailureAt,
+    lastError: legacyFailure,
     ...status
   } = row.data;
-  return status;
+  return {
+    ...status,
+    syncFailure: status.syncFailure ?? (legacyFailure
+      ? { message: "Kinlet couldn't sync this project. Try again." }
+      : undefined),
+  };
 });
 
 command("workspace.enableTracking", async (actor) => {
@@ -273,7 +289,7 @@ command("workspace.enableTracking", async (actor) => {
     ? await actor.store.replace("tracking", "current", current.seq, tracking)
     : await actor.store.insert("tracking", "current", tracking);
   if (!saved)
-    throw new Error("Tracking settings changed. Reload and try again.");
+    throw new UserFacingError("Tracking settings changed. Reload and try again.");
   await reconcileTracking(actor.project);
   return { enabled: true };
 });
@@ -294,7 +310,7 @@ command("workspace.disableTracking", async (actor) => {
       enabled: false,
     }))
   )
-    throw new Error("Tracking settings changed. Reload and try again.");
+    throw new UserFacingError("Tracking settings changed. Reload and try again.");
   return { enabled: false };
 });
 
@@ -310,7 +326,7 @@ export async function reconcileAllTracking() {
     for (let i = 0; i < 10; i++) {
       if (Date.now() - started >= 180_000) return;
       const current = await reconcileTracking(project, dueBefore);
-      if (current?.lastError || !current?.counts) break;
+      if (current?.syncFailure || !current?.counts) break;
     }
   }
 }
@@ -323,13 +339,10 @@ async function captureEvent(project: string, source: SourceRef) {
     const actor = await backgroundActor(project, row.data.owner);
     await captureAutomaticSource(actor, source);
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "An automatic capture failed. Retry synchronization.";
     await store.replace("tracking", "current", row.seq, {
       ...row.data,
-      lastError: message,
+      lastError: undefined,
+      syncFailure: reportFailure("track a source change", error),
     });
   }
 }

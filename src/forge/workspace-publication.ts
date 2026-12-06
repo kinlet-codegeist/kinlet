@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { createHash } from "node:crypto";
 import { route } from "@forge/api";
 import {
@@ -81,7 +82,7 @@ export async function submitWorkspaceProposal(
       previous.data.runId !== runId ||
       previous.data.name !== name
     )
-      throw new Error("This proposal request is already in use.");
+      throw new UserFacingError("This proposal request is already in use.");
     return { id };
   }
   const { base, branch, head } = await branchState(actor, branchId);
@@ -91,18 +92,18 @@ export async function submitWorkspaceProposal(
       ? (await required<WorkspaceRun>(actor.store, "run", runId)).data.template
       : await getTemplate(actor, payload.templateId));
   if (!head?.changes.length || head.revision !== payload.expectedRevision)
-    throw new Error(
+    throw new UserFacingError(
       "Save and reopen the latest draft revision before submitting a proposal.",
     );
   if (head.changes.length > 5)
-    throw new Error("Submit proposals of up to five source records.");
+    throw new UserFacingError("Submit proposals of up to five source records.");
   if (branch.repair && (head.revision < 2 || head.changes.length !== 1))
-    throw new Error("Save a revised field before submitting this repair.");
+    throw new UserFacingError("Save a revised field before submitting this repair.");
   const read = sourceAccess(actor);
   for (const change of head.changes) {
     validateRepairChange(branch, change);
     if (!(await canSeeDraft(change, read)))
-      throw new Error("A proposed source is unavailable to this account.");
+      throw new UserFacingError("A proposed source is unavailable. Restore access to it, then reopen the draft.");
     for (const field of selectedFields) {
       if (
         draftValue(change, field) !== undefined &&
@@ -112,7 +113,7 @@ export async function submitWorkspaceProposal(
           )) &&
         !change.citations?.[field]?.some(({ required }) => required)
       )
-        throw new Error(
+        throw new UserFacingError(
           "Attach current required evidence to each field covered by the review.",
         );
     }
@@ -321,7 +322,7 @@ command("workspace.disputeEvidence", async (actor, payload) => {
     (proposal.template?.approval === "admins" && !actor.canManage) ||
     !(await canEditSource(actor.client, choice.source))
   )
-    throw new Error("Choose two readable citations on a field you can review.");
+    throw new UserFacingError("Choose two readable citations on a field you can review.");
   await actor.store.insert("field-dispute", id + ":" + choice.id, {
     author: actor.id,
     at: new Date().toISOString(),
@@ -347,7 +348,7 @@ command("workspace.approve", async (actor, payload) => {
         typeof pick?.id !== "string" || typeof pick?.evidence !== "string",
     )
   )
-    throw new Error(
+    throw new UserFacingError(
       "Choose fields and enter a reason of up to 600 characters.",
     );
   const old = await actor.store.get<WorkspacePublication>("publication", id);
@@ -360,14 +361,14 @@ command("workspace.approve", async (actor, payload) => {
       (old.data.approvalKey !== undefined &&
         old.data.approvalKey !== approvalKey)
     )
-      throw new Error("This publication request is already in use.");
+      throw new UserFacingError("This publication request is already in use.");
     return { id };
   }
   const proposal = (
     await required<WorkspaceProposal>(actor.store, "proposal", proposalId)
   ).data;
   if (proposal.template?.approval === "admins" && !actor.canManage)
-    throw new Error("A Jira project administrator must approve this proposal.");
+    throw new UserFacingError("A Jira project administrator must approve this proposal.");
   const { choices } = await reviewChoices(actor, proposal);
   const selected = new Map<string, ReviewChoice[]>();
   for (const pick of picks) {
@@ -375,7 +376,7 @@ command("workspace.approve", async (actor, payload) => {
       (item) => item.id === pick?.id && item.evidence === pick.evidence,
     );
     if (!choice?.available)
-      throw new Error(
+      throw new UserFacingError(
         "The source changed or can no longer be edited. Refresh the review.",
       );
     const key = sourceKey(choice.source);
@@ -385,16 +386,16 @@ command("workspace.approve", async (actor, payload) => {
     selected.set(key, list);
   }
   if (selected.size > 5)
-    throw new Error("Select changes on up to five Jira or Confluence records.");
+    throw new UserFacingError("Select changes on up to five Jira or Confluence records.");
   const steps: PublicationStep[] = [];
   const separate = fieldApproval(proposal);
   const read = currentSources(actor);
   for (const list of selected.values()) {
     const source = list[0].source;
     if (!(await canEditSource(actor.client, source)))
-      throw new Error("You need permission to edit each selected record.");
+      throw new UserFacingError("Ask a Jira project or Confluence space administrator for permission to edit each selected item, then refresh the review.");
     const live = await read(source);
-    if (!live) throw new Error("The selected source is unavailable.");
+    if (!live) throw new UserFacingError("The selected source is unavailable.");
     const change = proposal.changes.find(
       (item) => sourceKey(item.source) === sourceKey(source),
     )!;
@@ -405,10 +406,10 @@ command("workspace.approve", async (actor, payload) => {
       for (const { field, proposed, evidence } of group) {
         const refs = change.citations?.[field] ?? [];
         if (evidence !== approvalEvidence(proposal, live, field, proposed, refs))
-          throw new Error("The source changed. Refresh the review.");
+          throw new UserFacingError("The source changed. Refresh the review.");
         for (const citation of await checkCitations(refs, read)) {
           if (citation.status === "unavailable" || (citation.required && citation.status !== "current"))
-            throw new Error("The source changed. Refresh the review.");
+            throw new UserFacingError("The source changed. Refresh the review.");
           if (citation.source && citation.version)
             approvalVersions[sourceKey(citation.source)] = citation.version;
         }
@@ -457,7 +458,7 @@ async function writeSource(
   if (desired.body !== undefined) {
     const edited = descriptionUpdate(live.body, desired.body);
     if (!edited)
-      throw new Error("The selected wording would alter protected formatting.");
+      throw new UserFacingError("The selected wording would alter protected formatting.");
     body = edited.description;
   }
   if (source.kind === "jira") {
@@ -485,7 +486,7 @@ async function writeSource(
         }),
       },
     );
-    if (!response.ok) throw new Error("Jira could not apply these fields.");
+    if (!response.ok) throw new UserFacingError("Jira could not apply these fields.");
     return;
   }
   const response = await actor.client.requestConfluence(
@@ -510,7 +511,7 @@ async function writeSource(
       }),
     },
   );
-  if (!response.ok) throw new Error("Confluence could not apply this version.");
+  if (!response.ok) throw new UserFacingError("Confluence could not apply this version.");
 }
 
 command("workspace.publication", async (actor, payload) => {
@@ -600,7 +601,7 @@ command("workspace.publishNext", async (actor, payload) => {
   );
   const { data } = row;
   if (data.approver !== actor.id)
-    throw new Error("The reviewer who approved this change must continue it.");
+    throw new UserFacingError("The reviewer who approved this change must continue it.");
   const step = data.steps.find(
     (item) =>
       !complete(item) &&
@@ -608,7 +609,7 @@ command("workspace.publishNext", async (actor, payload) => {
   );
   if (!step) return { done: data.steps.every(complete) };
   if (step.status === "source_changed")
-    throw new Error(
+    throw new UserFacingError(
       "The source changed. Review the proposal again for the remaining edits.",
     );
   const key = sourceKey(step.source);
@@ -623,14 +624,14 @@ command("workspace.publishNext", async (actor, payload) => {
     (existing.data.publicationId !== id ||
       Date.now() - existing.data.checkedAt < 75_000)
   )
-    throw new Error(
+    throw new UserFacingError(
       "There is a pending write on this source. Wait for the review that started it to verify the result.",
     );
   const acquired = existing
     ? await actor.store.replace("publish-lock", key, existing.seq, nextLock)
     : await actor.store.insert("publish-lock", key, nextLock);
   if (!acquired)
-    throw new Error(
+    throw new UserFacingError(
       "Someone is already publishing this source. Check the receipt and try again.",
     );
 
@@ -641,14 +642,14 @@ command("workspace.publishNext", async (actor, payload) => {
   );
   if (current.seq !== row.seq) {
     await actor.store.remove("publish-lock", key, nextLock);
-    throw new Error("The publication progressed. Refresh the receipt.");
+    throw new UserFacingError("The publication progressed. Refresh the receipt.");
   }
   let canRelease = step.status === "pending";
   async function mark(status: PublicationStep["status"], seq: number) {
     step!.status = status;
     step!.checkedAt = new Date().toISOString();
     if (!(await actor.store.replace("publication", id, seq, data)))
-      throw new Error("The receipt changed. Check it before continuing.");
+      throw new UserFacingError("The receipt changed. Check it before continuing.");
     return { done: data.steps.every(complete), status };
   }
   try {
@@ -867,7 +868,7 @@ command("workspace.capturePublished", async (actor, payload) => {
     await required<WorkspacePublication>(actor.store, "publication", id)
   ).data;
   if (!publication.steps.every(complete))
-    throw new Error("Verify all publication steps before saving the result.");
+    throw new UserFacingError("Verify all publication steps before saving the result.");
   const record = {
     requestId: id,
     name: "Publication result " + id.slice(0, 8),
@@ -896,12 +897,12 @@ export async function prepareReversal(actor: Actor, publicationId: string) {
     )
   ).data;
   if (!receipt.steps.every(complete))
-    throw new Error(
+    throw new UserFacingError(
       "Finish verifying the publication before staging a reversal.",
     );
   const applied = receipt.steps.filter(({ status }) => status === "applied");
   if (!applied.length)
-    throw new Error("This receipt has no confirmed Kinlet writes to reverse.");
+    throw new UserFacingError("This receipt has no confirmed Kinlet writes to reverse.");
   const proposal = (
     await required<WorkspaceProposal>(
       actor.store,
@@ -917,7 +918,7 @@ export async function prepareReversal(actor: Actor, publicationId: string) {
       )
     ).every(Boolean)
   )
-    throw new Error("Some evidence for this publication is unavailable.");
+    throw new UserFacingError("Some evidence for this publication is unavailable.");
   const base = (
     await required<Checkpoint>(actor.store, "checkpoint", proposal.checkpointId)
   ).data;
@@ -928,7 +929,7 @@ export async function prepareReversal(actor: Actor, publicationId: string) {
     const key = sourceKey(step.source);
     const live = await current(step.source);
     if (!live || fieldHash(live, step.fields) !== step.after)
-      throw new Error(
+      throw new UserFacingError(
         "The published wording changed. Review the current source before reversing it.",
       );
     const saved = await observation(actor, base, step.source);
@@ -937,7 +938,7 @@ export async function prepareReversal(actor: Actor, publicationId: string) {
       (saved.status !== "captured" ||
         sourceHash(saved.version, step.fields) !== step.before)
     )
-      throw new Error(
+      throw new UserFacingError(
         "This receipt does not contain the exact previous wording.",
       );
     const change = changes.get(key) ?? { source: step.source };
@@ -946,7 +947,7 @@ export async function prepareReversal(actor: Actor, publicationId: string) {
         step.previous ??
         (saved.status === "captured" ? fieldValue(saved.version, field) : "");
       if (field === "priority" && !original)
-        throw new Error("The earlier priority is unavailable.");
+        throw new UserFacingError("The earlier priority is unavailable.");
       change[field === "priority" ? "priorityId" : field] = original;
     }
     changes.set(key, change);

@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { createHash } from "node:crypto";
 import { route } from "@forge/api";
 import {
@@ -79,7 +80,7 @@ export async function startFollowUp(
     !fitsWorkspace(changes, workspaceLimits.draftBytes) ||
     sources.some((source) => !fitsWorkspace(source))
   )
-    throw new Error("The draft or one of its sources is too large.");
+    throw new UserFacingError("The draft or one of its sources is too large.");
   await saveCapturedCheckpoint(actor, id, name, sources);
   if (changes.length)
     await actor.store.insert(
@@ -115,7 +116,7 @@ command("workspace.followUp", async (actor, payload) => {
     picked.length > 15 ||
     picked.some((field) => typeof field !== "string")
   )
-    throw new Error("Select the fields to carry forward.");
+    throw new UserFacingError("Select the fields to carry forward.");
   const id = operationId(actor, requestId, "follow-up", [
     proposalId,
     name,
@@ -134,7 +135,7 @@ command("workspace.followUp", async (actor, payload) => {
         (!hold && !conflict && (citations?.length ?? 0) < 2),
     )
   )
-    throw new Error(
+    throw new UserFacingError(
       "Choose fields that need review and whose evidence you can read.",
     );
   const sources = new Map<string, SourceVersion>();
@@ -152,7 +153,7 @@ command("workspace.followUp", async (actor, payload) => {
       ),
     ]) {
       const source = await read(ref);
-      if (!source) throw new Error("A cited source is unavailable.");
+      if (!source) throw new UserFacingError("A cited source is unavailable.");
       sources.set(sourceKey(ref), source);
     }
   }
@@ -185,7 +186,7 @@ export async function beginRepair(
     fieldId.startsWith(sourceKey(item.source) + ":"),
   );
   if (!change || !(await canSeeDraft(change, sourceAccess(actor))))
-    throw new Error(
+    throw new UserFacingError(
       "Restore access to the draft and its cited sources before preparing a repair.",
     );
   const existing = await actor.store.get<Branch>("branch", id);
@@ -195,7 +196,7 @@ export async function beginRepair(
     (item) => item.id === fieldId,
   );
   if (choice?.hold !== "evidence_changed")
-    throw new Error(
+    throw new UserFacingError(
       "Refresh the review and choose a field held by changed evidence.",
     );
   const refs = [
@@ -210,7 +211,7 @@ export async function beginRepair(
   ).values()) {
     const source = await read(ref);
     if (!source)
-      throw new Error(
+      throw new UserFacingError(
         "Restore access to the cited source before preparing a repair.",
       );
     sources.push(source);
@@ -265,14 +266,14 @@ command("workspace.reversePublication", async (actor, payload) => {
 
 async function projectFromKey(actor: Actor, key: unknown) {
   if (typeof key !== "string" || !/^[A-Z][A-Z0-9_]{0,29}$/.test(key))
-    throw new Error("Enter a Jira project key.");
+    throw new UserFacingError("Enter a Jira project key.");
   const response = await actor.client.requestJira(
     route`/rest/api/3/project/${key}`,
   );
-  if (!response.ok) throw new Error("The source project is unavailable.");
+  if (!response.ok) throw new UserFacingError("The source project is unavailable.");
   const found = await response.json();
   const id = String(found.id);
-  if (!validNativeId(id)) throw new Error("The source project is unavailable.");
+  if (!validNativeId(id)) throw new UserFacingError("The source project is unavailable.");
   return authorizeProject(id, actor.id);
 }
 
@@ -340,13 +341,13 @@ command("workspace.reuseDecision", async (actor, payload) => {
     typeof payload.ticket !== "string" ||
     !/^[A-Z][A-Z0-9_]{0,29}-[1-9]\d{0,11}$/.test(payload.ticket)
   )
-    throw new Error("Choose a source decision and a ticket from this project.");
+    throw new UserFacingError("Choose a source decision and a ticket from this project.");
   const origin = {
     project: payload.project,
     publicationId: recordId(payload.publicationId),
   };
   if (!(await readOrigin(actor, origin)))
-    throw new Error("The original decision is unavailable.");
+    throw new UserFacingError("The original decision is unavailable.");
   const issue = jiraSourceVersion(
     await resolveIssue(actor.client, actor.project, payload.ticket, true),
   );
@@ -375,7 +376,7 @@ command("workspace.crossProjectImpact", async (actor, payload) => {
     typeof payload.ticket !== "string" ||
     !/^[A-Z][A-Z0-9_]{0,29}-[1-9]\d{0,11}$/.test(payload.ticket)
   )
-    throw new Error("Enter a Jira ticket key from this project.");
+    throw new UserFacingError("Enter a Jira ticket key from this project.");
   const from = jiraSourceVersion(
     await resolveIssue(actor.client, actor.project, payload.ticket, true),
   );
@@ -411,7 +412,7 @@ command("workspace.crossProjectImpact", async (actor, payload) => {
 
 function parseBitbucket(value: unknown): BitbucketEvidence {
   if (!value || typeof value !== "object")
-    throw new Error("Import a Bitbucket evidence file.");
+    throw new UserFacingError("Import a Bitbucket evidence file.");
   const entry = value as BitbucketEvidence;
   if (
     typeof entry.url !== "string" ||
@@ -426,7 +427,7 @@ function parseBitbucket(value: unknown): BitbucketEvidence {
     !Array.isArray(entry.statuses) ||
     entry.statuses.length > 10
   )
-    throw new Error(
+    throw new UserFacingError(
       "Import a public Bitbucket pull request and its captured statuses.",
     );
   const statuses = entry.statuses.map((item) => {
@@ -436,7 +437,7 @@ function parseBitbucket(value: unknown): BitbucketEvidence {
       !/^[\w. -]{1,80}$/.test(item.key) ||
       !["SUCCESSFUL", "FAILED", "INPROGRESS", "STOPPED"].includes(item.state)
     )
-      throw new Error("A Bitbucket build status is invalid.");
+      throw new UserFacingError("A Bitbucket build status is invalid.");
     return { key: item.key, state: item.state };
   });
   return {
@@ -461,7 +462,7 @@ command("workspace.branchBitbucket", async (actor, payload) => {
 
 command("workspace.importBitbucket", async (actor, payload) => {
   if (!actor.canManage || payload.publicConfirmed !== true)
-    throw new Error(
+    throw new UserFacingError(
       "A project administrator must confirm the pull request is public.",
     );
   const id = recordId(payload.branchId);
@@ -479,7 +480,7 @@ command("workspace.importBitbucket", async (actor, payload) => {
         evidence,
       )
     : await actor.store.insert("bitbucket-evidence", id, evidence);
-  if (!saved) throw new Error("Bitbucket evidence changed. Reopen the branch.");
+  if (!saved) throw new UserFacingError("Bitbucket evidence changed. Reopen the branch.");
   return evidence;
 });
 

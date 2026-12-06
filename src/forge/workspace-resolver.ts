@@ -1,3 +1,5 @@
+import { UserFacingError } from "../domain/workspace-errors";
+import { reportFailure, requiresAtlassianConsent } from "./workspace-errors";
 import { createHash } from "node:crypto";
 import api from "@forge/api";
 import Resolver, { type Request } from "@forge/resolver";
@@ -63,7 +65,7 @@ async function authorize({ context }: Request): Promise<Actor> {
   const project = String(context.extension?.project?.id ?? "");
   const id = context.accountId;
   if (!validNativeId(project) || typeof id !== "string" || !id)
-    throw new Error("Open Kinlet from a Jira project.");
+    throw new UserFacingError("Open Kinlet from a Jira project.");
   return authorizeProject(project, id);
 }
 
@@ -72,7 +74,7 @@ export async function authorizeProject(
   id: string,
 ): Promise<Actor> {
   if (!validNativeId(project) || typeof id !== "string" || !id)
-    throw new Error("Open Kinlet from a Jira project.");
+    throw new UserFacingError("Open Kinlet from a Jira project.");
   const client = api.asUser();
   return {
     id,
@@ -88,20 +90,26 @@ export function command<T>(
   callback: (actor: Actor, payload: Record<string, unknown>) => Promise<T>,
 ) {
   resolver.define(name, async (request) => {
-    const actor = await authorize(request);
-    return callback(actor, request.payload ?? {});
+    try {
+      const actor = await authorize(request);
+      return await callback(actor, request.payload ?? {});
+    } catch (error) {
+      // Forge needs its original authentication error to trigger user consent.
+      if (requiresAtlassianConsent(error)) throw error;
+      return { kinletFailure: reportFailure(name, error) };
+    }
   });
 }
 
 export function recordId(value: unknown) {
   if (!validRecordId(value))
-    throw new Error("Choose an available workspace record.");
+    throw new UserFacingError("Choose an available workspace record.");
   return value;
 }
 
 function requireAdmin(actor: Actor) {
   if (!actor.canManage)
-    throw new Error("A Jira project administrator must set up this workspace.");
+    throw new UserFacingError("A Jira project administrator must set up this workspace.");
 }
 
 export async function required<T>(
@@ -110,7 +118,7 @@ export async function required<T>(
   id: string,
 ) {
   const row = await store.get<T>(kind, id);
-  if (!row) throw new Error("This workspace record is unavailable.");
+  if (!row) throw new UserFacingError("This workspace record is unavailable.");
   return row;
 }
 
@@ -274,7 +282,7 @@ command("workspace.openProjectState", async (actor, payload) => {
     recordId(payload.captureId),
   );
   if (!anchor.finishedAt || !automaticCapture(anchor))
-    throw new Error("Choose a completed automatic capture from History.");
+    throw new UserFacingError("Choose a completed automatic capture from History.");
 
   const hash = createHash("sha256")
     .update("project-state:" + anchor.id)
@@ -293,7 +301,7 @@ command("workspace.openProjectState", async (actor, payload) => {
     sourceCheckpoints[sourceKey(source)] = recordId(row.checkpoint_id);
   }
   if (!sources.length)
-    throw new Error("No recorded source versions are available at that time.");
+    throw new UserFacingError("No recorded source versions are available at that time.");
   const saved: Checkpoint = {
     id,
     name: "Recorded project state",
@@ -320,7 +328,7 @@ command("workspace.compareProjectStates", async (actor, payload) => {
     ),
   );
   if (!before.recordedAt || !after.recordedAt)
-    throw new Error("Choose two recorded project states.");
+    throw new UserFacingError("Choose two recorded project states.");
   const older = new Set(before.sources.map(sourceKey));
   const newer = new Set(after.sources.map(sourceKey));
   const sources = new Map(
@@ -447,7 +455,7 @@ command("workspace.saveScope", async (actor, payload) => {
     ) ||
     !pages.every(validNativeId)
   ) {
-    throw new Error(
+    throw new UserFacingError(
       "Choose up to 20 Jira ticket keys and 5 Confluence page IDs.",
     );
   }
@@ -466,13 +474,13 @@ command("workspace.saveScope", async (actor, payload) => {
   const current = await actor.store.get<Scope>("scope", scopeId);
   const seq = current?.seq ?? 0;
   if (seq !== revision)
-    throw new Error("The source list changed. Reload it before saving.");
+    throw new UserFacingError("The source list changed. Reload it before saving.");
   const scope = { sources: deduplicated, revision: seq + 1 };
   const saved = current
     ? await actor.store.replace("scope", scopeId, seq, scope)
     : await actor.store.insert("scope", scopeId, scope);
   if (!saved)
-    throw new Error("The source list changed. Reload it before saving.");
+    throw new UserFacingError("The source list changed. Reload it before saving.");
   return scope;
 });
 
@@ -484,7 +492,7 @@ export async function saveProjectCheckpoint(
   const id = recordId(payload.requestId);
   const name = requireName(payload.name);
   if (/^Automatic (Jira|Confluence) capture$/i.test(name))
-    throw new Error("Choose a different name for this milestone.");
+    throw new UserFacingError("Choose a different name for this milestone.");
   return saveCheckpoint(
     actor,
     id,
@@ -534,7 +542,7 @@ async function saveCheckpoint(
     checkpoint.name !== name ||
     (captured && JSON.stringify(checkpoint.sources) !== JSON.stringify(sources))
   )
-    throw new Error("This capture request is already in use.");
+    throw new UserFacingError("This capture request is already in use.");
   if (checkpoint.finishedAt) return checkpointSummary(checkpoint);
   await forEachBatch(checkpoint.sources, async (source) => {
     const key = observationId(id, source);
@@ -615,7 +623,7 @@ command("workspace.compare", async (actor, payload) => {
       ).data
     : null;
   if (!base.sources.some((item) => sourceKey(item) === sourceKey(source)))
-    throw new Error("This source is outside the selected checkpoint.");
+    throw new UserFacingError("This source is outside the selected checkpoint.");
   const [saved, target] = await Promise.all([
     observation(actor, base, source),
     current ? observation(actor, current, source) : observe(actor, source),
@@ -643,7 +651,7 @@ export async function createWorkspaceBranch(
     await required<Checkpoint>(actor.store, "checkpoint", checkpointId)
   ).data;
   if (!base.finishedAt)
-    throw new Error(
+    throw new UserFacingError(
       "Finish capturing the checkpoint before creating a branch.",
     );
   const branch: Branch = {
@@ -657,7 +665,7 @@ export async function createWorkspaceBranch(
   await actor.store.insert("branch", id, branch);
   const { data } = await required<Branch>(actor.store, "branch", id);
   if (data.name !== name || data.checkpointId !== checkpointId)
-    throw new Error("This branch request is already in use.");
+    throw new UserFacingError("This branch request is already in use.");
   return data;
 }
 command("workspace.createBranch", createWorkspaceBranch);
@@ -753,7 +761,7 @@ command("workspace.revision", async (actor, payload) => {
     !Number.isSafeInteger(revision) ||
     revision < 1
   )
-    throw new Error("Choose an available branch revision.");
+    throw new UserFacingError("Choose an available branch revision.");
   const record = (
     await required<StoredRevision>(actor.store, "revision", id + ":" + revision)
   ).data;
@@ -767,7 +775,7 @@ command("workspace.revision", async (actor, payload) => {
 
 function changeFrom(raw: unknown): DraftChange {
   if (!raw || typeof raw !== "object")
-    throw new Error("Choose a source and enter draft wording.");
+    throw new UserFacingError("Choose a source and enter draft wording.");
   const {
     source: value,
     title,
@@ -782,7 +790,7 @@ function changeFrom(raw: unknown): DraftChange {
     (priorityId !== undefined &&
       (source.kind !== "jira" || !validNativeId(priorityId)))
   )
-    throw new Error("Enter valid draft wording or a Jira priority ID.");
+    throw new UserFacingError("Enter valid draft wording or a Jira priority ID.");
   const change = {
     source,
     ...(title !== undefined && { title: title.trim() }),
@@ -790,7 +798,7 @@ function changeFrom(raw: unknown): DraftChange {
     ...(priorityId !== undefined && { priorityId }),
   };
   if (!fitsWorkspace(change, workspaceLimits.draftBytes))
-    throw new Error("This draft is too large to save.");
+    throw new UserFacingError("This draft is too large to save.");
   return change;
 }
 
@@ -806,7 +814,7 @@ export function validateRepairChange(branch: Branch, change: DraftChange) {
     edited.length !== 1 ||
     edited[0] !== scope.field
   )
-    throw new Error("This repair can edit only its assigned record and field.");
+    throw new UserFacingError("This repair can edit only its assigned record and field.");
 }
 
 export async function saveWorkspaceDraft(
@@ -820,7 +828,7 @@ export async function saveWorkspaceDraft(
   const change = changeFrom(payload.change);
   validateRepairChange(branch, change);
   if ((await observation(actor, base, change.source)).status !== "captured")
-    throw new Error("This source is unavailable in the branch checkpoint.");
+    throw new UserFacingError("This source is unavailable in the branch checkpoint.");
   const previousChange = head?.changes.find(
     (item) => sourceKey(item.source) === sourceKey(change.source),
   );
@@ -828,7 +836,7 @@ export async function saveWorkspaceDraft(
     previousChange &&
     !(await canSeeDraft(previousChange, sourceAccess(actor)))
   )
-    throw new Error("The existing draft depends on an unavailable source.");
+    throw new UserFacingError("The existing draft depends on an unavailable source.");
   await validateDraftEvidence(
     change,
     payload.change as Partial<DraftChange>,
@@ -838,7 +846,7 @@ export async function saveWorkspaceDraft(
   if (head?.requestId === requestId && head.author === actor.id)
     return { revision };
   if (payload.expectedRevision !== revision)
-    throw new Error(
+    throw new UserFacingError(
       "A newer draft revision exists. Refresh the branch and review your wording before saving.",
     );
   const changes = (head?.changes ?? []).filter(
@@ -851,7 +859,7 @@ export async function saveWorkspaceDraft(
   )
     changes.push(change);
   if (!fitsWorkspace(changes, workspaceLimits.draftBytes))
-    throw new Error("This branch draft is too large to save.");
+    throw new UserFacingError("This branch draft is too large to save.");
   const next: StoredRevision = {
     revision: revision + 1,
     author: actor.id,
@@ -877,7 +885,7 @@ export async function saveWorkspaceDraft(
       existing.data.requestId !== requestId ||
       existing.data.author !== actor.id
     )
-      throw new Error(
+      throw new UserFacingError(
         "A newer draft revision exists. Refresh the branch before saving.",
       );
   }

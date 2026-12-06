@@ -1,7 +1,9 @@
+import { unwrapWorkspaceResult, type WorkspaceFailure } from "../domain/workspace-errors";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handler } from "./workspace-api";
 import { authorizeProject } from "./workspace-resolver";
+import * as workspaceStore from "./workspace-store";
 import { captureAutomaticSource } from "./workspace-tracking-capture";
 import {
   confluenceTrackingEvent,
@@ -116,7 +118,7 @@ function send<T = any>(
   return handler({
     context: context(user, project),
     call: { functionKey: "workspace." + key, payload },
-  }) as Promise<T>;
+  }).then((result) => unwrapWorkspaceResult(result) as T);
 }
 
 beforeEach(() => {
@@ -286,6 +288,63 @@ async function save(
 }
 
 describe("shared project workspace", () => {
+  it("returns only a diagnostic reference for unexpected resolver failures", async () => {
+    const raw = new TypeError("SQL failed in the internal workspace resolver");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fixture.jira.mockRejectedValueOnce(raw);
+    try {
+      const result = await handler({
+        context: context(),
+        call: { functionKey: "workspace.load", payload: {} },
+      }) as WorkspaceFailure;
+      const failure = result.kinletFailure;
+      expect(result).toEqual({
+        kinletFailure: { reference: expect.stringMatching(/^KINLET-[A-F0-9]{8}$/) },
+      });
+      expect(log).toHaveBeenCalledWith(
+        "[Kinlet]", "reference" in failure ? failure.reference : undefined, "workspace.load", raw,
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("reports the current tracking failure without exposing legacy error text", async () => {
+    await workspaceStore.projectStore("99").insert("tracking", "current", {
+      enabled: true,
+      owner: "reviewer",
+      phase: "issues",
+      lastError: "SQL: legacy tracking details",
+    });
+    expect(await send("trackingStatus")).toEqual({
+      enabled: true,
+      phase: "issues",
+      syncFailure: { message: "Kinlet couldn't sync this project. Try again." },
+    });
+
+    const jira = fixture.jira.getMockImplementation()!;
+    fixture.jira.mockImplementation(async (path, request) => {
+      if (path.startsWith("/rest/api/3/search/jql"))
+        return Response.json({ issues: [{ id: ticket.id }], isLast: true });
+      return jira(path, request);
+    });
+    const storage = vi
+      .spyOn(workspaceStore, "workspacePayloadBytes")
+      .mockResolvedValueOnce(64 * 1024 * 1024);
+    try {
+      await send("retryTracking");
+      expect(await send("trackingStatus")).toMatchObject({
+        syncFailure: {
+          message:
+            "Automatic history reached its storage safety limit. Tracking cannot save new versions until workspace storage is reduced.",
+        },
+      });
+      expect((await send("checkpointHistory")).checkpoints).toEqual([]);
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
   it("reconciles more than twenty Jira tasks and five pages across cursors", async () => {
     const jira = fixture.jira.getMockImplementation()!;
     const issues = Array.from({ length: 21 }, (_, i) => String(1001 + i));
@@ -391,8 +450,9 @@ describe("shared project workspace", () => {
     await send("retryTracking");
     expect(await send("trackingStatus")).toMatchObject({
       phase: "pages",
-      lastError:
-        "Confluence space discovery is unavailable. Check access and retry.",
+      syncFailure: {
+        message: "The tracking account can't open Confluence. Restore its access, then select Check for changes.",
+      },
     });
 
     fixture.appContext.mockReturnValue({
@@ -404,7 +464,7 @@ describe("shared project workspace", () => {
       phase: "issues",
       lastSyncCounts: { issues: 1, pages: 0, additional: 0 },
     });
-    expect(recovered.lastError).toBeUndefined();
+    expect(recovered.syncFailure).toBeUndefined();
     expect((await send("checkpointHistory")).checkpoints).toHaveLength(1);
   });
 
@@ -509,7 +569,10 @@ describe("shared project workspace", () => {
       vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
       await send("enableTracking");
       await reconcileAllTracking();
-      expect(await send("trackingStatus")).toMatchObject({ phase: "pages", lastError: expect.any(String) });
+      expect(await send("trackingStatus")).toMatchObject({
+        phase: "pages",
+        syncFailure: { message: expect.stringContaining("Restore its access") },
+      });
 
       vi.setSystemTime(new Date("2026-11-30T12:05:00.000Z"));
       fixture.confluence.mockClear();
@@ -525,7 +588,7 @@ describe("shared project workspace", () => {
       expect(await send("trackingStatus")).toMatchObject({
         lastSuccessfulSync: "2026-11-30T12:05:00.000Z",
       });
-      expect((await send("trackingStatus")).lastError).toBeUndefined();
+      expect((await send("trackingStatus")).syncFailure).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
@@ -691,7 +754,9 @@ describe("shared project workspace", () => {
     ).rejects.toThrow("unavailable");
     await expect(
       send("checkpointHistory", { cursor: { at: "bad", id: ids[0] } }),
-    ).rejects.toThrow("cursor");
+    ).rejects.toMatchObject({
+      failure: { reference: expect.stringMatching(/^KINLET-[A-F0-9]{8}$/) },
+    });
   });
   it("suggests accessible same-site Confluence pages linked from Jira issues", async () => {
     const jira = fixture.jira.getMockImplementation()!;
@@ -1125,7 +1190,7 @@ describe("shared project workspace", () => {
     await expect(send("prepareTaskReview", { ...prepare, pages: [{ id: "203", version: "1" }] }))
       .rejects.toThrow(/links changed/);
     await expect(send("taskReviewContext", { issueId: ticket.id }, "reviewer", "98"))
-      .rejects.toThrow(/unavailable in this project/);
+      .rejects.toThrow("Choose a task in this Jira project.");
     const first = await send("prepareTaskReview", prepare);
     pageVersion++;
     expect(await send("prepareTaskReview", prepare)).toEqual(first);

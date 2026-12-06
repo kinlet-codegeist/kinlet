@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { plainText, type AdfNode } from "./atlassian-text";
 import { isPlanReference, type PlanReference } from "./confluence-plan";
 import { runtime } from "./runtime";
@@ -130,7 +131,7 @@ export function parseTicketReference(input: string): string {
       link.protocol !== "https:" ||
       link.origin !== new URL(runtime.siteUrl).origin
     ) {
-      throw new Error("Paste a link to a task on this Jira site.");
+      throw new UserFacingError("Paste a link to a task on this Jira site.");
     }
     key =
       link.pathname.match(/^\/browse\/([A-Z0-9_-]+)\/?$/i)?.[1] ??
@@ -144,7 +145,7 @@ export function parseTicketReference(input: string): string {
     !key.startsWith(project.toUpperCase() + "-") ||
     !/^\d+$/.test(key.slice(project.length + 1))
   ) {
-    throw new Error(
+    throw new UserFacingError(
       project
         ? "Enter a task ID like " +
             project +

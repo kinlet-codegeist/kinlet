@@ -273,7 +273,7 @@ test("repair is limited to the cited field and can open a Codex task", async ({
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(
-    page.getByText("Draft saved · revision 2", { exact: true }),
+    page.getByText("Draft saved.", { exact: true }),
   ).toBeVisible();
   const change = (await calls(page)).find(
     (entry) => entry.action === "saveDraft",
@@ -341,7 +341,7 @@ test("a repair needs saved replacement evidence before it can be submitted", asy
   await expect(submit).toBeDisabled();
   await expect(submit).toHaveAccessibleDescription(missingQuote);
   await save.click();
-  await expect(page.getByText("Draft saved · revision 2")).toBeVisible();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
   await expect(submit).toBeDisabled();
   await page.getByLabel("Proposal title").press("Enter");
   expect((await calls(page)).map(({ action }) => action)).not.toContain(
@@ -356,14 +356,14 @@ test("a repair needs saved replacement evidence before it can be submitted", asy
     "Save your changes before submitting this proposal.",
   );
   await save.click();
-  await expect(page.getByText("Draft saved · revision 3")).toBeVisible();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
   await expect(submit).toBeEnabled();
 
   await page.getByRole("button", { name: "Remove evidence" }).click();
   await expect(submit).toBeDisabled();
   await expect(submit).toHaveAccessibleDescription(missingQuote);
   await save.click();
-  await expect(page.getByText("Draft saved · revision 4")).toBeVisible();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
   await expect(submit).toBeDisabled();
 
   await page.getByLabel("Evidence from").selectOption("confluence:3866949");
@@ -604,7 +604,7 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
 
   await page.goto(forge + "/?fixture=overview-error#/jira");
   await expect(
-    page.getByText("Couldn’t check recent proposals and publications.", {
+    page.getByText("Kinlet couldn't check recent proposals and publications. Try again.", {
       exact: false,
     }),
   ).toBeVisible();
@@ -686,4 +686,158 @@ test("shared evidence stays readable once while each field keeps its own review 
   await ref.check();
   await expect(ref).toBeChecked();
   expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
+});
+
+const internalCopy = [
+  /\b(fixture|uuid|resolver|SQL|Forge|undefined|null|NaN|TODO|lorem|Copilot|debug)\b/i,
+  /\b(Run ID|Jira project ID|Revision\s+\d+|error invoking|TypeError|status [45]\d\d|fetch failed)\b/i,
+  /\[object Object\]|\/100\b/i,
+  /\bDev\b/,
+];
+
+async function expectJudgeCopy(
+  content: import("@playwright/test").Locator,
+  { help = false, practice = false } = {},
+) {
+  // This Jira title is project data and the app must display it as supplied.
+  let text = (await content.innerText()).replaceAll("Test payment failures", "");
+  if (help) text = text.replace(/\bForge\b/gi, "");
+  for (const internal of internalCopy) expect(text).not.toMatch(internal);
+  if (!practice) expect(text).not.toMatch(/\b(sample|test)\b/i);
+}
+
+test("judge-path screens keep implementation details out of visible copy", async ({
+  page,
+}) => {
+  const screens = [
+    { url: "?fixture=empty#/jira", ready: "Start tracking this project" },
+    { url: "?fixture=member#/jira", ready: "A Jira project administrator can turn on tracking." },
+    { url: "?fixture=syncing#/jira", ready: /Saving the first versions/ },
+    { url: "?fixture=error#/jira", ready: "Kinlet couldn't sync this project. Try again." },
+    {
+      url: "?fixture=overview-attention#/jira",
+      ready: "Awaiting publication",
+    },
+    {
+      url: "?fixture=overview-error#/jira",
+      ready: "Kinlet couldn't check recent proposals and publications. Try again.",
+    },
+    { url: "#/jira?view=history", ready: "Changes across the project", compare: true },
+    { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: "Recorded project state" },
+    { url: "#/jira?view=project-branches", ready: "Branches" },
+    { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
+    { url: "#/jira?view=agents", ready: "New agent task" },
+    { url: "#/jira?view=agents&task=new", ready: "Prepare a task" },
+    { url: "#/jira?view=workspace&record=session&id=nova-run", ready: "Copy Codex instructions", advanced: true },
+    { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
+    { url: proposal, ready: "1 on hold" },
+    { url: "?fixture=target-conflict" + proposal, ready: "Description changed in Jira" },
+    { url: "?fixture=retained-quote" + proposal, ready: /quote still matches/i },
+    { url: "?fixture=shared-evidence" + proposal, ready: "3 on hold" },
+    { url: "?fixture=empty-description" + proposal, ready: "This description is currently empty." },
+    { url: "?fixture=repair-verified" + proposal, ready: "Verified repairs" },
+    { url: repair, ready: "Only the title can change" },
+    { url: "#/jira?view=workspace&record=publication&id=receipt", ready: "Publish approved edit" },
+    { url: "?fixture=verify#/jira?view=workspace&record=publication&id=receipt", ready: "Verify and continue" },
+    { url: "?fixture=verified#/jira?view=workspace&record=publication&id=receipt", ready: "Published and verified" },
+    {
+      url: "?fixture=multiple-publication-steps#/jira?view=workspace&record=publication&id=receipt",
+      ready: "These edits are approved and ready to publish.",
+    },
+    { url: "#/jira?view=settings", ready: "Check for changes" },
+    { url: "#/jira?view=help", ready: "Start guided example", help: true, practice: true },
+    { url: "?fixture=task-review", ready: "Prepare Codex instructions" },
+    { url: "?fixture=task-review-jira", ready: "Prepare Codex instructions" },
+  ];
+  for (const screen of screens) {
+    await test.step(screen.url, async () => {
+      await page.goto(forge + "/" + screen.url);
+      const content = page.getByRole("main");
+      if (screen.drafts) {
+        await content.getByText("Draft history", { exact: true }).click();
+      }
+      if (screen.compare) {
+        await content.getByRole("button", { name: "View project at this time" }).click();
+        await content.getByLabel("Compare with").selectOption("older-nova");
+        await expect(content.getByRole("heading", { name: "Changes across the project" })).toBeVisible();
+      }
+      await expect(content.getByText(screen.ready).first()).toBeVisible();
+      if (screen.drafts) {
+        await content.getByRole("button", { name: /View draft saved/ }).click();
+        await expect(content.getByRole("button", { name: "Create branch from this draft" })).toBeVisible();
+      }
+      if (screen.advanced) {
+        await content.getByText("Advanced options", { exact: true }).click();
+        await expect(content.getByRole("button", { name: "Copy reference" })).toBeVisible();
+        expect(await content.innerText()).not.toMatch(/\b(10205|nova-run)\b/);
+      }
+      await expectJudgeCopy(content, screen);
+      if (screen.help) {
+        await content.getByRole("link", { name: "Start guided example" }).click();
+        for (const step of [
+          "See the requirement change",
+          "Keep the check and repair the title",
+          "Use the sample title",
+          "See the result",
+        ]) {
+          await expectJudgeCopy(content, screen);
+          if (step === "Keep the check and repair the title")
+            await content.getByRole("checkbox", { name: "Keep the retry check" }).check();
+          await content.getByRole("button", { name: step }).click();
+        }
+        await expect(content.getByText("Sample review complete.")).toBeVisible();
+        await expectJudgeCopy(content, screen);
+      }
+    });
+  }
+});
+
+test("unexpected workspace failures show a safe message, copy a reference and allow retry", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: forge });
+  for (const fixture of ["unexpected-error", "reported-error"]) {
+    await test.step(fixture, async () => {
+      await page.goto(forge + "/?fixture=" + fixture + "#/jira?view=settings");
+      const content = page.locator("#kinlet-content");
+      const retry = content.getByRole("button", { name: "Check for changes" });
+      await retry.click();
+      const error = content.getByRole("alert").filter({ hasText: "Kinlet couldn't check for changes. Try again." });
+      await expect(error).toBeVisible();
+      await expectJudgeCopy(content);
+      await error.getByRole("button", { name: "Copy reference" }).click();
+      await expect(error.getByRole("status")).toHaveText("Reference copied.");
+      const reference = await page.evaluate(() => navigator.clipboard.readText());
+      expect(reference).toMatch(/^KINLET-[A-F0-9]{8}$/);
+      if (fixture === "reported-error") expect(reference).toBe("KINLET-A1B2C3D4");
+      await retry.click();
+      await expect(retry).toBeEnabled();
+      expect((await calls(page)).filter(({ action }) => action === "retryTracking")).toHaveLength(2);
+      await expect(error).toHaveCount(0);
+    });
+  }
+});
+
+test("the agent task reference copies both identifiers", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: forge });
+  await page.goto(forge + "/#/jira?view=workspace&record=session&id=nova-run");
+  await page.getByText("Advanced options", { exact: true }).click();
+  await page.getByRole("button", { name: "Copy reference" }).click();
+  await expect(page.getByText("Reference copied.", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("projectId: 10205\nrunId: nova-run");
+});
+
+test("Settings explains when automatic history reaches its storage limit", async ({
+  page,
+}) => {
+  await page.goto(forge + "/?fixture=storage-limit#/jira?view=settings");
+  const content = page.locator("#kinlet-content");
+  await content.getByRole("button", { name: "Check for changes" }).click();
+
+  const alert = content.getByRole("alert");
+  await expect(alert).toHaveText(
+    "Automatic history reached its storage safety limit. Tracking cannot save new versions until workspace storage is reduced.",
+  );
+  await expect(alert.getByRole("button", { name: "Copy reference" })).toHaveCount(0);
 });

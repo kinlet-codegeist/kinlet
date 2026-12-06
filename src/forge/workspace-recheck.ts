@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import { route } from "@forge/api";
 import {
   requireSource,
@@ -48,7 +49,7 @@ command(
         sourceAccess(actor),
       ))
     )
-      throw new Error(
+      throw new UserFacingError(
         "The published edit or its supporting evidence is unavailable.",
       );
 
@@ -90,7 +91,7 @@ async function recheckSource(actor: Actor, payload: Record<string, unknown>) {
       (candidate) => sourceKey(candidate) === sourceKey(source),
     )
   )
-    throw new Error("Choose a saved Confluence page from this project.");
+    throw new UserFacingError("Choose a saved Confluence page from this project.");
   return source;
 }
 
@@ -112,7 +113,7 @@ command(
     const current = await read(source);
     if (!current) return { hits: [], next: null, sourceUnavailable: true };
     if (cursor && payload.sourceVersion !== current.version)
-      throw new Error("The page changed again. Check past approvals again.");
+      throw new UserFacingError("The page changed again. Check past approvals again.");
     const page = await actor.store.publicationsCiting(
       source,
       cursor as { at: string; id: string } | undefined,
@@ -214,7 +215,7 @@ command("workspace.followUpRecheck", async (actor, payload) => {
       sourceAccess(actor),
     ))
   )
-    throw new Error("This approved edit or its evidence is unavailable.");
+    throw new UserFacingError("This approved edit or its evidence is unavailable.");
   const id = operationId(actor, recordId(payload.requestId), "recheck", [
     publicationId,
     index,
@@ -225,7 +226,7 @@ command("workspace.followUpRecheck", async (actor, payload) => {
   const read = currentSources(actor);
   const [task, page] = await Promise.all([read(step.source), read(source)]);
   if (!task || !page)
-    throw new Error(
+    throw new UserFacingError(
       "Reopen the task and its requirements before starting a follow-up.",
     );
   await startFollowUp(

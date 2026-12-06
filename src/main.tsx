@@ -1,3 +1,4 @@
+import { ErrorNotice, projectError } from "./components/ErrorNotice";
 import "@fontsource-variable/inter";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -39,9 +40,7 @@ initializeRuntime()
       <main className="app-error" role="alert">
         <h1>Couldn’t open Kinlet in Jira</h1>
         <p>
-          {error instanceof Error
-            ? error.message
-            : "The Jira connection is unavailable."}
+          <ErrorNotice error={projectError(error, "connect to Jira")} />
         </p>
         <p>Reopen Kinlet from your Jira project, or retry the connection.</p>
         <button

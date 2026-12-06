@@ -307,10 +307,22 @@ export async function invoke(
       };
     case "trackingStatus":
       if (!tracking) return { enabled: false };
+      if (
+        fixture === "storage-limit" &&
+        calls.some(({ action }) => action === "retryTracking")
+      )
+        return {
+          enabled: true,
+          phase: "issues",
+          syncFailure: {
+            message:
+              "Automatic history reached its storage safety limit. Tracking cannot save new versions until workspace storage is reduced.",
+          },
+        };
       if (fixture === "error")
         return {
           enabled: true,
-          lastError: "Confluence could not be reached.",
+          syncFailure: { reference: "KINLET-ABCDEF01" },
           phase: "pages",
         };
       if (!synced && fixture !== "syncing" && ++checks >= 2) synced = true;
@@ -325,6 +337,12 @@ export async function invoke(
       tracking = true;
       return { enabled: true };
     case "retryTracking":
+      if (calls.filter((call) => call.action === "retryTracking").length === 1) {
+        if (fixture === "unexpected-error")
+          throw new TypeError("SQL status 500: private resolver details");
+        if (fixture === "reported-error")
+          return { kinletFailure: { reference: "KINLET-A1B2C3D4" } };
+      }
       synced = true;
       return { attempted: true };
     case "disableTracking":
@@ -405,6 +423,8 @@ export async function invoke(
         repairDraft = change;
       }
       return { revision: ++revision };
+    case "revision":
+      return { revision: payload.revision, changes: [] };
     case "openRun":
       return { id: run.id };
     case "run":

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { UserFacingError } from "../domain/workspace-errors";
 import {
   type Checkpoint,
   type SourceRef,
@@ -25,7 +26,7 @@ export function automaticCheckpointId(source: SourceRef, version: string) {
 export async function captureAutomaticSource(actor: Actor, source: SourceRef) {
   const version = await captureSource(actor.client, actor.project, source);
   if (!fitsWorkspace(version))
-    throw new Error(
+    throw new UserFacingError(
       "A source is too large to capture; its previous history remains available.",
     );
   const id = automaticCheckpointId(source, version.version);
@@ -35,12 +36,12 @@ export async function captureAutomaticSource(actor: Actor, source: SourceRef) {
       existing.data.sources.length !== 1 ||
       sourceKey(existing.data.sources[0]) !== sourceKey(source)
     )
-      throw new Error(
+      throw new UserFacingError(
         "An automatic capture conflicts with an existing checkpoint.",
       );
     if (existing.data.finishedAt) return { id, created: false };
     if (existing.data.author !== actor.id)
-      throw new Error(
+      throw new UserFacingError(
         "An unfinished automatic capture requires its original tracking account.",
       );
   }
@@ -50,7 +51,7 @@ export async function captureAutomaticSource(actor: Actor, source: SourceRef) {
       Buffer.byteLength(JSON.stringify(version), "utf8") >
       automaticHistoryBudget
   )
-    throw new Error(
+    throw new UserFacingError(
       "Automatic history reached its storage safety limit. Tracking cannot save new versions until workspace storage is reduced.",
     );
   await saveCapturedCheckpoint(

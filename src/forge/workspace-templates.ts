@@ -1,3 +1,4 @@
+import { UserFacingError } from "../domain/workspace-errors";
 import {
   defaultReviewTemplates,
   requireName,
@@ -13,7 +14,7 @@ export async function getTemplate(
 ): Promise<ReviewTemplate | undefined> {
   if (id === undefined || id === "") return undefined;
   const preset = defaultReviewTemplates.find((item) => item.id === id);
-  if (!preset) throw new Error("Choose an available review template.");
+  if (!preset) throw new UserFacingError("Choose an available review template.");
   return (
     (await actor.store.get<ReviewTemplate>("review-template", preset.id))
       ?.data ?? preset
@@ -26,10 +27,10 @@ command("workspace.templates", (actor) =>
 
 command("workspace.saveTemplate", async (actor, payload) => {
   if (!actor.canManage)
-    throw new Error("A Jira project administrator manages review templates.");
+    throw new UserFacingError("A Jira project administrator manages review templates.");
   const template = await getTemplate(actor, payload.id);
   if (!template || template.revision !== payload.revision)
-    throw new Error("The template changed. Refresh before saving.");
+    throw new UserFacingError("The template changed. Refresh before saving.");
   const { instructions, evidenceFor, approval } = payload;
   if (
     typeof instructions !== "string" ||
@@ -38,7 +39,7 @@ command("workspace.saveTemplate", async (actor, payload) => {
     evidenceFor.some((field) => !reviewFields.includes(field)) ||
     (approval !== "admins" && approval !== "editors")
   )
-    throw new Error(
+    throw new UserFacingError(
       "Enter valid instructions, evidence fields, and approval permissions.",
     );
   const next: ReviewTemplate = {
@@ -58,6 +59,6 @@ command("workspace.saveTemplate", async (actor, payload) => {
           template.revision,
           next,
         );
-  if (!saved) throw new Error("The template changed. Refresh before saving.");
+  if (!saved) throw new UserFacingError("The template changed. Refresh before saving.");
   return next;
 });
