@@ -227,7 +227,7 @@ modules:
       interval: day
     - key: tracking-reconciliation
       function: tracking-reconcile
-      interval: fiveMinute
+      interval: hour
   trigger:
     - key: initialize-workspace-storage
       function: workspace-migrate
@@ -238,6 +238,8 @@ modules:
       events:
         - avi:jira:created:issue
         - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
     - key: tracking-confluence-changes
       function: tracking-confluence
       events:

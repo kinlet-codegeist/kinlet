@@ -22,8 +22,24 @@ export function automaticCheckpointId(source: SourceRef, version: string) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * Storage measured once per tracking step. Summing the whole table is a
+ * metered SQL request, so a scan reuses one measurement for all new versions.
+ */
+export type StorageUsage = { total?: Promise<number>; added: number };
+
+async function storedBytes(usage?: StorageUsage) {
+  if (!usage) return workspacePayloadBytes();
+  usage.total ??= workspacePayloadBytes();
+  return (await usage.total) + usage.added;
+}
+
 /** Capture one readable source version as a regular, immutable checkpoint. */
-export async function captureAutomaticSource(actor: Actor, source: SourceRef) {
+export async function captureAutomaticSource(
+  actor: Actor,
+  source: SourceRef,
+  usage?: StorageUsage,
+) {
   const version = await captureSource(actor.client, actor.project, source);
   if (!fitsWorkspace(version))
     throw new UserFacingError(
@@ -45,12 +61,8 @@ export async function captureAutomaticSource(actor: Actor, source: SourceRef) {
         "An unfinished automatic capture requires its original tracking account.",
       );
   }
-  if (
-    !existing &&
-    (await workspacePayloadBytes()) +
-      Buffer.byteLength(JSON.stringify(version), "utf8") >
-      automaticHistoryBudget
-  )
+  const bytes = Buffer.byteLength(JSON.stringify(version), "utf8");
+  if (!existing && (await storedBytes(usage)) + bytes > automaticHistoryBudget)
     throw new UserFacingError(
       "Automatic history reached its storage safety limit. Tracking cannot save new versions until workspace storage is reduced.",
     );
@@ -60,5 +72,6 @@ export async function captureAutomaticSource(actor: Actor, source: SourceRef) {
     `Automatic ${source.kind === "jira" ? "Jira" : "Confluence"} capture`,
     [version],
   );
+  if (usage && !existing) usage.added += bytes;
   return { id, created: !existing };
 }

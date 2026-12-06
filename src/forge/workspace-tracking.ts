@@ -9,7 +9,10 @@ import {
   trackingProjects,
 } from "./workspace-store";
 import { isAccessUnavailable, workspacePermissions } from "./workspace-sources";
-import { captureAutomaticSource } from "./workspace-tracking-capture";
+import {
+  captureAutomaticSource,
+  type StorageUsage,
+} from "./workspace-tracking-capture";
 
 type SyncCounts = { issues: number; pages: number; additional: number };
 
@@ -27,7 +30,20 @@ type Tracking = {
   lastReconcileFailureAt?: string;
   lastError?: string; // Legacy records may contain raw error text.
   syncFailure?: Failure;
+  /** "changes" scans read only Jira tasks updated since the previous scan. */
+  mode?: "full" | "changes";
+  scanStartedAt?: string;
+  lastScanStartedAt?: string;
+  lastFullSync?: string;
 };
+
+// Forge SQL requests are metered. Idle projects should cost a few requests per
+// hour: a full scan of every source runs at most daily, and the hourly scan
+// reads only Jira tasks updated since the previous scan. Product events still
+// capture individual Jira and Confluence changes as they happen.
+const fullSyncIntervalMs = 24 * 60 * 60 * 1000;
+const changeOverlapMinutes = 15;
+const changePageSize = 50;
 
 function requireManager(actor: Actor) {
   if (!actor.canManage)
@@ -68,6 +84,7 @@ function nextCursor(next: unknown) {
 export async function reconcileTracking(
   project: string,
   dueBefore?: string,
+  { full = false }: { full?: boolean } = {},
 ) {
   const store = projectStore(project);
   const row = await store.get<Tracking>("tracking", "current");
@@ -84,14 +101,30 @@ export async function reconcileTracking(
   const counts = {
     ...(previous.counts ?? { issues: 0, pages: 0, additional: 0 }),
   };
+  // A scan starts when none is in progress. Choose its mode once; unfinished
+  // scans keep their mode across invocations and failures.
+  const starting = !previous.counts;
+  const lastFull = Date.parse(previous.lastFullSync ?? "");
+  const lastStart = Date.parse(previous.lastScanStartedAt ?? "");
+  const mode = !starting
+    ? (previous.mode ?? "full")
+    : !full &&
+        previous.phase === "issues" &&
+        Date.parse(checkedAt) - lastFull < fullSyncIntervalMs &&
+        Date.parse(checkedAt) - lastStart < fullSyncIntervalMs
+      ? "changes"
+      : "full";
   let next: Tracking = {
     ...previous,
     counts,
+    mode,
+    scanStartedAt: starting ? checkedAt : previous.scanStartedAt,
     lastReconciledAt: checkedAt,
     lastReconcileFailureAt: undefined,
     lastError: undefined,
     syncFailure: undefined,
   };
+  const usage: StorageUsage = { added: 0 };
   try {
     const actor = await backgroundActor(project, previous.owner);
     const contexts = getAppContext().installation?.contexts.map(String) ?? [];
@@ -107,11 +140,48 @@ export async function reconcileTracking(
         cursor: undefined,
         linkedIndex: undefined,
         counts: undefined,
+        mode: undefined,
+        scanStartedAt: undefined,
+        lastScanStartedAt: next.scanStartedAt ?? checkedAt,
+        lastFullSync:
+          mode === "full"
+            ? (next.scanStartedAt ?? checkedAt)
+            : previous.lastFullSync,
         lastSyncCounts: counts,
         lastSuccessfulSync: new Date().toISOString(),
       };
     }
-    if (previous.phase === "issues") {
+    if (mode === "changes" && previous.phase === "issues") {
+      // Relative JQL avoids time-zone conversion of the tracking account.
+      const minutes =
+        Math.ceil((Date.parse(checkedAt) - lastStart) / 60_000) +
+        changeOverlapMinutes;
+      const jql = `project = ${project} AND updated >= -${minutes}m ORDER BY key ASC`;
+      const response = await actor.client.requestJira(
+        route`/rest/api/3/search/jql?jql=${jql}&fields=id&maxResults=${String(changePageSize)}`,
+      );
+      if (!response.ok)
+        throw new Error("Jira search is unavailable. Retry synchronization.");
+      const result = await response.json();
+      if (!Array.isArray(result.issues))
+        throw new Error("Jira returned an incomplete task list.");
+      if (result.isLast === false || result.nextPageToken) {
+        // Too many changes for one step: fall back to a complete scan.
+        next = { ...next, mode: "full", cursor: undefined };
+      } else {
+        await forEachBatch(result.issues, async (issue: { id?: unknown }) => {
+          if (!validNativeId(String(issue.id)))
+            throw new Error("Jira returned an invalid task ID.");
+          await captureAutomaticSource(
+            actor,
+            { kind: "jira", id: String(issue.id) },
+            usage,
+          );
+        });
+        counts.issues += result.issues.length;
+        next = finishSync();
+      }
+    } else if (previous.phase === "issues") {
       const jql = `project = ${project} ORDER BY key ASC`;
       const response = previous.cursor
         ? await actor.client.requestJira(
@@ -128,10 +198,11 @@ export async function reconcileTracking(
       await forEachBatch(result.issues, async (issue: { id?: unknown }) => {
         if (!validNativeId(String(issue.id)))
           throw new Error("Jira returned an invalid task ID.");
-        await captureAutomaticSource(actor, {
-          kind: "jira",
-          id: String(issue.id),
-        });
+        await captureAutomaticSource(
+          actor,
+          { kind: "jira", id: String(issue.id) },
+          usage,
+        );
       });
       counts.issues += result.issues.length;
       const token = result.nextPageToken;
@@ -215,10 +286,11 @@ export async function reconcileTracking(
         await forEachBatch(result.results, async (page: { id?: unknown }) => {
           if (!validNativeId(String(page.id)))
             throw new Error("Confluence returned an invalid page ID.");
-          await captureAutomaticSource(actor, {
-            kind: "confluence",
-            id: String(page.id),
-          });
+          await captureAutomaticSource(
+            actor,
+            { kind: "confluence", id: String(page.id) },
+            usage,
+          );
         });
         counts.pages += result.results.length;
         const cursor = nextCursor(result._links?.next);
@@ -238,7 +310,7 @@ export async function reconcileTracking(
       const offset = previous.linkedIndex ?? 0;
       const batch = pages.slice(offset, offset + 10);
       await forEachBatch(batch, (source) =>
-        captureAutomaticSource(actor, source),
+        captureAutomaticSource(actor, source, usage),
       );
       counts.additional += batch.length;
       next =
@@ -290,13 +362,16 @@ command("workspace.enableTracking", async (actor) => {
     : await actor.store.insert("tracking", "current", tracking);
   if (!saved)
     throw new UserFacingError("Tracking settings changed. Reload and try again.");
-  await reconcileTracking(actor.project);
+  // Finish small projects now so the first history doesn't wait for the
+  // hourly check, and the page doesn't need to poll.
+  await advanceTracking(actor.project, Date.now() + firstScanBudgetMs);
   return { enabled: true };
 });
 
 command("workspace.retryTracking", async (actor) => {
   requireManager(actor);
-  await reconcileTracking(actor.project);
+  // A manual check reads every source, including Confluence pages.
+  await reconcileTracking(actor.project, undefined, { full: true });
   return { attempted: true };
 });
 
@@ -314,20 +389,31 @@ command("workspace.disableTracking", async (actor) => {
   return { enabled: false };
 });
 
-const reconciliationIntervalMs = 60 * 60 * 1000;
+// The scheduled trigger runs hourly. Allow for invocation jitter so a project
+// checked at 12:00:30 is still due at 13:00:10.
+const reconciliationIntervalMs = 55 * 60 * 1000;
+const firstScanBudgetMs = 15_000;
+const scheduledBudgetMs = 180_000;
+
+/** Run bounded steps for one project until it finishes, fails or runs out of time. */
+async function advanceTracking(project: string, deadline: number, dueBefore?: string) {
+  for (let i = 0; i < 10; i++) {
+    if (Date.now() >= deadline) return false;
+    const current = await reconcileTracking(project, dueBefore);
+    if (current?.syncFailure || !current?.counts) return true;
+  }
+  return true;
+}
 
 export async function reconcileAllTracking() {
   const started = Date.now();
   const dueBefore = new Date(started - reconciliationIntervalMs).toISOString();
-  // This five-minute trigger also resumes unfinished scans. Completed scans
-  // and repeated errors wait an hour. Product events still capture immediately.
+  // This hourly trigger also resumes unfinished scans. Repeated errors wait an
+  // hour. Product events still capture individual changes immediately.
   const projects = await dueTrackingProjects(dueBefore);
   for (const project of projects) {
-    for (let i = 0; i < 10; i++) {
-      if (Date.now() - started >= 180_000) return;
-      const current = await reconcileTracking(project, dueBefore);
-      if (current?.syncFailure || !current?.counts) break;
-    }
+    if (!(await advanceTracking(project, started + scheduledBudgetMs, dueBefore)))
+      return;
   }
 }
 

@@ -555,6 +555,99 @@ describe("shared project workspace", () => {
     }
   });
 
+  it("checks only changed Jira tasks hourly and reads every source daily", async () => {
+    const jira = fixture.jira.getMockImplementation()!;
+    const searches: string[] = [];
+    let changed: string[] = [];
+    let moreChanges = false;
+    const issues = ["101", "1001", "1002", "1003"];
+    fixture.jira.mockImplementation(async (path: string, request?: RequestInit) => {
+      if (path.startsWith("/rest/api/3/search/jql")) {
+        const jql = new URL(path, "https://jira.test").searchParams.get("jql")!;
+        searches.push(jql);
+        const ids = jql.includes("updated >=") ? changed : issues;
+        return Response.json({
+          issues: ids.map((id) => ({ id })),
+          isLast: !(jql.includes("updated >=") && moreChanges),
+          ...(jql.includes("updated >=") && moreChanges && { nextPageToken: "next" }),
+        });
+      }
+      const match = path.match(/^\/rest\/api\/3\/issue\/(100\d)\?/);
+      if (match)
+        return Response.json({
+          id: match[1],
+          key: `PAY-${match[1]}`,
+          fields: {
+            project: { id: "99" },
+            summary: `Issue ${match[1]}`,
+            description: adf("Test"),
+            updated: "2026-11-24T12:00:00.000Z",
+          },
+        });
+      return jira(path, request);
+    });
+    fixture.appContext.mockReturnValue({
+      installation: { contexts: ["ari:cloud:jira::site/test"] },
+    });
+    const storage = vi.spyOn(workspaceStore, "workspacePayloadBytes");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+      await send("enableTracking");
+      expect(searches.pop()).not.toContain("updated");
+      // Four new versions in one step measure storage once.
+      expect(storage).toHaveBeenCalledTimes(1);
+      expect((await send("checkpointHistory")).checkpoints).toHaveLength(4);
+
+      // An idle hour: one changes query, no per-task reads.
+      vi.setSystemTime(new Date("2026-11-30T13:00:00.000Z"));
+      let requests = fixture.sqlRequests;
+      await reconcileAllTracking();
+      expect(searches.pop()).toMatch(/^project = 99 AND updated >= -75m /);
+      expect(fixture.sqlRequests - requests).toBeLessThanOrEqual(3);
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSuccessfulSync: "2026-11-30T13:00:00.000Z",
+        lastSyncCounts: { issues: 0, pages: 0, additional: 0 },
+      });
+
+      // A changed task is captured by the next hourly check.
+      changed = ["1002"];
+      vi.setSystemTime(new Date("2026-11-30T14:00:00.000Z"));
+      await reconcileAllTracking();
+      expect(searches.pop()).toContain("updated >= -75m");
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSyncCounts: { issues: 1, pages: 0, additional: 0 },
+      });
+
+      // Too many changes for one page fall back to a complete scan.
+      moreChanges = true;
+      vi.setSystemTime(new Date("2026-11-30T15:00:00.000Z"));
+      await reconcileAllTracking();
+      expect(searches.slice(-2)).toEqual([
+        expect.stringContaining("updated >="),
+        "project = 99 ORDER BY key ASC",
+      ]);
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSuccessfulSync: "2026-11-30T15:00:00.000Z",
+        lastSyncCounts: { issues: 4, pages: 0, additional: 0 },
+      });
+      moreChanges = false;
+
+      // A day after the last complete scan, every source is read again.
+      vi.setSystemTime(new Date("2026-12-01T15:00:00.000Z"));
+      await reconcileAllTracking();
+      expect(searches.pop()).toBe("project = 99 ORDER BY key ASC");
+
+      // A manual check always reads every source.
+      vi.setSystemTime(new Date("2026-12-01T15:10:00.000Z"));
+      await send("retryTracking");
+      expect(searches.pop()).toBe("project = 99 ORDER BY key ASC");
+    } finally {
+      storage.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("backs off errors without delaying a manual retry or the next unfinished phase", async () => {
     const jira = fixture.jira.getMockImplementation()!;
     fixture.jira.mockImplementation(async (path, request) => {

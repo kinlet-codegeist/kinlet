@@ -150,14 +150,22 @@ function Tracking({
           setError(projectError(reason, "read tracking status"));
       }
     }
-    const timer =
-      initial && !busy
-        ? window.setInterval(() => void check(), 8000)
-        : undefined;
+    // Most first scans finish while tracking is turned on. For a large
+    // project, check every 10 seconds for two minutes, then every minute.
+    let polls = 0;
+    let timer: number | undefined;
+    function schedule() {
+      timer = window.setTimeout(async () => {
+        polls++;
+        await check();
+        if (active) schedule();
+      }, polls < 12 ? 10_000 : 60_000);
+    }
+    if (initial && !busy) schedule();
     if (!status && !error) void check();
     return () => {
       active = false;
-      window.clearInterval(timer || undefined);
+      window.clearTimeout(timer);
     };
   }, [initial, busy, !!status, !!error]);
 
@@ -690,8 +698,15 @@ export function useReviewAttention(reviewPage: string | null) {
   const [data, setData] = useState<ReviewAttention>();
   const [failure, setFailure] = useState<UiError>();
   const [request, retry] = useState(0);
+  const loaded = !!data;
+  const lastRequest = useRef(request);
   useEffect(() => {
     if (!runtime.connected) return;
+    // Each check reads several workspace records. Other tabs reuse the last
+    // result; Overview, Reviews and an explicit refresh read it again.
+    const refreshed = lastRequest.current !== request;
+    lastRequest.current = request;
+    if (reviewPage === null && loaded && !refreshed) return;
     let active = true;
     setFailure(undefined);
     workspaceRequest<ReviewAttention>("attention").then(
