@@ -198,7 +198,24 @@ export const view = {
     },
   },
 };
-export async function requestJira() {
+export async function requestJira(path: string) {
+  if (fixture === "classic-navigation") {
+    const issue = {
+      id: task.id,
+      key: "NOVA-6",
+      fields: {
+        summary: taskTitle,
+        project,
+        updated: at,
+        description: doc(body),
+        attachment: [],
+      },
+    };
+    if (path.startsWith("/rest/api/3/search/jql"))
+      return Response.json({ isLast: true, issues: [issue] });
+    if (path.startsWith("/rest/api/3/issue/NOVA-6?"))
+      return Response.json(issue);
+  }
   return Response.json({ isLast: true, issues: [] });
 }
 export async function requestConfluence() {
@@ -294,7 +311,7 @@ export async function invoke(
                   id: "receipt",
                   proposalId: "proposal",
                   approvedAt: at,
-                  steps: ["pending"],
+                  steps: [stepStatus],
                 },
                 {
                   id: "closed-receipt",

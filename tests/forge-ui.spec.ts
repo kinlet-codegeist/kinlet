@@ -52,6 +52,14 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(
     page.getByRole("button", { name: "Turn on tracking" }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Project navigation" })
+      .getByRole("link", { name: "Reviews", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByText("A Jira project administrator can manage tracking and shared settings.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on tracking" })).toHaveCount(0);
 });
 
 test("history filters entries and opens the recorded project comparison", async ({
@@ -445,16 +453,27 @@ test("both themes fit desktop widths with keyboard access to each section", asyn
       ).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.locator("#kinlet-content")).toBeFocused();
-      for (const section of [
-        "History",
-        "Branches",
+      const tabs = page.getByRole("navigation", { name: "Project navigation" });
+      await expect(tabs.getByRole("link")).toHaveText([
+        "Overview",
+        /^Reviews(?: \(\d+\))?$/,
         "Agents",
+        "Branches",
+        "History",
+      ]);
+      const settings = page.locator("header").getByRole("link", { name: "Settings", exact: true });
+      await expect(settings.locator("svg")).toBeVisible();
+      await expect(tabs.getByRole("link", { name: "Settings" })).toHaveCount(0);
+      for (const section of [
         "Reviews",
+        "Agents",
+        "Branches",
+        "History",
         "Settings",
       ]) {
-        const nav = page
-          .getByRole("navigation", { name: "Project navigation" })
-          .getByRole("link", { name: section });
+        const nav = section === "Settings"
+          ? settings
+          : tabs.getByRole("link", { name: section });
         await nav.focus();
         await page.keyboard.press("Enter");
         await expect(nav).toHaveAttribute("aria-current", "page");
@@ -532,7 +551,7 @@ test("the guided example completes without a Forge write or file exchange", asyn
   await page.getByRole("button", { name: "Use the sample title" }).click();
   await page.getByRole("button", { name: "See the result" }).click();
   await expect(page.getByText("Sample review complete.")).toBeVisible();
-  expect(await calls(page)).toEqual([]);
+  expect((await calls(page)).filter(({ action }) => action !== "attention")).toEqual([]);
 });
 
 test("an addition describes the existing text accurately", async ({ page }) => {
@@ -595,12 +614,19 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
     /record=publication&id=receipt/,
   );
   await expect(page.getByText("Completed catalog proposal")).toHaveCount(0);
+  const tabs = page.getByRole("navigation", { name: "Project navigation" });
+  await expect(tabs.getByRole("link", { name: "Reviews (3)", exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Open reviews", exact: true }),
   ).toHaveCount(1);
   await expect(
     page.getByRole("link", { name: "View reviews", exact: true }),
   ).toHaveCount(0);
+
+  await publications.getByRole("link").click();
+  await page.getByRole("button", { name: "Publish approved edit" }).click();
+  await expect(page.getByRole("heading", { name: "Published and verified" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Reviews (2)", exact: true })).toBeVisible();
 
   await page.goto(forge + "/?fixture=overview-error#/jira");
   await expect(
@@ -840,4 +866,68 @@ test("Settings explains when automatic history reaches its storage limit", async
     "Automatic history reached its storage safety limit. Tracking cannot save new versions until workspace storage is reduced.",
   );
   await expect(alert.getByRole("button", { name: "Copy reference" })).toHaveCount(0);
+});
+
+test("classic tools are collapsed under Settings and their saved routes still open", async ({
+  page,
+}) => {
+  const classic = [
+    { name: "Branch inbox", view: "branches", heading: "Branch inbox" },
+    { name: "Plans to review", view: "plans", heading: "Plan reviews" },
+    { name: "Find a decision", view: "decisions", heading: "Find a decision" },
+    { name: "Compare decision options", view: "compare-decision", heading: "Compare decision options" },
+    { name: "Review priorities", view: "attention", heading: "Needs attention" },
+  ];
+  await page.goto(forge + "/?fixture=classic-navigation#/jira?view=help");
+  const content = page.locator("#kinlet-content");
+  const tabs = page.getByRole("navigation", { name: "Project navigation" });
+  for (const section of ["Help", "History", "Branches", "Reviews"]) {
+    if (section !== "Help") await tabs.getByRole("link", { name: section }).click();
+    await expect(content.getByRole("heading", { name: section, exact: true })).toBeVisible();
+    for (const { view } of classic)
+      await expect(content.locator('a[href="#/jira?view=' + view + '"]')).toHaveCount(0);
+    await expect(content.getByText(/Ticket checkpoint tools|Classic ticket tools|Prioritize reviews|Jira task drafts|Search ticket decisions/)).toHaveCount(0);
+  }
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const tools = content.locator("details").filter({
+    has: page.getByText("Classic ticket tools", { exact: true }),
+  });
+  for (const { name, view, heading } of classic) {
+    await expect(tools).toHaveJSProperty("open", false);
+    await tools.getByText("Classic ticket tools", { exact: true }).click();
+    await expect(tools.getByText("Earlier ticket-by-ticket tools. Kept for teams that already use them.")).toBeVisible();
+    const link = tools.getByRole("link", { name, exact: true });
+    await expect(link).toHaveAttribute("href", "#/jira?view=" + view);
+    await link.click();
+    await expect(content.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await content.getByRole("link", { name: "Back to Settings", exact: true }).click();
+  }
+
+  await tools.getByText("Classic ticket tools", { exact: true }).click();
+  await expect(tools.getByRole("heading", { name: "Jira checkpoints" })).toBeVisible();
+  const ticket = tools.getByRole("link", { name: /NOVA-6/ });
+  await expect(ticket).toHaveAttribute("href", "#/jira?ticket=NOVA-6");
+  await ticket.click();
+  await expect(content.getByRole("button", { name: "View in Jira" })).toBeVisible();
+});
+
+test("project detail routes put one Back link before the page heading", async ({
+  page,
+}) => {
+  for (const [route, section, href] of [
+    [proposal, "Reviews", "#/jira?view=project-reviews"],
+    ["#/jira?view=workspace&record=publication&id=receipt", "Reviews", "#/jira?view=project-reviews"],
+    [repair, "Branches", "#/jira?view=project-branches"],
+    ["#/jira?view=workspace&record=session&id=nova-run", "Agents", "#/jira?view=agents"],
+    ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", "History", "#/jira?view=history"],
+    ["#/jira?example=guided", "Help", "#/jira?view=help"],
+  ]) {
+    await page.goto(forge + "/" + route);
+    const content = page.locator("#kinlet-content");
+    const back = content.getByRole("link", { name: /^Back to / });
+    await expect(back).toHaveCount(1);
+    await expect(content.locator(":scope > :first-child")).toHaveText("Back to " + section);
+    await expect(back).toHaveAttribute("href", href);
+  }
 });

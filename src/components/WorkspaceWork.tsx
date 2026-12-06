@@ -934,7 +934,7 @@ export function WorkspaceReceipt({
   id: string;
   practice?: boolean;
   onCheckpoint: (id: string) => Promise<void>;
-  onApplied?: () => Promise<void>;
+  onApplied?: () => void | Promise<void>;
   onReview: (id: string) => void;
   onBranch: (id: string) => Promise<void>;
 }) {

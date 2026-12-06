@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { Button, PageTitle } from "../components/ui";
 import type { SampleHandoffSource } from "../platform/decision-handoff";
 import type { AppliedEdit } from "../platform/applied-edits";
@@ -257,14 +256,16 @@ export function CheckoutExample() {
   if (showInbox)
     return (
       <>
+        <button
+          type="button"
+          className="text-link kx-back"
+          onClick={() => setShowInbox(false)}
+        >
+          Back to checkout example
+        </button>
         <PageTitle
           title="Branch inbox"
           description="Guest checkout · Sample scenario"
-          actions={
-            <Button size="small" onClick={() => setShowInbox(false)}>
-              Back to checkout example
-            </Button>
-          }
         />
         <BranchInbox sample={{ load: loadInbox, store: branchStore }} />
       </>
@@ -274,11 +275,6 @@ export function CheckoutExample() {
       <PageTitle
         title="Guest checkout"
         description="Nova Commerce · Sample scenario"
-        actions={
-          <Link to="/jira" className="text-link">
-            Back to review home
-          </Link>
-        }
       />
       <section className="card padded-card">
         <p>

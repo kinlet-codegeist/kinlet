@@ -12,29 +12,15 @@ import {
   recentTickets,
 } from "../platform/jira-checkpoints";
 import { runtime } from "../platform/runtime";
-import { NeedsReview } from "./NeedsReview";
 import { Button } from "./ui";
 
-export function JiraReviewHome({
-  onReviewSaved,
-}: {
-  onReviewSaved: (id: string) => void;
-}) {
+export function JiraReviewHome() {
   return (
     <div className="kinlet-home">
       <header className="kinlet-home-heading">
         <h1>Project overview</h1>
         <p>Open a Jira task or review changes to a linked plan.</p>
       </header>
-      {runtime.connected && (
-        <>
-          <div className="kinlet-home-grid">
-            <JiraTaskPicker />
-            <NeedsReview onReviewSaved={onReviewSaved} />
-          </div>
-          <JiraReviewTools />
-        </>
-      )}
       <details className="card padded-card kinlet-review-tools">
         <summary>Help and tutorials</summary>
         <section
@@ -100,7 +86,7 @@ export function JiraReviewHome({
   );
 }
 
-export function JiraTaskPicker() {
+export function JiraTaskPicker({ title }: { title: string }) {
   const navigate = useNavigate();
   const [input, setInput] = useState("");
   const [error, setError] = useState<UiError | string>("");
@@ -129,7 +115,7 @@ export function JiraTaskPicker() {
       className="card padded-card kinlet-home-card"
       aria-labelledby="open-task-title"
     >
-      <h2 id="open-task-title">Open a Jira task</h2>
+      <h2 id="open-task-title">{title}</h2>
       {listError ? (
         <p>
           Couldn’t load recent tasks.{" "}
@@ -214,59 +200,5 @@ export function JiraTaskPicker() {
         </form>
       </details>
     </section>
-  );
-}
-
-export function JiraReviewTools({ ticketKey }: { ticketKey?: string }) {
-  const tools = [
-    {
-      view: "attention",
-      label: "Review priorities",
-      detail: "See what needs your attention first.",
-    },
-    {
-      view: "workspace",
-      label: "Project workspace",
-      detail: "Save the state of several tasks and plans together.",
-    },
-    {
-      view: "compare-decision",
-      label: "Compare two plans",
-      detail: "See which tasks each option could affect.",
-    },
-    {
-      view: "branches",
-      label: "Drafts to review",
-      detail: "See suggested edits waiting for a decision.",
-    },
-    {
-      view: "decisions",
-      label: "Find a past decision",
-      detail: "Look up why an earlier change was approved or set aside.",
-    },
-  ];
-  return (
-    <details className="card padded-card kinlet-review-tools">
-      <summary>More review tools</summary>
-      <ul>
-        {tools.map(({ view, label, detail }) => (
-          <li key={view}>
-            <Link
-              to={
-                "/jira?view=" +
-                view +
-                (view === "compare-decision" && ticketKey
-                  ? "&anchor=" + encodeURIComponent(ticketKey)
-                  : "")
-              }
-            >
-              <strong>{label}</strong>
-              <span>{detail}</span>
-              <ChevronRight size={16} aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { Button, PageTitle } from "./ui";
 import { Feedback, Panel, Status } from "./ProjectUI";
 
@@ -12,11 +11,6 @@ export function GuidedReview() {
       <PageTitle
         title="Practice a checkout review"
         description="Sample exercise in your browser"
-        actions={
-          <Link className="text-link" to="/jira?view=help">
-            Back to help
-          </Link>
-        }
       />
       <Panel
         title={
@@ -119,9 +113,6 @@ export function GuidedReview() {
               <li>Title revised · {replacement}</li>
             </ul>
             <div className="kx-actions">
-              <Link className="text-link" to="/jira?view=help">
-                Back to help
-              </Link>
               <Button
                 onClick={() => {
                   setStep(0);

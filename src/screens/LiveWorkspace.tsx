@@ -85,9 +85,11 @@ const ids = (text: string) =>
 export function LiveWorkspace({
   deepLink,
   settingsOnly = false,
+  onReviewChanged,
 }: {
   settingsOnly?: boolean;
   deepLink?: { kind: string | null; id: string | null };
+  onReviewChanged?: () => void;
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -223,16 +225,7 @@ export function LiveWorkspace({
     />
   );
 
-  if (directBranch) {
-    return (
-      <>
-        <Link className="text-link kx-back" to="/jira?view=project-branches">
-          ← Branches
-        </Link>
-        {branchEditor}
-      </>
-    );
-  }
+  if (directBranch) return branchEditor;
 
   if (
     opened &&
@@ -249,11 +242,6 @@ export function LiveWorkspace({
       <>
         <PageTitle
           title={opened.kind === "proposal" ? "Review proposal" : "Publication"}
-          actions={
-            <Link className="text-link" to="/jira?view=project-reviews">
-              Back to reviews
-            </Link>
-          }
         />
         {opened.kind === "proposal" ? (
           <WorkspaceProposalReview
@@ -266,6 +254,7 @@ export function LiveWorkspace({
           <WorkspaceReceipt
             key={opened.id}
             id={opened.id}
+            onApplied={onReviewChanged}
             onBranch={async (id) => openRecord("branch", id)}
             onReview={(id) => openRecord("proposal", id)}
             onCheckpoint={async (id) => openRecord("checkpoint", id)}
@@ -278,14 +267,7 @@ export function LiveWorkspace({
   if (deepLink?.kind === "session" && deepLink.id) {
     return (
       <>
-        <PageTitle
-          title="Agent task"
-          actions={
-            <Link className="text-link" to="/jira?view=agents">
-              Back to agents
-            </Link>
-          }
-        />
+        <PageTitle title="Agent task" />
         <WorkspaceSession id={deepLink.id} />
       </>
     );
@@ -297,14 +279,7 @@ export function LiveWorkspace({
     );
     return (
       <>
-        <PageTitle
-          title="History"
-          actions={
-            <Link className="text-link" to="/jira?view=history">
-              Back to History
-            </Link>
-          }
-        />
+        <PageTitle title="History" />
         {error && (
           <p role="alert" className="live-error">
             <ErrorNotice error={error} />
@@ -342,9 +317,6 @@ export function LiveWorkspace({
                 to="/jira?view=compare-decision"
               >
                 Compare decision options
-              </Link>
-              <Link className="text-link" to="/jira">
-                Back to review home
               </Link>
             </div>
           }
@@ -734,6 +706,7 @@ export function LiveWorkspace({
           onApproved={async (id) => {
             await load();
             setOpened({ kind: "publication", id });
+            onReviewChanged?.();
           }}
         />
       )}
@@ -741,6 +714,7 @@ export function LiveWorkspace({
         <WorkspaceReceipt
           key={opened.id}
           id={opened.id}
+          onApplied={onReviewChanged}
           onBranch={async (id) => {
             await load();
             setOpened({ kind: "branch", id });

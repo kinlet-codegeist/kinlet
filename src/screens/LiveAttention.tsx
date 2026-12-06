@@ -318,11 +318,6 @@ export function LiveAttention() {
       <PageTitle
         title="Needs attention"
         description="Choose which plan changes, drafts and publications to review next."
-        actions={
-          <Link className="text-link" to="/jira">
-            Back to review home
-          </Link>
-        }
       />
       <section className="card padded-card workspace-card">
         <div className="live-heading">

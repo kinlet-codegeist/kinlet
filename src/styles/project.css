@@ -111,18 +111,32 @@
   border: 1px solid var(--border);
   border-radius: 4px;
 }
-.kx-help {
+.kx-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.kx-header-action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-inline-start: auto;
   color: var(--muted);
-  min-height: 34px;
+  min-height: 36px;
+  padding-inline: 6px;
   font-weight: 640;
 }
-.kx-help:hover,
-.kx-help[aria-current] {
+.kx-header-action:hover,
+.kx-header-action[aria-current="page"] {
   color: var(--blue);
+}
+.kx-settings {
+  justify-content: center;
+  min-width: 36px;
+  border-radius: 6px;
+}
+.kx-settings[aria-current="page"] {
+  background: var(--blue-soft);
 }
 .kx-header .kinlet-project-nav {
   gap: 8px clamp(6px, 2vw, 22px);
@@ -137,6 +151,10 @@
 .kx-header .kinlet-project-nav a[aria-current="page"] {
   color: var(--blue);
   border-bottom-color: var(--blue);
+}
+.kx-review-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .kx-header .kinlet-project-nav a:hover {
   background: var(--surface-soft);
@@ -164,9 +182,10 @@
   font-size: 14px;
   margin-top: 8px;
 }
-.kx-back {
+.kx-shell .kx-back {
   display: inline-flex;
   margin-bottom: 12px;
+  font-size: 13px;
 }
 .kx-panel {
   min-width: 0;

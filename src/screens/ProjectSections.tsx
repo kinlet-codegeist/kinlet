@@ -28,7 +28,6 @@ import {
 } from "../components/ProjectUI";
 import { WorkspaceDecisionSearch } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
-import { NeedsReview } from "../components/NeedsReview";
 import type {
   Branch,
   CheckpointSummary,
@@ -660,9 +659,6 @@ function HistoryView({
             onOpen={(id) => navigate(recordLink("publication", id))}
             onBranch={async (id) => navigate(recordLink("branch", id))}
           />
-          <Link className="text-link" to="/jira?view=decisions">
-            Search ticket decisions
-          </Link>
         </details>
       )}
     </>
@@ -690,11 +686,12 @@ type ReviewAttention = {
   publications: WorkspaceSummary["publications"];
 };
 
-function OutstandingDecisions() {
+export function useReviewAttention(reviewPage: string | null) {
   const [data, setData] = useState<ReviewAttention>();
   const [failure, setFailure] = useState<UiError>();
   const [request, retry] = useState(0);
   useEffect(() => {
+    if (!runtime.connected) return;
     let active = true;
     setFailure(undefined);
     workspaceRequest<ReviewAttention>("attention").then(
@@ -708,7 +705,7 @@ function OutstandingDecisions() {
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [request, reviewPage]);
   const approved = new Set(
     data?.publications.map(({ proposalId }) => proposalId),
   );
@@ -720,12 +717,28 @@ function OutstandingDecisions() {
         (status) => status !== "applied" && status !== "already_present",
       ),
     ) ?? [];
+  return {
+    data,
+    failure,
+    proposals,
+    publications,
+    refresh: () => retry((value) => value + 1),
+  };
+}
+
+type ReviewAttentionState = ReturnType<typeof useReviewAttention>;
+
+function OutstandingDecisions({
+  attention: { data, failure, proposals, publications, refresh },
+}: {
+  attention: ReviewAttentionState;
+}) {
   return (
     <Panel title="Outstanding decisions">
       {failure ? (
         <Feedback kind="error">
           <ErrorNotice error={failure} />
-          <Button size="small" onClick={() => retry((value) => value + 1)}>
+          <Button size="small" onClick={refresh}>
             Try again
           </Button>
         </Feedback>
@@ -840,7 +853,6 @@ function ReviewList({ workspace }: { workspace: WorkspaceSummary }) {
 }
 
 function HelpView() {
-  const [showTicketTools, setShowTicketTools] = useState(false);
   return (
     <>
       <PageTitle
@@ -871,22 +883,49 @@ function HelpView() {
           </Link>
         </div>
       </details>
-      {runtime.connected && (
-        <details
-          className="kx-disclosure"
-          onToggle={(event) => setShowTicketTools(event.currentTarget.open)}
-        >
-          <summary>Ticket checkpoint tools</summary>
-          {showTicketTools && <JiraTaskPicker />}
-        </details>
-      )}
     </>
   );
 }
 
-export function ProjectSections({ section }: { section: ProjectSection }) {
+function ClassicTicketTools() {
+  const [open, setOpen] = useState(false);
+  const links = [
+    ["branches", "Branch inbox"],
+    ["plans", "Plans to review"],
+    ["decisions", "Find a decision"],
+    ["compare-decision", "Compare decision options"],
+    ["attention", "Review priorities"],
+  ] as const;
+  return (
+    <details
+      className="kx-disclosure"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Classic ticket tools</summary>
+      <p>Earlier ticket-by-ticket tools. Kept for teams that already use them.</p>
+      <ul className="kx-list">
+        {links.map(([view, label]) => (
+          <li key={view}>
+            <Link className="kx-row-title" to={"/jira?view=" + view}>
+              {label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {open && <JiraTaskPicker title="Jira checkpoints" />}
+    </details>
+  );
+}
+
+export function ProjectSections({
+  section,
+  attention,
+}: {
+  section: ProjectSection;
+  attention: ReviewAttentionState;
+}) {
   if (section === "help") return <HelpView />;
-  return <ConnectedSection key={section} section={section} />;
+  return <ConnectedSection key={section} section={section} attention={attention} />;
 }
 
 function AgentTaskPicker({ branches }: { branches: Branch[] }) {
@@ -953,8 +992,10 @@ function AgentTaskPicker({ branches }: { branches: Branch[] }) {
 
 function ConnectedSection({
   section,
+  attention,
 }: {
   section: Exclude<ProjectSection, "help">;
+  attention: ReviewAttentionState;
 }) {
   const { data: workspace, error, retry } = useWorkspace();
   const [scan, setScan] = useState<string>();
@@ -981,7 +1022,7 @@ function ConnectedSection({
         />
         <Tracking canManage={workspace.canManage} compact setScan={setScan} />
         <div className="kx-columns">
-          <OutstandingDecisions />
+          <OutstandingDecisions attention={attention} />
           <HistoryView workspace={workspace} compact scan={scan} />
         </div>
       </>
@@ -1008,14 +1049,7 @@ function ConnectedSection({
             <ActionLink to={routes.history}>Choose a starting state</ActionLink>
           }
         />
-        <Panel
-          title="Project branches"
-          action={
-            <Link className="text-link" to="/jira?view=branches">
-              Jira task drafts
-            </Link>
-          }
-        >
+        <Panel title="Project branches">
           {workspace.branches.length ? (
             <ul className="kx-list">
               {workspace.branches.map((branch) => {
@@ -1132,11 +1166,6 @@ function ConnectedSection({
         <PageTitle
           title="Reviews"
           description="Review proposed edits, revise held changes, and verify what was published."
-          actions={
-            <ActionLink to="/jira?view=attention">
-              Prioritize reviews
-            </ActionLink>
-          }
         />
         <ReviewList workspace={workspace} />
         <Panel title="Publication history">
@@ -1167,18 +1196,6 @@ function ConnectedSection({
             </Empty>
           )}
         </Panel>
-        <details className="kx-disclosure">
-          <summary>Linked tasks and pages</summary>
-          <NeedsReview onReviewSaved={() => undefined} />
-          <div className="kx-actions">
-            <Link className="text-link" to="/jira?view=compare-decision">
-              Compare decision options
-            </Link>
-            <Link className="text-link" to="/jira?view=branches">
-              Jira task drafts
-            </Link>
-          </div>
-        </details>
       </>
     );
   return (
@@ -1200,6 +1217,7 @@ function ConnectedSection({
         </p>
       </Panel>
       <LiveWorkspace settingsOnly />
+      <ClassicTicketTools />
     </>
   );
 }

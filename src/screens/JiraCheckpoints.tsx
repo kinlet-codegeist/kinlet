@@ -1,11 +1,11 @@
 import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
-import { CircleHelp } from "lucide-react";
+import { ArrowLeft, CircleHelp, Settings } from "lucide-react";
 import { GuidedReview } from "../components/GuidedReview";
 import { projectDate } from "../components/ProjectUI";
 import { LiveAttention } from "./LiveAttention";
 import { LiveWorkspace } from "./LiveWorkspace";
-import { ProjectSections, type ProjectSection } from "./ProjectSections";
-import { JiraReviewHome, JiraReviewTools } from "../components/JiraReviewHome";
+import { ProjectSections, useReviewAttention } from "./ProjectSections";
+import { JiraReviewHome } from "../components/JiraReviewHome";
 import { LiveCheckoutDemo } from "../components/LiveCheckoutDemo";
 import { DecisionImpact } from "./DecisionImpact";
 import { LinkedGoals } from "../components/LinkedGoals";
@@ -42,6 +42,29 @@ const checkpointLabel = (file: CheckpointFile) =>
   " · #" +
   file.id;
 
+const projectPages = {
+  overview: "Overview",
+  "project-reviews": "Reviews",
+  agents: "Agents",
+  "project-branches": "Branches",
+  history: "History",
+  settings: "Settings",
+  help: "Help",
+} as const;
+const projectTabs = [
+  "overview",
+  "project-reviews",
+  "agents",
+  "project-branches",
+  "history",
+] as const;
+
+const projectSections = [...projectTabs, "settings", "help"] as const;
+
+function projectPageHref(key: keyof typeof projectPages) {
+  return key === "overview" ? "/jira" : "/jira?view=" + key;
+}
+
 export function JiraCheckpoints() {
   const [params, setParams] = useSearchParams();
   const lastReviewedIssue = useRef<string | undefined>(undefined);
@@ -58,38 +81,33 @@ export function JiraCheckpoints() {
     params.get("view") === "compare-decision" && runtime.connected;
   const selected = params.get("ticket")?.trim().toUpperCase() ?? "";
   const view = params.get("view");
-  const projectSection = (
-    [
-      "history",
-      "project-branches",
-      "agents",
-      "project-reviews",
-      "settings",
-      "help",
-    ] as const
-  ).find((section) => section === view);
+  const projectSection = projectSections.find((section) => section === view);
   const record = params.get("record");
   const recordId = params.get("id");
+  const classic =
+    showSearch || showInbox || showAttention || showPlans ||
+    showDecisionImpact || (runtime.connected && !!selected);
+  const example = showGuide || showExample || showPractice;
+  const workspaceSection =
+    record === "branch"
+      ? "project-branches"
+      : record === "checkpoint"
+        ? "history"
+        : record === "session"
+          ? "agents"
+          : record === "proposal" || record === "publication"
+            ? "project-reviews"
+            : "settings";
   const active =
-    showGuide || showExample || showPractice
-      ? "help"
-      : showWorkspace
-        ? record === "branch"
-          ? "project-branches"
-          : record === "checkpoint"
-            ? "history"
-            : record === "session"
-              ? "agents"
-              : record === "proposal" || record === "publication"
-                ? "project-reviews"
-                : "settings"
-        : showSearch
-          ? "history"
-          : showInbox
-            ? "project-branches"
-            : showAttention || showPlans || showDecisionImpact
-              ? "project-reviews"
-              : (projectSection ?? "overview");
+    projectSection ?? (example ? "help" : showWorkspace ? workspaceSection : classic ? "settings" : "overview");
+  const detail = !projectSection && (example || showWorkspace || classic);
+  const attention = useReviewAttention(
+    active === "project-reviews" ? recordId ?? active :
+    active === "overview" ? active : null,
+  );
+  const reviewCount = attention.failure
+    ? 0
+    : attention.proposals.length + attention.publications.length;
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [selected, view, showExample, showGuide, recordId]);
@@ -113,47 +131,53 @@ export function JiraCheckpoints() {
           {runtime.connected && (
             <span className="kx-project-key">{runtime.projectKey}</span>
           )}
-          <Link
-            to="/jira?view=help"
-            className="kx-help"
-            aria-current={active === "help" ? "page" : undefined}
-          >
-            <CircleHelp size={17} aria-hidden="true" /> Help
-          </Link>
+          <div className="kx-header-actions">
+            <Link
+              to={projectPageHref("settings")}
+              className="kx-header-action kx-settings"
+              aria-label="Settings"
+              title="Settings"
+              aria-current={active === "settings" ? "page" : undefined}
+            >
+              <Settings size={19} aria-hidden="true" />
+            </Link>
+            <Link
+              to={projectPageHref("help")}
+              className="kx-header-action"
+              aria-current={active === "help" ? "page" : undefined}
+            >
+              <CircleHelp size={17} aria-hidden="true" /> Help
+            </Link>
+          </div>
         </div>
         <nav aria-label="Project navigation" className="kinlet-project-nav">
-          {(
-            [
-              ["overview", "Overview"],
-              ["history", "History"],
-              ["project-branches", "Branches"],
-              ["agents", "Agents"],
-              ["project-reviews", "Reviews"],
-              ["settings", "Settings"],
-            ] as const
-          ).map(([key, label]) => (
+          {projectTabs.map((key) => (
             <Link
               key={key}
-              to={key === "overview" ? "/jira" : "/jira?view=" + key}
+              to={projectPageHref(key)}
               aria-current={active === key ? "page" : undefined}
             >
-              {label}
+              {projectPages[key]}
+              {key === "project-reviews" && reviewCount > 0 && (
+                <span className="kx-review-count"> ({reviewCount})</span>
+              )}
             </Link>
           ))}
         </nav>
       </header>
       <div className="page live-page" id="kinlet-content" tabIndex={-1}>
-        {projectSection && runtime.connected ? (
-          <ProjectSections section={projectSection as ProjectSection} />
+        {detail && (
+          <Link className="text-link kx-back" to={projectPageHref(active)}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to {projectPages[active]}
+          </Link>
+        )}
+        {projectSection && (runtime.connected || projectSection === "help") ? (
+          <ProjectSections section={projectSection} attention={attention} />
         ) : showGuide ? (
           <GuidedReview />
         ) : showExample ? (
           <CheckoutExample />
         ) : showPractice ? (
-          <>
-            <Link className="text-link kinlet-back" to="/jira?view=help">
-              Back to help
-            </Link>
             <LiveCheckoutDemo
               onBranch={async (id) =>
                 setParams({ view: "workspace", record: "branch", id })
@@ -162,19 +186,11 @@ export function JiraCheckpoints() {
                 setParams({ view: "workspace", record: "checkpoint", id })
               }
             />
-          </>
         ) : showAttention ? (
           <LiveAttention />
         ) : showPlans ? (
           <>
-            <PageTitle
-              title="Plan reviews"
-              actions={
-                <Link className="text-link" to="/jira?view=attention">
-                  Back to review priorities
-                </Link>
-              }
-            />
+            <PageTitle title="Plan reviews" />
             <NeedsReview
               key={params.get("reviewTicket")}
               initialTicket={params.get("reviewTicket") ?? undefined}
@@ -185,8 +201,9 @@ export function JiraCheckpoints() {
           </>
         ) : showWorkspace ? (
           <LiveWorkspace
-            key={params.get("id") ?? "home"}
-            deepLink={{ kind: params.get("record"), id: params.get("id") }}
+            key={record + ":" + recordId}
+            deepLink={{ kind: record, id: recordId }}
+            onReviewChanged={attention.refresh}
           />
         ) : showDecisionImpact ? (
           <DecisionImpact initialTicket={params.get("anchor") ?? ""} />
@@ -195,11 +212,6 @@ export function JiraCheckpoints() {
             <PageTitle
               title="Branch inbox"
               description="Review draft edits across this project. Fields that also changed in Jira appear first."
-              actions={
-                <Link className="text-link" to="/jira">
-                  Back to review home
-                </Link>
-              }
             />
             <BranchInbox
               key={params.get("revision")}
@@ -211,11 +223,6 @@ export function JiraCheckpoints() {
             <PageTitle
               title="Find a decision"
               description="Find the recorded reason for a change across this project’s tickets."
-              actions={
-                <Link className="text-link" to="/jira">
-                  Back to review home
-                </Link>
-              }
             />
             <section className="card padded-card">
               <DecisionSearch
@@ -226,30 +233,15 @@ export function JiraCheckpoints() {
             </section>
           </>
         ) : selected && runtime.connected ? (
-          <>
-            <Link
-              className="text-link kinlet-back"
-              to={params.has("review") ? "/jira?view=decisions" : "/jira"}
-            >
-              {params.has("review")
-                ? "Back to decision search"
-                : "Back to tasks"}
-            </Link>
-            <TicketHistory
-              key={selected}
-              issueKey={selected}
-              selectedReview={params.get("review") ?? undefined}
-            />
-            <JiraReviewTools ticketKey={selected} />
-          </>
-        ) : runtime.connected ? (
-          <ProjectSections section="overview" />
-        ) : (
-          <JiraReviewHome
-            onReviewSaved={(id) => {
-              lastReviewedIssue.current = id;
-            }}
+          <TicketHistory
+            key={selected}
+            issueKey={selected}
+            selectedReview={params.get("review") ?? undefined}
           />
+        ) : runtime.connected ? (
+          <ProjectSections section="overview" attention={attention} />
+        ) : (
+          <JiraReviewHome />
         )}
       </div>
     </main>
