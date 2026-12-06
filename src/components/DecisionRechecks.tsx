@@ -118,7 +118,6 @@ export function DecisionRechecks({
                     key={sourceKey(source) + ":" + cite.version + ":" + index}
                     cite={cite}
                     checkpointId={hit.baseId}
-                    compareVersions
                   />
                 ))}
                 <div className="kx-actions">

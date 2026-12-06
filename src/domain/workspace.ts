@@ -86,6 +86,7 @@ export type CitationReview = {
   label?: string;
   taskKey?: string;
   quote?: string;
+  currentQuote?: string;
   savedVersion?: string;
   version?: string;
 };
@@ -205,6 +206,7 @@ export type ReviewChoice = {
   id: string;
   source: SourceRef;
   label: string;
+  taskKey?: string;
   field: ReviewField;
   base: string;
   current: string;

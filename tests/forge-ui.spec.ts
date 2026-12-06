@@ -103,7 +103,7 @@ test("history filters entries and opens the recorded project comparison", async 
   ).toHaveCount(0);
 });
 
-test("held evidence is read on demand and only selected eligible fields are approved", async ({
+test("held evidence is inline and the selected edit is approved, published and verified", async ({
   page,
 }) => {
   await page.goto(forge + "/" + proposal);
@@ -111,21 +111,44 @@ test("held evidence is read on demand and only selected eligible fields are appr
   await expect(page.getByLabel("Approve title", { exact: true })).toHaveCount(
     0,
   );
-  await page.getByRole("button", { name: "Read current version" }).click();
-  await expect(
-    page.getByText("Shoppers may check out as guests.", { exact: false }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Revise title" }).focus();
+  const title = page.locator(".kx-review-field").filter({
+    has: page.getByRole("heading", { name: "NOVA-6 · Title", exact: true }),
+  });
+  await expect(page.getByText("Proposed by an agent")).toBeVisible();
+  await expect(page.getByText("From branch “Nova checkout review”")).toBeVisible();
+  const excerpts = title.locator("blockquote");
+  await expect(excerpts).toHaveCount(2);
+  await expect(excerpts.first()).toContainText("Shoppers must sign in before checkout.");
+  await expect(excerpts.last()).toContainText("Shoppers may check out as guests.");
+  await expect(excerpts.locator("small")).toHaveText(["v6", "v7"]);
+  await expect(page.getByRole("button", { name: "Recheck sources" })).toHaveAttribute("title", "Recheck sources");
+  await expect(title.getByText("The sentence this edit relies on changed in v7.")).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(0);
+
+  const follow = page.getByRole("checkbox", { name: "Include in a follow-up branch" });
+  await expect(follow).toHaveCount(0);
+  const menu = title.locator('summary[aria-label="More actions for NOVA-6 · Title"]');
+  await menu.focus();
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Include in a follow-up branch")).toBeFocused();
+  await expect(follow).toBeFocused();
+  await follow.check();
+  await expect(page.getByLabel("Follow-up branch name")).toBeVisible();
+  await follow.uncheck();
+  await menu.click();
+
+  const activity = page.locator("details").filter({ has: page.getByText("Activity", { exact: true }) });
+  await expect(activity).toHaveJSProperty("open", false);
+  const footer = page.locator(".kx-review-footer");
+  await expect(footer).toHaveCSS("position", "sticky");
+  await expect(footer.locator('[aria-current="step"]')).toHaveText("Approve");
+  await expect(page.locator(".kx-review .button-primary")).toHaveCount(1);
   await page.getByRole("checkbox", { name: "Approve description" }).check();
-  await expect(
-    page.getByText("1 edit selected. You can publish it after approval."),
-  ).toBeVisible();
-  await page
-    .getByLabel("Reason for approval")
-    .fill("The original-order requirement still applies.");
-  await page.getByRole("button", { name: "Approve selected edits" }).click();
+  const approve = footer.getByRole("button", { name: "Approve 1 edit", exact: true });
+  await expect(approve).toBeDisabled();
+  await footer.getByLabel("Why are you approving this?").fill("The original-order requirement still applies.");
+  await approve.click();
+  await expect(footer.locator('[aria-current="step"]')).toHaveText("Publish");
   await expect(
     page.getByText("This edit is approved and ready to publish.", {
       exact: true,
@@ -143,7 +166,7 @@ test("held evidence is read on demand and only selected eligible fields are appr
     { id: "body", evidence: "body-evidence" },
   ]);
   const publish = page.getByRole("button", {
-    name: "Publish approved edit",
+    name: "Publish 1 edit to Jira",
   });
   await publish.click();
   await expect(
@@ -153,7 +176,10 @@ test("held evidence is read on demand and only selected eligible fields are appr
     .getByLabel("Verified records")
     .getByRole("link", { name: "Open in Jira" });
   await expect(nativeLink).toHaveAttribute("href", /\/browse\/NOVA-6$/);
-  await expect(nativeLink).toHaveClass(/button-primary/);
+  await expect(nativeLink).toHaveClass(/text-link/);
+  await expect(footer.locator('[aria-current="step"]')).toHaveText("Verified");
+  await expect(footer.getByRole("button", { name: "Published", exact: true })).toBeDisabled();
+  await expect(footer.getByText("In Jira, select Activity → History.")).toBeVisible();
   await nativeLink.focus();
   await page.keyboard.press("Enter");
   await expect
@@ -172,7 +198,7 @@ test("held evidence is read on demand and only selected eligible fields are appr
   const returnToReview = page.getByRole("button", { name: "Return to review" });
   await expect(returnToReview).toHaveCount(1);
   await returnToReview.click();
-  await page.getByRole("button", { name: "Revise title" }).click();
+  await page.getByRole("button", { name: "Fix title" }).click();
   await expect(
     page.getByRole("heading", { name: "Only the title can change" }),
   ).toBeVisible();
@@ -185,9 +211,9 @@ test("held and conflicting edits never appear ready", async ({ page }) => {
   await page.goto(forge + "/?fixture=target-conflict" + proposal);
   const title = page
     .locator(".kx-review-field")
-    .filter({ has: page.getByRole("heading", { name: "Title", exact: true }) });
+    .filter({ has: page.getByRole("heading", { name: "NOVA-6 · Title", exact: true }) });
   const description = page.locator(".kx-review-field").filter({
-    has: page.getByRole("heading", { name: "Description", exact: true }),
+    has: page.getByRole("heading", { name: "NOVA-6 · Description", exact: true }),
   });
   await expect(title.getByText("On hold", { exact: true })).toBeVisible();
   await expect(
@@ -212,12 +238,10 @@ test("reviewers can compare a changed source even when the quote still matches",
 }) => {
   await page.goto(forge + "/?fixture=retained-quote" + proposal);
   const description = page.locator(".kx-review-field").filter({
-    has: page.getByRole("heading", { name: "Description", exact: true }),
+    has: page.getByRole("heading", { name: "NOVA-6 · Description", exact: true }),
   });
-  await expect(description.getByText("Quote still matches")).toBeVisible();
-  await expect(
-    description.getByText("The source changed since this quote was saved."),
-  ).toBeVisible();
+  await expect(description.getByText("Quoted wording unchanged in v7.")).toBeVisible();
+  await expect(description.getByText("Source unchanged.", { exact: false })).toHaveCount(0);
   const approve = description.getByRole("checkbox", {
     name: "Approve description",
   });
@@ -248,7 +272,7 @@ test("repair is limited to the cited field and can open a Codex task", async ({
   page,
 }) => {
   await page.goto(forge + "/" + proposal);
-  await page.getByRole("button", { name: "Revise title" }).click();
+  await page.getByRole("button", { name: "Fix title" }).click();
   await expect(
     page.getByRole("heading", { name: "Only the title can change" }),
   ).toBeVisible();
@@ -315,7 +339,7 @@ test("the original proposal links to the verified repair and leaves other edits 
   await expect(repairs).toContainText(
     "Title · Verify a guest can retry a failed payment",
   );
-  await expect(page.getByRole("button", { name: "Revise title" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Fix title" })).toHaveCount(0);
   await expect(
     page.getByRole("checkbox", { name: "Approve description" }),
   ).toBeEnabled();
@@ -389,31 +413,32 @@ test("a repair needs saved replacement evidence before it can be submitted", asy
     });
 });
 
-test("the publication notice counts the remaining approved edits", async ({
+test("publication processes the approved batch using a verified step for each write", async ({
   page,
 }) => {
   await page.goto(
     forge +
       "/?fixture=multiple-publication-steps#/jira?view=workspace&record=publication&id=receipt",
   );
-  await expect(
-    page.getByText("These edits are approved and ready to publish.", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("on hold when approval was recorded"),
-  ).toHaveCount(0);
+  await expect(page.getByText("These edits are approved and ready to publish.")).toBeVisible();
+  await expect(page.getByText("on hold when approval was recorded")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open proposal" })).toBeVisible();
-  await page.getByRole("button", { name: "Publish next edit" }).click();
-  await expect(
-    page.getByText("This edit is approved and ready to publish.", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Publish approved edit" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Publish 2 edits", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Published and verified" })).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(2);
+});
+
+test("an interrupted batch pauses before writing the next approved edit", async ({ page }) => {
+  await page.goto(
+    forge +
+      "/?fixture=interrupted-publication#/jira?view=workspace&record=publication&id=receipt",
+  );
+  await page.getByRole("button", { name: "Publish 2 edits", exact: true }).click();
+  await expect(page.getByText("Verification required", { exact: true })).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(1);
+  await page.getByRole("button", { name: "Verify and continue" }).click();
+  await expect(page.getByRole("button", { name: "Publish 1 edit to Confluence" })).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(2);
 });
 
 test("publication recovery waits for an explicit verification step", async ({
@@ -557,7 +582,7 @@ test("the guided example completes without a Forge write or file exchange", asyn
 test("an addition describes the existing text accurately", async ({ page }) => {
   await page.goto(forge + "/" + proposal);
   await expect(
-    page.getByRole("heading", { name: "Text to add" }),
+    page.getByRole("heading", { name: "Will be added" }),
   ).toBeVisible();
   await expect(
     page.getByText("Existing description text stays as it is."),
@@ -568,7 +593,7 @@ test("an addition describes the existing text accurately", async ({ page }) => {
 
   await page.goto(forge + "/?fixture=empty-description" + proposal);
   await expect(
-    page.getByRole("heading", { name: "Text to add" }),
+    page.getByRole("heading", { name: "Will be added" }),
   ).toBeVisible();
   await expect(
     page.getByText("This description is currently empty."),
@@ -624,7 +649,7 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   ).toHaveCount(0);
 
   await publications.getByRole("link").click();
-  await page.getByRole("button", { name: "Publish approved edit" }).click();
+  await page.getByRole("button", { name: "Publish 1 edit to Jira" }).click();
   await expect(page.getByRole("heading", { name: "Published and verified" })).toBeVisible();
   await expect(tabs.getByRole("link", { name: "Reviews (2)", exact: true })).toBeVisible();
 
@@ -758,12 +783,13 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
     { url: proposal, ready: "1 on hold" },
     { url: "?fixture=target-conflict" + proposal, ready: "Description changed in Jira" },
-    { url: "?fixture=retained-quote" + proposal, ready: /quote still matches/i },
+    { url: "?fixture=retained-quote" + proposal, ready: "Quoted wording unchanged in v7." },
+    { url: "?fixture=unchanged-evidence" + proposal, ready: "Source unchanged. Still in v7." },
     { url: "?fixture=shared-evidence" + proposal, ready: "3 on hold" },
     { url: "?fixture=empty-description" + proposal, ready: "This description is currently empty." },
     { url: "?fixture=repair-verified" + proposal, ready: "Verified repairs" },
     { url: repair, ready: "Only the title can change" },
-    { url: "#/jira?view=workspace&record=publication&id=receipt", ready: "Publish approved edit" },
+    { url: "#/jira?view=workspace&record=publication&id=receipt", ready: "Publish 1 edit to Jira" },
     { url: "?fixture=verify#/jira?view=workspace&record=publication&id=receipt", ready: "Verify and continue" },
     { url: "?fixture=verified#/jira?view=workspace&record=publication&id=receipt", ready: "Published and verified" },
     {

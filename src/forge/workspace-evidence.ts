@@ -12,7 +12,7 @@ import {
   type SourceRef,
   type SourceVersion,
 } from "../domain/workspace";
-import { sentences } from "../domain/plan-diff";
+import { compareWording, sentences, type WordingChange } from "../domain/plan-diff";
 import { plainText } from "../platform/atlassian-text";
 import type { Actor } from "./workspace-resolver";
 import {
@@ -104,6 +104,62 @@ export async function checkCitations(
       };
     }),
   );
+}
+
+/** Pair a citation with current wording only when the diff isolates one replacement. */
+export function changedCitationExcerpts(
+  readSaved: (source: SourceRef) => Promise<Observation>,
+  readLive: ReturnType<typeof currentSources>,
+) {
+  type Comparison = {
+    saved: SourceVersion;
+    live: SourceVersion;
+    changes: WordingChange[];
+  };
+  const comparisons = new Map<string, Promise<Comparison | undefined>>();
+  return async (citation: CitationReview): Promise<CitationReview> => {
+    const { source, quote } = citation;
+    if (citation.status !== "changed" || !source || !quote) return citation;
+    const key = sourceKey(source);
+    let comparison = comparisons.get(key);
+    if (!comparison) {
+      comparison = Promise.all([readSaved(source), readLive(source)]).then(
+        ([saved, live]) => {
+          if (saved.status !== "captured" || !live) return;
+          return {
+            saved: saved.version,
+            live,
+            changes: compareWording(
+              plainText(saved.version.body),
+              plainText(live.body),
+            ).groups,
+          };
+        },
+      );
+      comparisons.set(key, comparison);
+    }
+    const result = await comparison;
+    if (
+      !result ||
+      (citation.savedVersion && citation.savedVersion !== result.saved.version) ||
+      citation.version !== result.live.version ||
+      occurrences(result.saved, quote) !== 1
+    )
+      return citation;
+    const wanted = normalize(quote);
+    const currentQuote =
+      normalize(result.saved.title) === wanted
+        ? result.live.title
+        : result.changes.find(
+            ({ before, after }) =>
+              before.length === 1 &&
+              after.length === 1 &&
+              normalize(before[0]) === wanted,
+          )?.after[0];
+    return currentQuote && currentQuote.length <= maxQuote
+      ? { ...citation, currentQuote }
+      : citation;
+  };
 }
 
 export async function validateDraftEvidence(

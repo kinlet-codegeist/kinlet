@@ -6,6 +6,7 @@ import {
   reviewFields,
   sourceKey,
   type DraftChange,
+  type Branch,
   type Checkpoint,
   type PublicationStep,
   type ReviewChoice,
@@ -36,6 +37,7 @@ import {
 } from "./workspace-sources";
 import {
   canSeeDraft,
+  changedCitationExcerpts,
   checkCitations,
   citationsOf,
   currentSources,
@@ -139,6 +141,7 @@ export async function reviewChoices(
   actor: Actor,
   proposal: WorkspaceProposal,
   read = currentSources(actor),
+  { includeExcerpts = false } = {},
 ) {
   const checkpoint = (
     await required<Parameters<typeof observation>[1]>(
@@ -147,6 +150,9 @@ export async function reviewChoices(
       proposal.checkpointId,
     )
   ).data;
+  const excerpt = includeExcerpts
+    ? changedCitationExcerpts((source) => observation(actor, checkpoint, source), read)
+    : undefined;
   const comparisons = await Promise.all(
     proposal.changes.map(async (change) => {
       const saved = await observation(actor, checkpoint, change.source);
@@ -181,6 +187,7 @@ export async function reviewChoices(
           id: sourceKey(change.source) + ":" + field,
           source: change.source,
           label: live.title,
+          ...(live.source.kind === "jira" && { taskKey: live.key }),
           field,
           base,
           current,
@@ -190,7 +197,11 @@ export async function reviewChoices(
             !hold &&
             (field !== "body" || !!descriptionUpdate(live.body, value)),
           evidence: approvalEvidence(proposal, live, field, value, references),
-          ...(references.length > 0 && { citations }),
+          ...(references.length > 0 && {
+            citations: excerpt && !hidden
+              ? await Promise.all(citations.map(excerpt))
+              : citations,
+          }),
           ...(hold && { hold }),
         });
       }
@@ -288,18 +299,30 @@ command("workspace.previewProposal", async (actor, payload) => {
   ).data;
   const read = currentSources(actor);
   const [result, repairs] = await Promise.all([
-    reviewChoices(actor, proposal, read),
+    reviewChoices(actor, proposal, read, { includeExcerpts: true }),
     verifiedRepairs(actor, proposal, read),
   ]);
   const repaired = new Set(
     repairs.map(({ source, field }) => sourceKey(source) + ":" + field),
   );
+  const visible =
+    !result.unavailable &&
+    !result.choices.some(({ hold }) => hold === "evidence_unavailable") &&
+    (await Promise.all(
+      proposal.changes.map((change) =>
+        canSeeDraft(change, async (source) => !!(await read(source))),
+      ),
+    )).every(Boolean);
+  const branch = visible
+    ? (await actor.store.get<Branch>("branch", proposal.branchId))?.data
+    : undefined;
   return {
-    name:
-      result.unavailable ||
-      result.choices.some(({ hold }) => hold === "evidence_unavailable")
-        ? "Review proposal"
-        : proposal.name,
+    name: visible ? proposal.name : "Review proposal",
+    ...(visible && {
+      createdAt: proposal.createdAt,
+      ...(branch && { branchName: branch.name }),
+      ...(proposal.runId && { agentProposal: true }),
+    }),
     ...result,
     choices: result.choices.filter(({ id }) => !repaired.has(id)),
     ...(repairs.length > 0 && { repairs }),
@@ -570,6 +593,7 @@ command("workspace.publication", async (actor, payload) => {
             ...(source.source.kind === "jira" && { taskKey: source.key }),
             status: step.status,
             ...(data.fieldApproval && { field: step.fields[0] }),
+            fieldCount: step.fields.length,
             ...(complete(step) && {
               ...(step.citations?.length && { hasEvidence: true }),
               verifiedChanges: step.fields.flatMap((field) => {

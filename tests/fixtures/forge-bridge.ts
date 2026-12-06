@@ -92,6 +92,7 @@ let stepStatus: PublicationStep["status"] =
       ? "verification_required"
       : "pending";
 
+let secondStepStatus: PublicationStep["status"] = "pending";
 const calls: Array<{ action: string; payload: Record<string, unknown> }> = [];
 Object.assign(window, { kinletFixtureCalls: calls });
 
@@ -106,6 +107,7 @@ const title: ReviewChoice = {
   id: "title",
   source: task,
   label: taskTitle,
+  taskKey: "NOVA-6",
   field: "title",
   base: taskTitle,
   current: taskTitle,
@@ -114,12 +116,13 @@ const title: ReviewChoice = {
   available: false,
   hold: "evidence_changed",
   evidence: "title-evidence",
-  citations: [{ ...cite, status: "changed", quote: signIn }],
+  citations: [{ ...cite, status: "changed", quote: signIn, currentQuote: guest }],
 };
 const wording: ReviewChoice = {
   id: "body",
   source: task,
   label: taskTitle,
+  taskKey: "NOVA-6",
   field: "body",
   base: body,
   current: body,
@@ -458,6 +461,9 @@ export async function invoke(
       };
     case "previewProposal":
       return {
+        createdAt: at,
+        branchName: branch.name,
+        agentProposal: true,
         name:
           payload.proposalId === "repair-proposal"
             ? "Nova checkout title repair"
@@ -469,10 +475,15 @@ export async function invoke(
                 ...(fixture === "repair-verified" ? [] : [title]),
                 ...(fixture === "shared-evidence" ? [
                   { ...title, id: "priority-hold", field: "priority" },
-                  { ...title, id: "catalog-title", source: { kind: "jira", id: "10412" }, label: "Check catalog access" },
+                  { ...title, id: "catalog-title", source: { kind: "jira", id: "10412" }, taskKey: "NOVA-7", label: "Check catalog access" },
                 ] : []),
                 fixture === "target-conflict"
                   ? { ...wording, conflict: true }
+                  : fixture === "unchanged-evidence"
+                    ? {
+                        ...wording,
+                        citations: wording.citations!.map((citation) => ({ ...citation, savedVersion: "7" })),
+                      }
                   : fixture === "empty-description"
                     ? {
                         ...wording,
@@ -501,9 +512,19 @@ export async function invoke(
       if (chosen.includes("title") && payload.proposalId !== "repair-proposal")
         throw new Error("Evidence changed.");
       return { id: "receipt" };
-    case "publishNext":
-      stepStatus = "applied";
-      return {};
+    case "publishNext": {
+      const multiple = fixture === "multiple-publication-steps" || fixture === "interrupted-publication";
+      if (fixture === "interrupted-publication" && stepStatus === "pending") {
+        stepStatus = "verification_required";
+        return { done: false, status: stepStatus };
+      }
+      if (stepStatus !== "applied") stepStatus = "applied";
+      else if (multiple) secondStepStatus = "applied";
+      return {
+        done: !multiple || secondStepStatus === "applied",
+        status: "applied",
+      };
+    }
     case "publication":
       if (payload.publicationId === "repair-receipt")
         return {
@@ -545,14 +566,17 @@ export async function invoke(
                 : [{ field: "body", value: body + "\n\n" + retryCheck }],
             }),
           },
-          ...(fixture === "multiple-publication-steps"
+          ...(fixture === "multiple-publication-steps" || fixture === "interrupted-publication"
             ? [
                 {
                   index: 1,
                   label: policyTitle,
-                  status: "pending",
+                  status: secondStepStatus,
                   source: policy,
                   field: "title",
+                  ...(secondStepStatus === "applied" && {
+                    verifiedChanges: [{ field: "title", value: "Guest checkout requirements" }],
+                  }),
                 },
               ]
             : []),

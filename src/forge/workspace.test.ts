@@ -1459,10 +1459,24 @@ describe("shared project workspace", () => {
     pageVersion++;
     pageBody = adf("Sign-in is optional. Retry the same order.");
     const updated = await send("previewProposal", { proposalId });
-    expect(updated.choices).toMatchObject([
-      { field: "title", available: false, hold: "evidence_changed" },
-      { field: "body", available: true },
-    ]);
+    expect(updated).toMatchObject({
+      branchName: "Checkout requirement as recorded",
+      choices: [
+        {
+          field: "title",
+          taskKey: "PAY-1",
+          available: false,
+          hold: "evidence_changed",
+          citations: [{
+            quote: "Sign-in is required.",
+            currentQuote: "Sign-in is optional.",
+            savedVersion: "1",
+            version: "3",
+          }],
+        },
+        { field: "body", available: true },
+      ],
+    });
     expect((await send("attention")).proposals[0].held).toBe(1);
     await expect(send("publishNext", { publicationId })).resolves.toMatchObject(
       { status: "source_changed" },

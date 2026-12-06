@@ -240,11 +240,10 @@ export function LiveWorkspace({
 
     return (
       <>
-        <PageTitle
-          title={opened.kind === "proposal" ? "Review proposal" : "Publication"}
-        />
+        {opened.kind === "publication" && <PageTitle title="Publication" />}
         {opened.kind === "proposal" ? (
           <WorkspaceProposalReview
+            standalone
             key={opened.id}
             id={opened.id}
             onBranch={async (id) => openRecord("branch", id)}
