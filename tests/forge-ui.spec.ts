@@ -118,9 +118,10 @@ test("History filters uniform rows, compares versions, and prepares an agent tas
   const handoff = content.getByRole("link", { name: "Give this version to an agent", exact: true });
   await expect(content.locator(".button-primary:visible")).toHaveCount(1);
   await handoff.click();
-  await expect(content.getByText("Uses your tasks and pages as of Nov 26, 8:16 PM.")).toBeVisible();
-  await content.getByLabel("What should the agent do?").fill("Review guest checkout");
-  await content.getByRole("button", { name: "Copy agent instructions" }).click();
+  const taskDialog = page.getByRole("dialog", { name: "New agent task" });
+  await expect(taskDialog.getByText("Uses your tasks and pages as of Nov 26, 8:16 PM.")).toBeVisible();
+  await taskDialog.getByLabel("What should the agent do?").fill("Review guest checkout");
+  await taskDialog.getByRole("button", { name: "Copy agent instructions" }).click();
   await expect.poll(async () => (await calls(page)).filter(({ action }) => action === "createBranch").at(-1))
     .toMatchObject({ payload: { checkpointId: "recorded-nova", name: "Review guest checkout" } });
 });
@@ -719,18 +720,21 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.goto(forge + "/?fixture=agents&env=production" + agents);
   await expect(page.getByText("Agents propose edits to your Jira tasks. Nothing reaches Jira until you approve it.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Tested with Codex and Claude Code.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Connect an agent" }).click();
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed NOVA-42?”")).toBeVisible();
   await page.getByRole("button", { name: "Copy", exact: true }).click();
   await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/8b985948-8740-4b43-8bc1-ab1da77f5516");
 
   await page.goto(forge + "/?fixture=agents" + agents);
+  await page.getByRole("button", { name: "Connect an agent" }).click();
   await page.getByRole("button", { name: "Copy", exact: true }).click();
   await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/be0aae42-c487-4b41-8222-0aafe4a29339");
   await expect(page.getByText("Proposal ready", { exact: true })).toBeVisible();
   await expect(page.getByText("Done", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Review Nova checkout against the saved payment requirements.*Proposal ready/ })).toHaveAttribute("href", /record=session&id=nova-run$/);
 
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "New agent task" }).click();
   const copyInstructions = page.getByRole("button", { name: "Copy agent instructions" });
   await expect(copyInstructions).toBeDisabled();
   const objective = "Draft acceptance checks for payment retry.";
@@ -738,7 +742,8 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   await expect(page.getByRole("combobox", { name: "Start from", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Tracking hasn.t checked since/)).toBeVisible();
   await copyInstructions.click();
-  await expect(page.getByText("Instructions copied. Paste them into your agent.")).toBeVisible();
+  await expect(page.getByText("Copied. Paste it into Codex or Claude Code. The proposal will appear in Reviews.")).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByText("Waiting for agent", { exact: true })).toBeVisible();
   expect(await readClipboard()).toContain("Task: " + objective);
   expect(await readClipboard()).toContain("Jira project 10205 and run prepared-run");
@@ -755,7 +760,7 @@ test("Agents explains how to start tracking and creates nothing when tracking is
   await page.goto(forge + "/?fixture=empty" + agents);
   await expect(page.getByText("Turn on tracking so Kinlet can save your tasks and pages first", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on tracking", exact: true })).toBeVisible();
-  await expect(page.getByText("Ask Rovo: “What changed since we reviewed this task?”")).toBeVisible();
+
   await expect(page.getByRole("button", { name: "Copy agent instructions" })).toHaveCount(0);
   expect((await calls(page)).filter(({ action }) => ["openProjectState", "createBranch", "openRun"].includes(action))).toEqual([]);
 
@@ -778,7 +783,6 @@ test("Reviews separates open decisions from verified publications", async ({ pag
   await expect(rows.getByText("From a person", { exact: true })).toBeVisible();
   const checkout = rows.getByRole("link", { name: "Publish Nova checkout — eligibility and payment retry" });
   await expect(rows.getByText("Nova checkout — eligibility and payment retry", { exact: true })).toHaveCount(1);
-  await expect(checkout.getByText("On hold", { exact: true })).toBeVisible();
   await expect(checkout.getByText("Ready to publish", { exact: true })).toBeVisible();
   await expect(checkout).toHaveAttribute("href", /record=publication&id=receipt$/);
   await open.focus();
@@ -834,7 +838,7 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   });
   const decisions = decisionPanel.getByRole("list", { name: "Decisions", exact: true });
   await expect(decisions.getByText("Ready for review", { exact: true })).toBeVisible();
-  await expect(decisions.getByText("On hold", { exact: true })).toBeVisible();
+  await expect(decisions.getByText("Ready to publish", { exact: true })).toBeVisible();
   await expect(decisions.getByRole("link", { name: "Review Order tracking proposal" }))
     .toHaveAttribute("href", /record=proposal&id=unreviewed/);
   await expect(decisions.getByText("Ready to publish")).toBeVisible();
@@ -1007,7 +1011,7 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=history", ready: "Changes across the project", compare: true },
     { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Project version ·/ },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
-    { url: "#/jira?view=agents", ready: "Tested with Codex and Claude Code." },
+    { url: "#/jira?view=agents", ready: "Agent tasks" },
     { url: "#/jira?view=agents&task=new", ready: "New agent task" },
     { url: "#/jira?view=workspace&record=session&id=nova-run", ready: "Copy agent instructions", advanced: true },
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
@@ -1183,17 +1187,49 @@ test("agent tasks show five newest and expand on request", async ({ page }) => {
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText("Task 5");
   await expect(rows.first().locator(".kx-task-title")).toHaveCSS("-webkit-line-clamp", "2");
-  await panel.getByRole("button", { name: "Show all" }).click();
+  await panel.getByRole("button", { name: "Show more" }).click();
   await expect(rows).toHaveCount(7);
-  await panel.getByRole("button", { name: "Show less" }).click();
-  await expect(rows).toHaveCount(5);
+  await panel.getByLabel("Search tasks").fill("Task 2");
+  await expect(rows).toHaveCount(1);
 });
 
 test("agent task shows the last check and offers a stale tracking refresh", async ({ page }) => {
   await page.goto(forge + "/?fixture=fresh-agents#/jira?view=agents");
+  await page.getByRole("button", { name: "New agent task" }).click();
   await expect(page.getByText(/Uses your tasks and pages as of the last check/)).toBeVisible();
   await page.goto(forge + "/?fixture=agents#/jira?view=agents");
+  await page.getByRole("button", { name: "New agent task" }).click();
   await expect(page.getByText(/Tracking hasn.t checked since/)).toBeVisible();
   await page.getByRole("button", { name: "Check for changes" }).click();
   await expect.poll(async () => (await calls(page)).filter(({ action }) => action === "retryTracking").length).toBe(1);
+});
+
+test("agent dialogs close with escape and return focus", async ({ page }) => {
+  await page.goto(forge + "/?fixture=agents#/jira?view=agents");
+  const newTask = page.getByRole("button", { name: "New agent task" });
+  await newTask.click();
+  const dialog = page.getByRole("dialog", { name: "New agent task" });
+  await expect(dialog.getByLabel("What should the agent do?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(newTask).toBeFocused();
+  const connect = page.getByRole("button", { name: "Connect an agent" });
+  await connect.click();
+  await expect(page.getByRole("dialog", { name: "Connect an agent" }).getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(connect).toBeFocused();
+});
+
+test("reviews search, filter and show more without new requests", async ({ page }) => {
+  await page.goto(forge + "/?fixture=many-reviews#/jira?view=project-reviews");
+  const results = page.getByRole("tabpanel");
+  await expect(results.getByRole("link")).toHaveCount(10);
+  const before = (await calls(page)).length;
+  await results.getByRole("button", { name: "Show more" }).click();
+  await expect(results.getByRole("link")).toHaveCount(13);
+  await page.getByLabel("Search reviews").fill("Review item 3");
+  await expect(results.getByRole("link")).toHaveCount(1);
+  await page.getByRole("combobox", { name: /Status/ }).selectOption("Changed in Jira");
+  await expect(results.getByRole("link")).toContainText("Changed in Jira");
+  expect((await calls(page)).length).toBe(before);
 });

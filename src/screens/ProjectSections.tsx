@@ -12,7 +12,7 @@ import {
   SquareCheck,
 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Button, PageTitle, ProviderIcon } from "../components/ui";
+import { Button, Dialog, PageTitle, ProviderIcon } from "../components/ui";
 import {
   ActionLink,
   Empty,
@@ -66,6 +66,7 @@ type WorkspaceSummary = {
 type HistoryPage = {
   checkpoints: CheckpointSummary[];
   next: { at: string; id: string } | null;
+  hidden?: number;
 };
 type TrackingStatus = {
   enabled: boolean;
@@ -540,6 +541,9 @@ function HistoryView({
             ))}
           </div>
         )}
+        {!approvalReasons && !!history?.hidden && (
+          <p className="kx-meta">{history.hidden} changes to tasks or pages you can't open are hidden.</p>
+        )}
         {!compact && !approvalReasons && history?.next && (
           <Button
             disabled={!!busy}
@@ -551,6 +555,7 @@ function HistoryView({
                 );
                 setHistory({
                   checkpoints: [...history.checkpoints, ...page.checkpoints],
+                  hidden: (history.hidden ?? 0) + (page.hidden ?? 0),
                   next: page.next,
                 });
               })
@@ -572,6 +577,7 @@ type ReviewAttention = {
     createdAt: string;
     held?: number;
     ready?: number;
+    conflicts?: number;
     fromAgent?: boolean;
   }>;
   publications: WorkspaceSummary["publications"];
@@ -649,9 +655,10 @@ function pendingDecisions(data: ReviewAttention | undefined): DecisionRow[] {
     const proposal = proposals.get(id);
     const receipt = receipts.get(id);
     const states: DecisionRow["statuses"] = [];
-    if (!receipt && (proposal?.ready || !proposal?.held))
+    if (!receipt && (proposal?.ready || (!proposal?.held && !proposal?.conflicts)))
       states.push({ text: proposal?.ready ? proposal.ready + " ready for review" : "Ready for review", tone: "success" });
     if (proposal?.held) states.push({ text: "On hold", tone: "warning" });
+    if (proposal?.conflicts) states.push({ text: "Changed in Jira", tone: "warning" });
     const next = priority(receipt?.steps);
     if (receipt) states.push({
       text: next === 2 ? "Check Jira" : next === 1 ? "Ready to publish" : "Needs another review",
@@ -695,13 +702,13 @@ function DecisionList({ rows, label }: { rows: DecisionRow[]; label?: string }) 
   return (
     <ul className="kx-list" aria-label={label}>
       {rows.map(({ id, name, at, fromAgent, to, action, statuses }) => (
-        <ProjectRow key={id} to={to} action={action} label={action + " " + name}>
+        <ProjectRow key={id} to={to} action={action} label={action + " " + name} iconOnly>
           <div className="kx-row-body">
             <strong className="kx-row-title">{name}</strong>
             <p className="kx-overview-meta">
               {fromAgent !== undefined && <span>{fromAgent ? "From an agent" : "From a person"}</span>}
               <RelativeProjectTime at={at} />
-              {statuses.map(({ text, tone }) => <Status key={text} tone={tone}>{text}</Status>)}
+              {statuses.length > 0 && <Status tone={statuses.at(-1)!.tone}>{statuses.at(-1)!.text}</Status>}
             </p>
           </div>
         </ProjectRow>
@@ -741,6 +748,9 @@ function ReviewList({
   attention: ReviewAttentionState;
 }) {
   const [active, setActive] = useState<"review" | "published">("review");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [limit, setLimit] = useState(10);
   const tabId = useId();
   const proposals = new Map(workspace.proposals.map((proposal) => [proposal.id, proposal]));
   const published: DecisionRow[] = workspace.publications.filter(({ steps }) =>
@@ -751,13 +761,19 @@ function ReviewList({
       id: receipt.id,
       fromAgent: proposal?.branchId ? Boolean(proposal.runId) : undefined,
       name: proposal?.name ?? "Approved edits",
-      at: proposal?.createdAt ?? receipt.approvedAt,
+      at: receipt.approvedAt,
       to: recordLink("publication", receipt.id),
       action: "Review",
       statuses: [{ text: "Published", tone: "success" }],
     };
   });
-  const rows = active === "review" ? attention.decisions : published;
+  const allRows = active === "review" ? attention.decisions : published;
+  const rows = [...allRows].sort((a, b) => b.at.localeCompare(a.at)).filter((row) => {
+    if (!row.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())) return false;
+    if (filter === "All") return true;
+    if (active === "published") return Date.now() - Date.parse(row.at) <= (filter === "Last 7 days" ? 7 : 30) * 86400000;
+    return row.statuses.some(({ text }) => text === filter || (filter === "Ready for review" && text.endsWith("ready for review")));
+  });
 
   return (
     <div className="kx-panel">
@@ -766,13 +782,15 @@ function ReviewList({
           <Button key={tab} id={tabId + "-" + tab} role="tab"
             variant={active === tab ? "secondary" : "ghost"}
             aria-selected={active === tab} aria-controls={tabId + "-results"}
-            tabIndex={active === tab ? 0 : -1} onClick={() => setActive(tab)}
+            tabIndex={active === tab ? 0 : -1} onClick={() => { setActive(tab); setFilter("All"); setLimit(10); }}
             onKeyDown={(event) => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
               const next = event.key === "Home" ? "review" : event.key === "End" ? "published"
                 : tab === "review" ? "published" : "review";
               setActive(next);
+              setFilter("All");
+              setLimit(10);
               document.getElementById(tabId + "-" + next)?.focus();
             }}
           >
@@ -780,6 +798,12 @@ function ReviewList({
           </Button>
         ))}
       </div>
+      {allRows.length > 5 && <div className="kx-filters">
+        <label>Search reviews<input value={search} onChange={(e) => { setSearch(e.target.value); setLimit(10); }} /></label>
+        <label>Status<select value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(10); }}>
+          {(active === "review" ? ["All", "Ready for review", "On hold", "Ready to publish", "Changed in Jira"] : ["All", "Last 7 days", "Last 30 days"]).map((item) => <option key={item}>{item}</option>)}
+        </select></label>
+      </div>}
       <div id={tabId + "-results"} role="tabpanel" aria-labelledby={tabId + "-" + active} tabIndex={0}>
         {active === "review" && attention.failure ? (
           <Feedback kind="error">
@@ -789,7 +813,10 @@ function ReviewList({
         ) : active === "review" && !attention.data ? (
           <Feedback kind="loading">Checking proposals…</Feedback>
         ) : rows.length ? (
-          <DecisionList rows={rows} />
+          <><DecisionList rows={rows.slice(0, limit)} />
+          {rows.length > limit && <Button variant="ghost" onClick={() => setLimit((n) => n + 10)}>Show more</Button>}</>
+        ) : allRows.length ? (
+          <p className="kx-meta">No matching reviews.</p>
         ) : active === "published" ? (
           <p className="kx-meta">No published edits yet.</p>
         ) : workspace.proposals.length ? (
@@ -878,9 +905,11 @@ export function ProjectSections({
 function NewAgentTask({
   workspace,
   onPrepared,
+  onClose,
 }: {
   workspace: WorkspaceSummary;
   onPrepared: () => void;
+  onClose: () => void;
 }) {
   const [params] = useSearchParams();
   const selectedId = params.get("version");
@@ -974,8 +1003,10 @@ function NewAgentTask({
 
   const selectionError = selection && selection.id === selectedId ? selection.error : undefined;
   return (
-    <Panel title="New agent task">
-      {versionDate ? (
+    <div>
+      {copied ? (
+        <><p>Copied. Paste it into Codex or Claude Code. The proposal will appear in Reviews.</p><Button onClick={onClose}>Done</Button></>
+      ) : versionDate ? (
         <form className="workspace-form" onSubmit={prepare}>
           <label>
             What should the agent do?
@@ -1028,7 +1059,7 @@ function NewAgentTask({
       ) : (
         <p>A project admin needs to turn on tracking first.</p>
       )}
-    </Panel>
+    </div>
   );
 }
 
@@ -1198,7 +1229,25 @@ function ConnectedSection({
   exampleWorkKept?: ExampleWorkKept;
 }) {
   const summary = useWorkspace(section === "agents");
-  const [showAllTasks, setShowAllTasks] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [dialog, setDialog] = useState<"task" | "connect" | null>(
+    params.get("task") === "new" ? "task" : params.get("connect") === "1" ? "connect" : null,
+  );
+  useEffect(() => {
+    if (params.get("task") === "new") setDialog("task");
+    else if (params.get("connect") === "1") setDialog("connect");
+  }, [params]);
+  const [taskSearch, setTaskSearch] = useState("");
+  const [taskFilter, setTaskFilter] = useState("All");
+  const [taskLimit, setTaskLimit] = useState(5);
+  const closeDialog = () => {
+    setDialog(null);
+    if (params.has("task") || params.has("connect") || params.has("version")) {
+      const next = new URLSearchParams(params);
+      next.delete("task"); next.delete("connect"); next.delete("version");
+      setParams(next, { replace: true });
+    }
+  };
   if (section === "overview")
     return <ProjectOverview workspace={summary} attention={attention} exampleWorkKept={exampleWorkKept} />;
 
@@ -1223,48 +1272,53 @@ function ConnectedSection({
       </>
     );
 
-  if (section === "agents")
+  if (section === "agents") {
+    const tasks = workspace.runs.map((run) => {
+      const proposal = workspace.proposals.find(({ runId }) => runId === run.id);
+      return { run, status: proposal?.done ? "Done" : proposal ? "Proposal ready" : "Waiting for agent" };
+    }).sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt));
+    const filtered = tasks.filter(({ run, status }) =>
+      (run.objective ?? "Agent task unavailable").toLocaleLowerCase().includes(taskSearch.toLocaleLowerCase()) &&
+      (taskFilter === "All" || status === taskFilter),
+    );
     return (
       <>
-        <PageTitle
-          title="Agents"
+        <PageTitle title="Agents"
           description="Agents propose edits to your Jira tasks. Nothing reaches Jira until you approve it."
+          actions={<><Button variant="primary" onClick={() => setDialog("task")}>New agent task</Button>
+            <Button onClick={() => setDialog("connect")}>Connect an agent</Button></>}
         />
-        <ConnectionPanel address={workspace.mcpAddress} />
-        <NewAgentTask workspace={workspace} onPrepared={retry} />
+        {!tasks.length && <ConnectionPanel address={workspace.mcpAddress} />}
         <Panel title="Agent tasks">
-          {workspace.runs.length ? (
-            <ul className="kx-list">
-              {[...workspace.runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, showAllTasks ? undefined : 5).map((run) => {
-                const proposal = workspace.proposals.find(({ runId }) => runId === run.id);
-                return (
-                  <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task" iconOnly>
-                    <div className="kx-row-body">
-                      <strong className="kx-row-title kx-task-title">
-                        {run.objective ?? "Agent task unavailable"}
-                      </strong>
-                      <p className="kx-overview-meta">
-                        <RelativeProjectTime at={run.createdAt} />
-                        <Status tone={proposal?.done ? "success" : proposal ? "info" : "neutral"}>
-                          {proposal?.done ? "Done" : proposal ? "Proposal ready" : "Waiting for agent"}
-                        </Status>
-                      </p>
-                    </div>
-                  </ProjectRow>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="kx-meta">No agent tasks yet.</p>
-          )}
-          {workspace.runs.length > 5 && (
-            <Button variant="ghost" onClick={() => setShowAllTasks((value) => !value)}>
-              {showAllTasks ? "Show less" : "Show all"}
-            </Button>
-          )}
+          {tasks.length > 5 && <div className="kx-filters">
+            <label>Search tasks<input value={taskSearch} onChange={(e) => { setTaskSearch(e.target.value); setTaskLimit(5); }} /></label>
+            <label>Status<select value={taskFilter} onChange={(e) => { setTaskFilter(e.target.value); setTaskLimit(5); }}>
+              {["All", "Waiting for agent", "Proposal ready", "Done"].map((item) => <option key={item}>{item}</option>)}
+            </select></label>
+          </div>}
+          {filtered.length ? <ul className="kx-list">
+            {filtered.slice(0, taskLimit).map(({ run, status }) => (
+              <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task" iconOnly>
+                <div className="kx-row-body">
+                  <strong className="kx-row-title kx-task-title">{run.objective ?? "Agent task unavailable"}</strong>
+                  <p className="kx-overview-meta"><RelativeProjectTime at={run.createdAt} />
+                    <Status tone={status === "Done" ? "success" : status === "Proposal ready" ? "info" : "neutral"}>{status}</Status>
+                  </p>
+                </div>
+              </ProjectRow>
+            ))}
+          </ul> : <p className="kx-meta">{tasks.length ? "No matching tasks." : "No agent tasks yet."}</p>}
+          {filtered.length > taskLimit && <Button variant="ghost" onClick={() => setTaskLimit((n) => n + 5)}>Show more</Button>}
         </Panel>
+        {dialog === "task" && <Dialog title="New agent task" onClose={closeDialog}>
+          <NewAgentTask workspace={workspace} onPrepared={retry} onClose={closeDialog} />
+        </Dialog>}
+        {dialog === "connect" && <Dialog title="Connect an agent" onClose={closeDialog}>
+          <ConnectionPanel address={workspace.mcpAddress} showRovo />
+        </Dialog>}
       </>
     );
+  }
 
   if (section === "project-reviews")
     return (
@@ -1287,7 +1341,7 @@ function ConnectedSection({
   );
 }
 
-function ConnectionPanel({ address }: { address?: string }) {
+function ConnectionPanel({ address, showRovo = false }: { address?: string; showRovo?: boolean }) {
   const [params] = useSearchParams();
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1316,8 +1370,7 @@ function ConnectionPanel({ address }: { address?: string }) {
 
   return (
     <div ref={panel} tabIndex={-1}>
-    <Panel title="Connect an agent" className="kx-connect-agent">
-      <p>Tested with Codex and Claude Code.</p>
+    <Panel className="kx-connect-agent">
       <ol className="kx-agent-setup">
         <li>
           Ask a site admin to open Atlassian Administration → Apps → Sites → your site
@@ -1341,10 +1394,10 @@ function ConnectionPanel({ address }: { address?: string }) {
         </li>
         <li>Sign in with Atlassian and choose this site.</li>
       </ol>
-      <div className="kx-meta">
+      {showRovo && <div className="kx-meta">
         <ProviderIcon provider="Rovo" size={22} />
         <span>Ask Rovo: “What changed since we reviewed {recentTaskKey ?? "this task"}?”</span>
-      </div>
+      </div>}
     </Panel>
     </div>
   );

@@ -1,5 +1,5 @@
 import sql, { migrationRunner, type UpdateQueryResponse } from "@forge/sql";
-import type { Branch, Checkpoint, SourceRef, WorkspacePublication } from "../domain/workspace";
+import type { Branch, Checkpoint, Observation, SourceRef, WorkspacePublication } from "../domain/workspace";
 
 export type WorkspaceRow<T> = {
   id: string;
@@ -245,6 +245,14 @@ export function projectStore(project: string) {
         .bindParams(project, kind, group)
         .execute();
       return rows.map(decode<T>);
+    },
+    async observationsById(ids: string[]) {
+      if (!ids.length) return [];
+      const placeholders = ids.map(() => "?").join(", ");
+      const { rows } = await sql.prepare<SqlRow>(
+        "SELECT id, group_id, seq, payload FROM kinlet_workspace WHERE project_id = ? AND kind = 'observation' AND id IN (" + placeholders + ")",
+      ).bindParams(project, ...ids).execute();
+      return rows.map(decode<Observation>);
     },
     async checkpointsById(ids: string[]) {
       if (!ids.length) return [];

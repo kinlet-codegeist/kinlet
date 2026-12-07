@@ -339,6 +339,11 @@ export async function invoke(
           ? []
           : [
               { id: "proposal", name: proposalName, createdAt: at, held: 1, ready: 1, fromAgent: true },
+              ...(fixture === "many-reviews" ? Array.from({ length: 12 }, (_, i) => ({
+                id: "review-" + i, name: "Review item " + i,
+                createdAt: new Date(Date.parse(at) + i * 60000).toISOString(),
+                ...(i === 3 ? { conflicts: 1 } : { ready: 1 }),
+              })) : []),
               ...(fixture === "overview-attention"
                 ? [
                     {
@@ -417,6 +422,7 @@ export async function invoke(
       return { enabled: false };
     case "checkpointHistory":
       return {
+        ...(fixture === "unreadable-history" && { hidden: 1 }),
         checkpoints: fixture === "overview-attention"
           ? [milestone, automatic, older, ...[1, 2, 3].map((n) => ({
               ...older,

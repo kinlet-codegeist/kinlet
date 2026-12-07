@@ -847,6 +847,7 @@ export async function openWorkspaceReviews(actor: Actor) {
     const ready = choices.filter(
       ({ available, conflict, id }) => available && !conflict && !resolved?.has(id),
     ).length;
+    const conflicts = choices.filter(({ conflict, id }) => conflict && !resolved?.has(id)).length;
     visible.push({
       id: data.id,
       name: access.every(Boolean) ? data.name : "Review proposal",
@@ -854,6 +855,7 @@ export async function openWorkspaceReviews(actor: Actor) {
       ...(access.every(Boolean) && data.runId && { fromAgent: true }),
       ...(held > 0 && { held }),
       ...(ready > 0 && { ready }),
+      ...(conflicts > 0 && { conflicts }),
     });
   }
   return {

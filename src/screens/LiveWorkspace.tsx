@@ -1286,7 +1286,7 @@ function Version({
             ? "This item was too large to save."
             : observation.status === "pending"
               ? "This version is still being saved."
-              : "Source unavailable."}
+              : "You can\'t open this task or page."}
         </p>
       )}
     </article>

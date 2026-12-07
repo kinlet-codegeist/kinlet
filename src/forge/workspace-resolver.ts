@@ -233,34 +233,35 @@ command("workspace.checkpointHistory", async (actor, payload) => {
     "checkpoint",
     cursor as { at: string; id: string } | undefined,
   );
-  const summaries = page.entries.map(({ data }) => checkpointSummary(data));
-  await forEachBatch(
-    page.entries.map(({ data }, index) => ({ data, index })),
-    async ({ data, index }) => {
-      if (!automaticCapture(data)) return;
-      const source = data.sources[0];
-      summaries[index].activitySource = { kind: source.kind };
-      if (!(await canReadSource(actor.client, actor.project, source))) {
-        summaries[index].name = `${data.name} · Source unavailable`;
-        return;
-      }
-      const saved = await actor.store.get<Observation>(
-        "observation",
-        observationId(data.id, source),
-      );
-      if (saved?.data.status === "captured") {
-        const { title, key } = saved.data.version;
-        summaries[index].name = `${title} (${key})`;
-        summaries[index].activitySource = {
-          kind: source.kind,
-          title,
-          taskKey: source.kind === "jira" ? key : undefined,
-        };
-      }
-    },
+  const automatic = page.entries.filter(({ data }) => automaticCapture(data));
+  const saved = await actor.store.observationsById(
+    automatic.map(({ data }) => observationId(data.id, data.sources[0])),
   );
+  const observations = new Map(saved.map(({ id, data }) => [id, data]));
+  const read = sourceAccess(actor);
+  const visible = new Array<boolean>(page.entries.length).fill(true);
+  const summaries = page.entries.map(({ data }) => checkpointSummary(data));
+  await forEachBatch(page.entries.map(({ data }, index) => ({ data, index })), async ({ data, index }) => {
+    const access = await Promise.all(data.sources.map(read));
+    if (access.some((allowed) => !allowed)) {
+      visible[index] = false;
+      return;
+    }
+    if (!automaticCapture(data)) return;
+    const source = data.sources[0];
+    const savedVersion = observations.get(observationId(data.id, source));
+    summaries[index].activitySource = { kind: source.kind };
+    if (savedVersion?.status === "captured") {
+      const { title, key } = savedVersion.version;
+      summaries[index].name = title + " (" + key + ")";
+      summaries[index].activitySource = {
+        kind: source.kind, title, taskKey: source.kind === "jira" ? key : undefined,
+      };
+    }
+  });
   return {
-    checkpoints: summaries,
+    checkpoints: summaries.filter((_, index) => visible[index]),
+    hidden: visible.filter((allowed) => !allowed).length,
     next: page.next,
   };
 });

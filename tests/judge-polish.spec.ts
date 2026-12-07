@@ -19,12 +19,13 @@ const screens = [
   ["?fixture=shared-evidence" + proposal, "Shared requirements"],
   ["?fixture=repair-verified" + proposal, "Published fixes"],
   [fix, "Fix title · NOVA-6"],
-  ["?fixture=agents#/jira?view=agents", "Tested with Codex and Claude Code."],
+  ["?fixture=agents#/jira?view=agents", "Agent tasks"],
   ["#/jira?view=workspace&record=session&id=nova-run", "Give this task to your agent"],
   ["#/jira?view=workspace&record=branch&id=nova-branch", "Draft"],
   ["?fixture=empty#/jira?view=agents&task=new", "Turn on tracking so Kinlet can save your tasks and pages first"],
   ["?fixture=member#/jira?view=agents&task=new", "A project admin needs to turn on tracking first."],
   ["#/jira?view=history", "Checkout sign-off"],
+  ["?fixture=unreadable-history#/jira?view=history", "1 changes to tasks or pages you can't open are hidden."],
   ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", /Project version ·/],
   ["#/jira?view=settings", "Check for changes"],
   ["?fixture=member#/jira?view=settings", "A project admin can change these settings."],
@@ -79,14 +80,12 @@ async function inspect(page: Page) {
     }
     for (const list of shell.querySelectorAll("ul, ol")) {
       if (ignored(list)) continue;
-      const seen = new Set<string>();
-      for (const row of list.querySelectorAll(":scope > li")) {
+        for (const row of list.querySelectorAll(":scope > li")) {
         const action = row.querySelector(".kx-row-action");
         if (!action || !action.getClientRects().length) continue;
         const label = action.textContent?.trim();
-        if (!label || label === "Review" || label === "Publish") continue;
-        if (seen.has(label)) failures.add("Repeated row action: " + label);
-        seen.add(label);
+        if (!label) continue;
+        failures.add("Text row action: " + label);
       }
     }
     return [...failures];

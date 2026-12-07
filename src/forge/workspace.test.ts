@@ -2692,3 +2692,24 @@ it("loads older agent-task versions in a single project-scoped query", async () 
   expect(result.runs).toEqual(expect.arrayContaining(tasks.slice(0, 3).map((task) => expect.objectContaining(task))));
   expect(result.runs.find(({ id }: { id: string }) => id === tasks[3].id)).not.toHaveProperty("objective");
 });
+
+it("batches history observations and hides entries without access", async () => {
+  const actor = await authorizeProject("99", "reviewer");
+  await captureAutomaticSource(actor, { kind: "jira", id: ticket.id });
+  const baseline = fixture.sqlRequests;
+  const first = await send("checkpointHistory");
+  const requests = fixture.sqlRequests - baseline;
+  expect(first.checkpoints).toHaveLength(1);
+
+  pageVersion = 1;
+  await captureAutomaticSource(actor, page);
+  pageVersion = 2;
+  await captureAutomaticSource(actor, page);
+  allowedPage = false;
+  const before = fixture.sqlRequests;
+  const result = await send("checkpointHistory");
+  expect(fixture.sqlRequests - before).toBe(requests);
+  expect(result.checkpoints).toHaveLength(1);
+  expect(result.hidden).toBe(2);
+  expect(JSON.stringify(result)).not.toContain(pageTitle);
+});
