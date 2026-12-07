@@ -4,18 +4,17 @@ import { ErrorNotice, failureNotice, projectError, type UiError } from "../compo
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
   Bot,
   Clock3,
+  Copy,
   FileText,
   GitBranch,
   History,
   Layers3,
   SquareCheck,
-  Waypoints,
 } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Button, PageTitle } from "../components/ui";
+import { Link, useNavigate } from "react-router-dom";
+import { Button, PageTitle, ProviderIcon } from "../components/ui";
 import {
   ActionLink,
   Empty,
@@ -28,7 +27,7 @@ import {
   countLabel,
   recordLink,
 } from "../components/ProjectUI";
-import { WorkspaceDecisionSearch } from "../components/WorkspaceWork";
+import { codexInstructions, WorkspaceDecisionSearch } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
 import type {
   Branch,
@@ -42,6 +41,7 @@ import { LiveWorkspace } from "./LiveWorkspace";
 
 type WorkspaceSummary = {
   canManage: boolean;
+  mcpAddress?: string;
   workKept: { reviewed: number; published: number; fixed: number };
   scope: Scope | null;
   checkpoints: CheckpointSummary[];
@@ -53,6 +53,7 @@ type WorkspaceSummary = {
     createdAt: string;
     branchId?: string;
     runId?: string;
+    done?: boolean;
   }>;
   publications: Array<{
     id: string;
@@ -931,62 +932,99 @@ export function ProjectSections({
   return <ConnectedSection key={section} section={section} attention={attention} exampleWorkKept={exampleWorkKept} />;
 }
 
-function AgentTaskPicker({ branches }: { branches: Branch[] }) {
-  const [search, setSearch] = useSearchParams();
+function NewAgentTask({
+  branches,
+  onPrepared,
+}: {
+  branches: Branch[];
+  onPrepared: () => void;
+}) {
   const [branchId, setBranchId] = useState("");
-  const selecting = search.get("task") === "new";
-  const selected = branches.find((branch) => branch.id === branchId);
-  return (
-    <Panel
-      title={
-        <>
-          <Bot size={19} aria-hidden="true" /> Prepare a task
-        </>
+  const [objective, setObjective] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<UiError>();
+  const [clipboardTask, setClipboardTask] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const pending = useRef<{ input: string; requestId: string; taskId?: string }>(null);
+  const branch = branches.find(({ id }) => id === branchId);
+
+  async function prepare(event: FormEvent) {
+    event.preventDefault();
+    const task = objective.trim();
+    if (!branch || !task || busy) return;
+    setBusy(true);
+    setError(undefined);
+    setClipboardTask(undefined);
+    setCopied(false);
+    const input = JSON.stringify([branch.id, branch.revision, task]);
+    if (pending.current?.input !== input)
+      pending.current = { input, requestId: crypto.randomUUID() };
+    const request = pending.current;
+    try {
+      if (!request.taskId) {
+        const { id } = await workspaceRequest<{ id: string }>("openRun", {
+          branchId: branch.id,
+          expectedRevision: branch.revision,
+          requestId: request.requestId,
+          objective: task,
+        });
+        request.taskId = id;
+        onPrepared();
       }
-    >
-      {!selecting ? (
-        <Button
-          variant="primary"
-          onClick={() => setSearch({ view: "agents", task: "new" })}
-        >
-          New agent task
-        </Button>
-      ) : branches.length ? (
-        <>
-          <label className="live-select kx-source-select">
-            Branch
-            <select
-              autoFocus
-              value={branchId}
-              onChange={(event) => setBranchId(event.target.value)}
-            >
+      try {
+        await navigator.clipboard.writeText(codexInstructions(request.taskId, task));
+        setCopied(true);
+        setBranchId("");
+        setObjective("");
+        pending.current = null;
+      } catch {
+        setClipboardTask(request.taskId);
+      }
+    } catch (reason) {
+      setError(projectError(reason, "prepare this agent task"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="New agent task">
+      {branches.length ? (
+        <form className="workspace-form" onSubmit={prepare}>
+          <label>
+            Start from
+            <select required disabled={busy} value={branchId}
+              onChange={(event) => setBranchId(event.target.value)}>
               <option value="">Choose a branch</option>
-              {branches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
+              {branches.map(({ id, name }) => (
+                <option key={id} value={id}>{name}</option>
               ))}
             </select>
           </label>
-          {selected && (
-            <ActionLink
-              primary
-              to={recordLink("branch", selected.id) + "&action=agent"}
-            >
-              Describe the task
-            </ActionLink>
+          <label>
+            What should the agent do?
+            <textarea required disabled={busy} maxLength={1000} rows={3}
+              placeholder="Draft acceptance checks for payment retry."
+              value={objective} onChange={(event) => setObjective(event.target.value)} />
+          </label>
+          <Button type="submit" variant="primary" disabled={busy || !branch || !objective.trim()}>
+            {busy ? "Preparing…" : "Copy instructions for Codex"}
+          </Button>
+          {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
+          {clipboardTask && (
+            <Feedback kind="error">
+              Couldn’t copy the instructions.{" "}
+              <Link className="text-link" to={recordLink("session", clipboardTask)}>
+                Open the agent task
+              </Link>{" "}
+              to copy them.
+            </Feedback>
           )}
-        </>
+          {copied && <Feedback kind="success">Instructions copied. Paste them into Codex.</Feedback>}
+        </form>
       ) : (
-        <Empty
-          title="Create a branch first"
-          action={
-            <ActionLink primary to={routes.history}>
-              Open History
-            </ActionLink>
-          }
-        >
-          Choose a starting version for Codex in History.
+        <Empty title="Create a branch first" action={<ActionLink primary to={routes.history}>Open History</ActionLink>}>
+          Choose a saved version to start from.
         </Empty>
       )}
     </Panel>
@@ -1128,7 +1166,7 @@ function ProjectOverview({
             <p>
               {countLabel(workKept.published, "edit published", "edits published")} · {countLabel(workKept.fixed, "held edit fixed and published", "held edits fixed and published")}
             </p>
-            <p className="kx-meta">Recent reviews you can access. Rejected edits aren't recorded.</p>
+            <p className="kx-meta">Recent reviews you can access.</p>
           </Panel>
         ) : example}
         {status || tracking.error ? (
@@ -1247,52 +1285,39 @@ function ConnectedSection({
       <>
         <PageTitle
           title="Agents"
-          description="Give Codex a task and the saved project sources it needs."
+          description="Give an agent a saved version of your project. It proposes edits for you to approve."
         />
-        <div className="kx-columns">
-          <AgentTaskPicker branches={workspace.branches} />
-          <ConnectionPanel />
-        </div>
+        <ConnectionPanel address={workspace.mcpAddress} />
+        <NewAgentTask branches={workspace.branches} onPrepared={retry} />
         <Panel title="Agent tasks">
           {workspace.runs.length ? (
             <ul className="kx-list">
               {workspace.runs.map((run) => {
-                const proposal = workspace.proposals.find(
-                  (entry) => entry.runId === run.id,
-                );
+                const proposal = workspace.proposals.find(({ runId }) => runId === run.id);
                 return (
                   <li key={run.id}>
                     <div className="kx-row-body">
-                      <Link
-                        className="kx-row-title"
-                        to={recordLink("session", run.id)}
-                      >
-                        {workspace.branches.find(
-                          (branch) => branch.id === run.branchId,
-                        )?.name ?? "Codex task"}
+                      <Link className="kx-row-title" to={recordLink("session", run.id)}>
+                        {workspace.branches.find(({ id }) => id === run.branchId)?.name ?? "Agent task"}
                       </Link>
-                      <time className="kx-meta" dateTime={run.createdAt}>
-                        {projectDate(run.createdAt)}
-                      </time>
+                      <p className="kx-overview-meta">
+                        <RelativeProjectTime at={run.createdAt} />
+                        <Status tone={proposal?.done ? "success" : proposal ? "info" : "neutral"}>
+                          {proposal?.done ? "Done" : proposal ? "Proposal ready" : "Waiting for agent"}
+                        </Status>
+                      </p>
                     </div>
-                    {proposal ? (
-                      <Link
-                        className="text-link"
-                        to={recordLink("proposal", proposal.id)}
-                      >
-                        Open submitted proposal
+                    {proposal && (
+                      <Link className="button button-small button-secondary" to={recordLink("proposal", proposal.id)}>
+                        {proposal.done ? "View proposal" : "Review"}
                       </Link>
-                    ) : (
-                      <Status>Task prepared</Status>
                     )}
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <Empty title="No agent tasks yet">
-              Prepare a task from a branch to see it here.
-            </Empty>
+            <p className="kx-meta">No agent tasks yet.</p>
           )}
         </Panel>
       </>
@@ -1343,7 +1368,7 @@ function ConnectedSection({
         description="Manage tracking, project sources, and how your team uses Kinlet."
       />
       <Tracking canManage={workspace.canManage} />
-      <ConnectionPanel />
+      <ConnectionPanel address={workspace.mcpAddress} />
       <Panel title="Access">
         <p>
           {workspace.canManage
@@ -1360,40 +1385,48 @@ function ConnectedSection({
   );
 }
 
-function ConnectionPanel() {
+function ConnectionPanel({ address }: { address?: string }) {
+  const [clipboard, setClipboard] = useState<"copied" | "failed">();
+  async function copyAddress() {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setClipboard("copied");
+    } catch {
+      setClipboard("failed");
+    }
+  }
+
   return (
-    <Panel
-      title={
-        <>
-          <Waypoints size={18} aria-hidden="true" /> Agent connections
-        </>
-      }
-    >
-      <p>Connect Kinlet to Codex through Atlassian MCP.</p>
-      <details className="kx-disclosure">
-        <summary>Set up MCP</summary>
-        <ol className="kx-steps">
-          <li>
-            Add Kinlet’s MCP server using the URL supplied by your Jira
-            administrator.
-          </li>
-          <li>
-            In Atlassian’s consent screen select the site for{" "}
-            {runtime.projectKey ?? "this project"}.
-          </li>
-        </ol>
-        <a
-          className="text-link"
-          href="https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/#connect-tools-to-third-party-ai-clients-preview"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Atlassian MCP setup <ArrowUpRight size={14} aria-hidden="true" />
-        </a>
-        <p className="kx-meta">
-          Rovo can read saved Kinlet decisions through its Jira agent.
-        </p>
-      </details>
+    <Panel title="Connect an agent">
+      <p>Tested with Codex.</p>
+      <ol className="kx-agent-setup">
+        <li>
+          Ask a site admin to open Atlassian Administration → Apps → Sites → your site
+          → Connected apps → Kinlet and turn on the tools.
+        </li>
+        <li>
+          Add this MCP server to your agent.
+          {address ? (
+            <div className="kx-agent-address">
+              <code>{address}</code>
+              <Button size="small" onClick={copyAddress}>
+                <Copy size={14} aria-hidden="true" /> Copy
+              </Button>
+            </div>
+          ) : (
+            <p className="kx-meta">The connection address is unavailable for this installation.</p>
+          )}
+          {clipboard && <p className="kx-meta" role="status">
+            {clipboard === "copied" ? "Address copied." : "Couldn’t copy the address. Select it above to copy it."}
+          </p>}
+        </li>
+        <li>Sign in with Atlassian and choose this site.</li>
+      </ol>
+      <div className="kx-meta">
+        <ProviderIcon provider="Rovo" size={22} />
+        <span>Ask Rovo: “What changed since we reviewed NOVA-6?”</span>
+      </div>
     </Panel>
   );
 }

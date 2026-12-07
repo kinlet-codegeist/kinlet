@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handler } from "./workspace-api";
 import { authorizeProject } from "./workspace-resolver";
+import { submitWorkspaceProposal } from "./workspace-publication";
 import * as workspaceStore from "./workspace-store";
 import { captureAutomaticSource } from "./workspace-tracking-capture";
 import {
@@ -1321,13 +1322,19 @@ describe("shared project workspace", () => {
         },
       },
     });
+    const { id: runId } = await send("openRun", {
+      branchId,
+      expectedRevision: 1,
+      requestId: crypto.randomUUID(),
+      objective: "Review the checkout requirements",
+    });
     const proposalId = crypto.randomUUID();
-    await send("submitProposal", {
+    await submitWorkspaceProposal(await authorizeProject("99", "reviewer"), {
       branchId,
       expectedRevision: 1,
       requestId: proposalId,
       name: "Checkout acceptance",
-    });
+    }, runId);
     pageVersion++;
     pageBody = adf("Sign-in is optional. Retry the same order.");
     const { choices } = await send("previewProposal", { proposalId });
@@ -1406,10 +1413,9 @@ describe("shared project workspace", () => {
       "Verify guest checkout",
     );
     const summaryReads = fixture.sqlRequests;
-    expect((await send("load")).workKept).toEqual({
-      reviewed: 2,
-      published: 1,
-      fixed: 0,
+    expect(await send("load")).toMatchObject({
+      workKept: { reviewed: 2, published: 1, fixed: 0 },
+      proposals: expect.arrayContaining([expect.objectContaining({ id: proposalId, runId, done: false })]),
     });
     // Scope, five record lists, and branch revision heads. No counter query.
     expect(fixture.sqlRequests - summaryReads).toBe(7);
@@ -1453,10 +1459,9 @@ describe("shared project workspace", () => {
     });
     expect(jiraBody).toEqual(adf("Retry the same order."));
     expect(writes).toEqual(["Jira", "Jira"]);
-    expect((await send("load")).workKept).toEqual({
-      reviewed: 3,
-      published: 2,
-      fixed: 1,
+    expect(await send("load")).toMatchObject({
+      workKept: { reviewed: 3, published: 2, fixed: 1 },
+      proposals: expect.arrayContaining([expect.objectContaining({ id: proposalId, runId, done: true })]),
     });
 
     allowedPage = false;
@@ -2535,4 +2540,12 @@ it("shows the newest saved branch revision in the workspace summary", async () =
   );
   const workspace = await send("load");
   expect(workspace.branches).toMatchObject([{ id: branchId, revision: 2 }]);
+});
+
+it("uses the invoking Forge app ID for the MCP address", async () => {
+  expect(await send("load")).not.toHaveProperty("mcpAddress");
+  for (const appId of [crypto.randomUUID(), crypto.randomUUID()]) {
+    fixture.appContext.mockReturnValue({ appAri: { appId } });
+    expect((await send("load")).mcpAddress).toBe("https://mcp.atlassian.com/forge/" + appId);
+  }
 });

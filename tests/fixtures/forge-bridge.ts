@@ -7,7 +7,13 @@ import type {
   SourceRef,
 } from "../../src/domain/workspace";
 
-const fixture = new URLSearchParams(location.search).get("fixture");
+const params = new URLSearchParams(location.search);
+const fixture = params.get("fixture");
+const mcpAddress = "https://mcp.atlassian.com/forge/" + (
+  params.get("env") === "production"
+    ? "8b985948-8740-4b43-8bc1-ab1da77f5516"
+    : "be0aae42-c487-4b41-8222-0aafe4a29339"
+);
 const isEmpty = fixture === "empty" || fixture === "member";
 const at = "2026-11-26T20:16:52-06:00";
 const project = { id: "10205", key: "NOVA" };
@@ -71,6 +77,8 @@ const repairBranch = {
   repair: { source: task, field: "title", proposalId: "proposal" },
 };
 const run = { id: "nova-run", branchId: branch.id, createdAt: at };
+const doneRun = { ...run, id: "done-run", branchId: repairBranch.id };
+let preparedRun: typeof run | undefined;
 const sources = [
   { source: task, label: taskTitle + " (NOVA-6)", status: "captured" },
   {
@@ -264,10 +272,15 @@ export async function invoke(
     case "load":
       return {
         canManage: fixture !== "member",
+        mcpAddress,
         scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
         checkpoints: isEmpty ? [] : [milestone, older],
         branches: isEmpty ? [] : [branch, repairBranch],
-        runs: isEmpty ? [] : [run],
+        runs: isEmpty ? [] : [
+          ...preparedRun ? [preparedRun] : [],
+          run,
+          ...fixture === "agents" ? [doneRun] : [],
+        ],
         proposals: isEmpty
           ? []
           : [
@@ -278,6 +291,10 @@ export async function invoke(
                 runId: run.id,
                 createdAt: at,
               },
+              ...(fixture === "agents" ? [{
+                id: "done-proposal", name: "Checkout title fix", branchId: repairBranch.id,
+                runId: doneRun.id, createdAt: at, done: true,
+              }] : []),
             ],
         publications:
           fixture === "verified" || fixture === "overview-attention" ||
@@ -462,6 +479,10 @@ export async function invoke(
         changes: payload.branchId === "repair" ? [repairDraft] : [],
       };
     case "openRun":
+      if (fixture === "agents") {
+        preparedRun = { ...run, id: "prepared-run", branchId: String(payload.branchId) };
+        return { id: preparedRun.id };
+      }
       return { id: run.id };
     case "run":
       return {

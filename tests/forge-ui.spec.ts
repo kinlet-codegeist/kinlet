@@ -662,22 +662,40 @@ test("an addition describes the existing text accurately", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("a new agent task starts from an existing branch", async ({ page }) => {
-  await page.goto(forge + "/#/jira?view=agents");
-  await page.getByRole("button", { name: "New agent task" }).click();
-  await expect(
-    page.getByRole("link", { name: "Describe the task" }),
-  ).toHaveCount(0);
-  await page
-    .getByRole("combobox", { name: "Branch", exact: true })
-    .selectOption("nova-branch");
-  await page.getByRole("link", { name: "Describe the task" }).click();
-  await expect(page.getByLabel("What should Codex do?")).toBeVisible();
+test("Agents copies the installed endpoint and prepares a task from the selected branch", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: forge });
+  const agents = "#/jira?view=agents";
+  const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.goto(forge + "/?fixture=agents&env=production" + agents);
+  await expect(page.getByText("Tested with Codex.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ask Rovo: “What changed since we reviewed NOVA-6?”")).toBeVisible();
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/8b985948-8740-4b43-8bc1-ab1da77f5516");
 
-  await page.goto(forge + "/?fixture=empty#/jira?view=agents&task=new");
-  await expect(
-    page.getByRole("heading", { name: "Create a branch first" }),
-  ).toBeVisible();
+  await page.goto(forge + "/?fixture=agents" + agents);
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/be0aae42-c487-4b41-8222-0aafe4a29339");
+  await expect(page.getByText("Proposal ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("Done", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review", exact: true })).toHaveAttribute("href", /record=proposal&id=proposal$/);
+
+  const copyInstructions = page.getByRole("button", { name: "Copy instructions for Codex" });
+  await expect(copyInstructions).toBeDisabled();
+  const objective = "Draft acceptance checks for payment retry.";
+  await page.getByLabel("What should the agent do?").fill(objective);
+  await expect(copyInstructions).toBeDisabled();
+  await page.getByRole("combobox", { name: "Start from", exact: true }).selectOption("nova-branch");
+  await copyInstructions.click();
+  await expect(page.getByText("Instructions copied. Paste them into Codex.")).toBeVisible();
+  await expect(page.getByText("Waiting for agent", { exact: true })).toBeVisible();
+  expect(await readClipboard()).toContain("Task: " + objective);
+  expect(await readClipboard()).toContain("Jira project 10205 and run prepared-run");
+  expect((await calls(page)).filter(({ action }) => action === "openRun")).toMatchObject([
+    { payload: { branchId: "nova-branch", expectedRevision: 1, objective } },
+  ]);
+
+  await page.goto(forge + "/?fixture=empty" + agents + "&task=new");
+  await expect(page.getByRole("heading", { name: "Create a branch first" })).toBeVisible();
 });
 
 test("Overview discovers held edits, approvals and unfinished publications", async ({
@@ -826,7 +844,9 @@ async function expectJudgeCopy(
   { help = false, practice = false } = {},
 ) {
   // This Jira title is project data and the app must display it as supplied.
-  let text = (await content.innerText()).replaceAll("Test payment failures", "");
+  let text = (await content.innerText())
+    .replaceAll("Test payment failures", "")
+    .replace(/https:\/\/mcp\.atlassian\.com\/forge\/[a-f0-9-]{36}\b/gi, "");
   if (help) text = text.replace(/\bForge\b/gi, "");
   for (const internal of internalCopy) expect(text).not.toMatch(internal);
   if (!practice) expect(text).not.toMatch(/\b(sample|test)\b/i);
@@ -852,8 +872,8 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: "Recorded project state" },
     { url: "#/jira?view=project-branches", ready: "Branches" },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
-    { url: "#/jira?view=agents", ready: "New agent task" },
-    { url: "#/jira?view=agents&task=new", ready: "Prepare a task" },
+    { url: "#/jira?view=agents", ready: "Tested with Codex." },
+    { url: "#/jira?view=agents&task=new", ready: "New agent task" },
     { url: "#/jira?view=workspace&record=session&id=nova-run", ready: "Copy Codex instructions", advanced: true },
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
     { url: proposal, ready: "1 on hold" },
@@ -894,7 +914,7 @@ test("judge-path screens keep implementation details out of visible copy", async
         await expect(content.getByRole("button", { name: "Create branch from this draft" })).toBeVisible();
       }
       if (screen.advanced) {
-        await content.getByText("Advanced options", { exact: true }).click();
+        await content.locator('summary[aria-label="More agent task actions"]').click();
         await expect(content.getByRole("button", { name: "Copy reference" })).toBeVisible();
         expect(await content.innerText()).not.toMatch(/\b(10205|nova-run)\b/);
       }
@@ -937,7 +957,8 @@ test("unexpected workspace failures show a safe message, copy a reference and al
 test("the agent task reference copies both identifiers", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: forge });
   await page.goto(forge + "/#/jira?view=workspace&record=session&id=nova-run");
-  await page.getByText("Advanced options", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Copy reference" })).toBeHidden();
+  await page.locator('summary[aria-label="More agent task actions"]').click();
   await page.getByRole("button", { name: "Copy reference" }).click();
   await expect(page.getByText("Reference copied.", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("projectId: 10205\nrunId: nova-run");

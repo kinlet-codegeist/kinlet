@@ -1,7 +1,7 @@
 import { UserFacingError } from "../domain/workspace-errors";
 import { reportFailure, requiresAtlassianConsent } from "./workspace-errors";
 import { createHash } from "node:crypto";
-import api from "@forge/api";
+import api, { getAppContext } from "@forge/api";
 import Resolver, { type Request } from "@forge/resolver";
 import {
   requireName,
@@ -416,6 +416,7 @@ command("workspace.load", async (actor) => {
   const reviewed = new Set<string>();
   const published = new Set<string>();
   const fixed = new Set<string>();
+  const verified = new Set<string>();
   for (const { data } of publications) {
     const branchId = visibleBranches.get(data.proposalId);
     if (!branchId) continue;
@@ -425,6 +426,17 @@ command("workspace.load", async (actor) => {
         const edit = sourceKey(source) + ":" + field;
         const key = data.proposalId + ":" + edit;
         reviewed.add(key);
+        if (status === "applied" || status === "already_present") {
+          verified.add(key);
+          const visited = new Set([data.proposalId]);
+          let scope = repair;
+          while (scope?.field === field && sourceKey(scope.source) === sourceKey(source) &&
+            !visited.has(scope.proposalId)) {
+            verified.add(scope.proposalId + ":" + edit);
+            visited.add(scope.proposalId);
+            scope = repairs.get(visibleBranches.get(scope.proposalId) ?? "");
+          }
+        }
         if (status !== "applied") continue;
         published.add(key);
         if (repair?.field === field && sourceKey(repair.source) === sourceKey(source))
@@ -432,8 +444,10 @@ command("workspace.load", async (actor) => {
       }
     }
   }
+  const appId = getAppContext().appAri?.appId;
   return {
     canManage: actor.canManage,
+    ...(validRecordId(appId) && { mcpAddress: "https://mcp.atlassian.com/forge/" + appId }),
     workKept: { reviewed: reviewed.size, published: published.size, fixed: fixed.size },
     scope: scope
       ? { ...scope.data, sources: actor.canManage ? scope.data.sources : [] }
@@ -448,7 +462,16 @@ command("workspace.load", async (actor) => {
       branchId: data.branchId,
       createdAt: data.createdAt,
     })),
-    proposals: visibleProposals,
+    proposals: visibleProposals.map((proposal, index) => {
+      if (!proposal.runId) return proposal;
+      const done = proposals[index].data.changes.every((change) =>
+        reviewFields.every((field) =>
+          change[field === "priority" ? "priorityId" : field] === undefined ||
+          verified.has(proposal.id + ":" + sourceKey(change.source) + ":" + field),
+        ),
+      );
+      return { ...proposal, done };
+    }),
     publications: publications.map(({ data }) => ({
       id: data.id,
       proposalId: data.proposalId,

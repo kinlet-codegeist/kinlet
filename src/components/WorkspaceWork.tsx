@@ -123,7 +123,7 @@ function choiceHeading(choice: ReviewChoice) {
     fieldLabel(choice.field, choice.source.kind);
 }
 
-function ReviewMore({ label, children }: { label: string; children: ReactNode }) {
+function MoreActions({ label, children }: { label: string; children: ReactNode }) {
   return (
     <details className="kx-review-more">
       <summary aria-label={label} title={label}>
@@ -513,7 +513,7 @@ export function WorkspaceProposalReview({
             <RotateCw size={17} aria-hidden="true" />
             {practice && <span>Check for updates</span>}
           </button>
-          {!practice && !example && <ReviewMore label="More proposal actions"><CopyReference reference={id} /></ReviewMore>}
+          {!practice && !example && <MoreActions label="More proposal actions"><CopyReference reference={id} /></MoreActions>}
         </div>
       </header>
       {busy && <Feedback kind="loading">Checking the latest changes…</Feedback>}
@@ -644,7 +644,7 @@ export function WorkspaceProposalReview({
                       </Status>
                       {!example && !readOnly && choice.hold !== "evidence_unavailable" &&
                         (choice.hold || choice.conflict || (choice.citations?.length ?? 0) >= 2) && (
-                        <ReviewMore label={"More actions for " + choiceHeading(choice)}>
+                        <MoreActions label={"More actions for " + choiceHeading(choice)}>
                           <label className="workspace-checkbox">
                             <input
                               type="checkbox"
@@ -685,7 +685,7 @@ export function WorkspaceProposalReview({
                               Mark evidence as conflicting
                             </button>
                           )}
-                        </ReviewMore>
+                        </MoreActions>
                       )}
                     </div>
                   )}
@@ -1437,14 +1437,10 @@ export function WorkspaceSession({ id }: { id: string }) {
     <section className="card padded-card workspace-card">
       <div className="kx-panel-header">
         <h2>{detail?.run.objective ?? "Codex task"}</h2>
-        {detail && (
-          <Status tone={detail.visible ? "info" : "warning"}>
-            {!detail.visible
-              ? "Source access required"
-              : detail.session
-                ? "Session shared"
-                : "Ready to copy"}
-          </Status>
+        {detail?.visible && (
+          <MoreActions label="More agent task actions">
+            <CopyReference reference={"projectId: " + runtime.projectId + "\nrunId: " + id} />
+          </MoreActions>
         )}
       </div>
       {detail?.visible && (
@@ -1464,145 +1460,138 @@ export function WorkspaceSession({ id }: { id: string }) {
           view the session.
         </p>
       )}
-      {detail?.visible && (
+      {detail?.visible && detail.own && (
         <details className="kx-disclosure">
           <summary>Advanced options</summary>
-          <p>
-            <CopyReference reference={"projectId: " + runtime.projectId + "\nrunId: " + id} />
-          </p>
-          {detail.own && (
-            <>
-              <Button
-                size="small"
-                disabled={busy}
-                onClick={() =>
-                  void perform(async () => {
-                    type Context = {
-                      sources: Array<{ source: { kind: string; id: string } }>;
-                      [key: string]: unknown;
-                    };
-                    type Part = {
-                      body?: string;
-                      status: string;
-                      nextOffset: number | null;
-                      [key: string]: unknown;
-                    };
-                    const pack = await workspaceRequest<Context>("context", {
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={() =>
+              void perform(async () => {
+                type Context = {
+                  sources: Array<{ source: { kind: string; id: string } }>;
+                  [key: string]: unknown;
+                };
+                type Part = {
+                  body?: string;
+                  status: string;
+                  nextOffset: number | null;
+                  [key: string]: unknown;
+                };
+                const pack = await workspaceRequest<Context>("context", {
+                  runId: id,
+                });
+                const sources = [];
+                for (const item of pack.sources) {
+                  const first = await workspaceRequest<Part>("context", {
+                    runId: id,
+                    source: item.source,
+                  });
+                  if (first.status !== "captured")
+                    throw new Error(
+                      "A source became unavailable. Request a fresh context pack.",
+                    );
+                  let body = first.body ?? "";
+                  let offset = first.nextOffset;
+                  while (typeof offset === "number") {
+                    const part = await workspaceRequest<Part>("context", {
                       runId: id,
+                      source: item.source,
+                      offset,
                     });
-                    const sources = [];
-                    for (const item of pack.sources) {
-                      const first = await workspaceRequest<Part>("context", {
-                        runId: id,
-                        source: item.source,
-                      });
-                      if (first.status !== "captured")
-                        throw new Error(
-                          "A source became unavailable. Request a fresh context pack.",
-                        );
-                      let body = first.body ?? "";
-                      let offset = first.nextOffset;
-                      while (typeof offset === "number") {
-                        const part = await workspaceRequest<Part>("context", {
-                          runId: id,
-                          source: item.source,
-                          offset,
-                        });
-                        if (part.status !== "captured")
-                          throw new Error(
-                            "A source became unavailable. Request a fresh context pack.",
-                          );
-                        body += part.body ?? "";
-                        offset = part.nextOffset;
-                      }
-                      sources.push({
-                        ...item,
-                        ...first,
-                        body,
-                        nextOffset: null,
-                      });
-                    }
-                    downloadJson("kinlet-context-" + id.slice(0, 8) + ".json", {
-                      ...pack,
-                      sources,
-                    });
-                    setNotice("Context downloaded.");
-                  })
-                }
-              >
-                Download context (JSON)
-              </Button>
-              <label className="workspace-form">
-                Upload a Codex session export
-                <input
-                  type="file"
-                  accept=".json"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    setSession(undefined);
-                    if (file)
-                      void perform(async () => {
-                        if (file.size > 96 * 1024)
-                          throw new Error(
-                            "Choose a session export under 96 KB.",
-                          );
-                        const value = JSON.parse(
-                          await file.text(),
-                        ) as SessionExport;
-                        if (
-                          value.format !== "kinlet.codex-session.v1" ||
-                          value.runId !== id ||
-                          !Array.isArray(value.events)
-                        )
-                          throw new Error(
-                            "Choose a Kinlet export for this run.",
-                          );
-                        if (
-                          !value.events.every(
-                            (event) =>
-                              event &&
-                              event.kind in eventLabels &&
-                              typeof event.at === "string" &&
-                              (event.text === undefined ||
-                                typeof event.text === "string"),
-                          )
-                        )
-                          throw new Error(
-                            "The export contains an unsupported session event.",
-                          );
-                        setExcluded([]);
-                        setSession(value);
-                      });
-                  }}
-                />
-              </label>
-              {session && (
-                <Button
-                  variant="primary"
-                  disabled={busy}
-                  onClick={() =>
-                    void perform(async () => {
-                      await workspaceRequest("importSession", {
-                        runId: id,
-                        session: {
-                          ...session,
-                          events: session.events.filter(
-                            (_, i) => !excluded.includes(i),
-                          ),
-                        },
-                      });
-                      setSession(undefined);
-                      await load();
-                      setNotice("The session was added to this workspace.");
-                    })
+                    if (part.status !== "captured")
+                      throw new Error(
+                        "A source became unavailable. Request a fresh context pack.",
+                      );
+                    body += part.body ?? "";
+                    offset = part.nextOffset;
                   }
-                >
-                  Share selected session events
-                </Button>
-              )}
-            </>
+                  sources.push({
+                    ...item,
+                    ...first,
+                    body,
+                    nextOffset: null,
+                  });
+                }
+                downloadJson("kinlet-context-" + id.slice(0, 8) + ".json", {
+                  ...pack,
+                  sources,
+                });
+                setNotice("Context downloaded.");
+              })
+            }
+          >
+            Download context (JSON)
+          </Button>
+          <label className="workspace-form">
+            Upload a Codex session export
+            <input
+              type="file"
+              accept=".json"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                setSession(undefined);
+                if (file)
+                  void perform(async () => {
+                    if (file.size > 96 * 1024)
+                      throw new Error(
+                        "Choose a session export under 96 KB.",
+                      );
+                    const value = JSON.parse(
+                      await file.text(),
+                    ) as SessionExport;
+                    if (
+                      value.format !== "kinlet.codex-session.v1" ||
+                      value.runId !== id ||
+                      !Array.isArray(value.events)
+                    )
+                      throw new Error(
+                        "Choose a Kinlet export for this run.",
+                      );
+                    if (
+                      !value.events.every(
+                        (event) =>
+                          event &&
+                          event.kind in eventLabels &&
+                          typeof event.at === "string" &&
+                          (event.text === undefined ||
+                            typeof event.text === "string"),
+                      )
+                    )
+                      throw new Error(
+                        "The export contains an unsupported session event.",
+                      );
+                    setExcluded([]);
+                    setSession(value);
+                  });
+              }}
+            />
+          </label>
+          {session && (
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() =>
+                void perform(async () => {
+                  await workspaceRequest("importSession", {
+                    runId: id,
+                    session: {
+                      ...session,
+                      events: session.events.filter(
+                        (_, i) => !excluded.includes(i),
+                      ),
+                    },
+                  });
+                  setSession(undefined);
+                  await load();
+                  setNotice("The session was added to this workspace.");
+                })
+              }
+            >
+              Share selected session events
+            </Button>
           )}
         </details>
       )}
@@ -1757,6 +1746,19 @@ export function WorkspaceSession({ id }: { id: string }) {
   );
 }
 
+export function codexInstructions(runId: string, objective: string) {
+  return [
+    "Use the Kinlet tools in Atlassian MCP for this task.",
+    "Read the Kinlet project context for Jira project " +
+      runtime.projectId +
+      " and run " +
+      runId +
+      ".",
+    "Task: " + objective,
+    "Read the branch’s saved versions. Quote the exact evidence for each required field and respect any repair scope. Save the draft and submit the proposal in Kinlet. Do not edit Jira or Confluence directly.",
+  ].join("\n\n");
+}
+
 export function AgentInstructions({
   runId,
   objective,
@@ -1768,16 +1770,7 @@ export function AgentInstructions({
 }) {
   const [copied, setCopied] = useState(false);
   const [clipboardFailed, setClipboardFailed] = useState(false);
-  const text = [
-    "Use the Kinlet tools in Atlassian MCP for this task.",
-    "Read the Kinlet project context for Jira project " +
-      runtime.projectId +
-      " and run " +
-      runId +
-      ".",
-    "Task: " + objective,
-    "Read the branch’s saved versions. Quote the exact evidence for each required field and respect any repair scope. Save the draft and submit the proposal in Kinlet. Do not edit Jira or Confluence directly.",
-  ].join("\n\n");
+  const text = codexInstructions(runId, objective);
   return (
     <div className="kx-callout kx-agent-handoff">
       <h3>Open the task in Codex</h3>
