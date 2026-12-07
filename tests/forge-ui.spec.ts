@@ -681,6 +681,24 @@ test("the checkout example inbox has one Back link and preserves the example", a
   await expect(content.getByText("Version 7 of the checkout plan allows guest purchases.")).toBeVisible();
 });
 
+test("embedding weights load only when the checkout draft needs semantic matching", async ({ page }) => {
+  const weightRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/vectors(?:\.b64|-[\w-]+\.js)/.test(request.url())) weightRequests.push(request.url());
+  });
+  await page.goto(forge + "/#/jira");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.goto(forge + "/#/jira?example=checkout");
+  const content = page.locator("#kinlet-content");
+  await content.getByRole("button", { name: "Publish sample plan change" }).click();
+  await content.getByRole("button", { name: /NOVA-102.*Implement the checkout flow/ }).click();
+  expect(weightRequests).toEqual([]);
+
+  await content.getByRole("button", { name: "Draft ticket update" }).click();
+  await expect.poll(() => weightRequests.length).toBe(1);
+  await expect(content.getByText("Finding the related ticket wording…")).toHaveCount(0);
+});
+
 test("an addition describes the existing text accurately", async ({ page }) => {
   await page.goto(forge + "/" + proposal);
   await expect(

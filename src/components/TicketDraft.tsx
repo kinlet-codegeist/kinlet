@@ -40,7 +40,21 @@ export function TicketDraft(props: Props) {
   const [index, setIndex] = useState(0);
   const [excerpt, setExcerpt] = useState("");
   const [selectedExcerpt, setSelectedExcerpt] = useState("");
+  const change = useMemo(
+    () =>
+      diff.fullText
+        ? selectedExcerpt
+          ? { before: [], after: [selectedExcerpt] }
+          : undefined
+        : diff.groups[index],
+    [diff, index, selectedExcerpt],
+  );
+  const added = change?.after.join(" ");
+  const needsEncoder = !!change?.before.length && passages.length > 0 &&
+    !matchPassage(passages, change) &&
+    !(added && passages.some((passage) => passage.text.includes(added)));
   useEffect(() => {
+    if (!needsEncoder) return;
     let active = true;
     getSentenceEncoder()
       .then((model) => {
@@ -52,16 +66,7 @@ export function TicketDraft(props: Props) {
     return () => {
       active = false;
     };
-  }, []);
-  const change = useMemo(
-    () =>
-      diff.fullText
-        ? selectedExcerpt
-          ? { before: [], after: [selectedExcerpt] }
-          : undefined
-        : diff.groups[index],
-    [diff, index, selectedExcerpt],
-  );
+  }, [needsEncoder]);
   const nothingChanged = !diff.fullText && !diff.groups.length;
   return (
     <section className="ticket-draft" aria-label="Draft ticket update">
@@ -141,11 +146,11 @@ export function TicketDraft(props: Props) {
                   </div>
                 )}
               </div>
-              {encoder === undefined ? (
+              {needsEncoder && encoder === undefined ? (
                 <p role="status">Finding the related ticket wording…</p>
               ) : (
                 <>
-                  {encoder === null && (
+                  {needsEncoder && encoder === null && (
                     <p>
                       Passage matching is unavailable. Check the selected
                       passage before applying.
@@ -156,7 +161,7 @@ export function TicketDraft(props: Props) {
                     {...props}
                     passages={passages}
                     change={change}
-                    encode={encoder ?? undefined}
+                    encode={needsEncoder ? encoder ?? undefined : undefined}
                   />
                 </>
               )}
