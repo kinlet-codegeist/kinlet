@@ -1,6 +1,7 @@
 import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { ArrowLeft, CircleHelp, Settings } from "lucide-react";
 import { GuidedReview } from "../components/GuidedReview";
+import type { ExampleWorkKept } from "../data/guided-checkout";
 import { projectDate } from "../components/ProjectUI";
 import { LiveAttention } from "./LiveAttention";
 import { LiveWorkspace } from "./LiveWorkspace";
@@ -69,8 +70,10 @@ export function JiraCheckpoints() {
   const [params, setParams] = useSearchParams();
   const lastReviewedIssue = useRef<string | undefined>(undefined);
   const [lastSearch, setLastSearch] = useState("");
+  const [exampleWorkKept, setExampleWorkKept] = useState<ExampleWorkKept>();
   const showExample = params.get("example") === "checkout";
   const showGuide = params.get("example") === "guided";
+  const exampleInbox = showExample && params.get("panel") === "inbox";
   const showSearch = params.get("view") === "decisions" && runtime.connected;
   const showInbox = params.get("view") === "branches" && runtime.connected;
   const showAttention = params.get("view") === "attention" && runtime.connected;
@@ -101,17 +104,19 @@ export function JiraCheckpoints() {
   const active =
     projectSection ?? (example ? "help" : showWorkspace ? workspaceSection : classic ? "settings" : "overview");
   const directBranch = showWorkspace && record === "branch" && !!recordId;
-  const detail = !projectSection && !directBranch && (example || showWorkspace || classic);
+  const detail = !projectSection && !directBranch && !showGuide && !exampleInbox &&
+    (example || showWorkspace || classic);
   const attention = useReviewAttention(
     active === "project-reviews" ? recordId ?? active :
     active === "overview" ? active : null,
+    !showGuide && !showExample,
   );
-  const reviewCount = attention.failure
+  const reviewCount = showGuide || showExample || attention.failure
     ? 0
     : attention.proposals.length + attention.publications.length;
   useEffect(() => {
     window.scrollTo({ top: 0 });
-  }, [selected, view, showExample, showGuide, recordId, params.get("action")]);
+  }, [selected, view, showExample, showGuide, exampleInbox, recordId, params.get("action")]);
   return (
     <main className="live-shell kx-shell">
       <a
@@ -175,7 +180,7 @@ export function JiraCheckpoints() {
         {projectSection && (runtime.connected || projectSection === "help") ? (
           <ProjectSections section={projectSection} attention={attention} />
         ) : showGuide ? (
-          <GuidedReview />
+          <GuidedReview onComplete={setExampleWorkKept} />
         ) : showExample ? (
           <CheckoutExample />
         ) : showPractice ? (
@@ -240,7 +245,7 @@ export function JiraCheckpoints() {
             selectedReview={params.get("review") ?? undefined}
           />
         ) : runtime.connected ? (
-          <ProjectSections section="overview" attention={attention} />
+          <ProjectSections section="overview" attention={attention} exampleWorkKept={exampleWorkKept} />
         ) : (
           <JiraReviewHome />
         )}

@@ -1,4 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button, PageTitle } from "../components/ui";
 import type { SampleHandoffSource } from "../platform/decision-handoff";
 import type { AppliedEdit } from "../platform/applied-edits";
@@ -82,7 +84,8 @@ const firstCheckpoint = sampleCheckpoint(
 
 export function CheckoutExample() {
   const [sampleReturn, setSampleReturn] = useState<DecisionEntry>();
-  const [showInbox, setShowInbox] = useState(false);
+  const [search] = useSearchParams();
+  const showInbox = search.get("panel") === "inbox";
   const [published, setPublished] = useState(0);
   const [reviewed, setReviewed] = useState(0);
   const [inspecting, setInspecting] = useState(false);
@@ -256,13 +259,9 @@ export function CheckoutExample() {
   if (showInbox)
     return (
       <>
-        <button
-          type="button"
-          className="text-link kx-back"
-          onClick={() => setShowInbox(false)}
-        >
-          Back to checkout example
-        </button>
+        <Link to="/jira?example=checkout" className="text-link kx-back">
+          <ArrowLeft size={16} aria-hidden="true" /> Back to checkout example
+        </Link>
         <PageTitle
           title="Branch inbox"
           description="Guest checkout · Sample scenario"
@@ -300,7 +299,9 @@ export function CheckoutExample() {
             </Button>
           )}
           <Button onClick={openOutdatedDraft}>Review an outdated draft</Button>
-          <Button onClick={() => setShowInbox(true)}>Branch inbox</Button>
+          <Link className="button button-secondary button-normal" to="/jira?example=checkout&panel=inbox">
+            Branch inbox
+          </Link>
           <Button onClick={restart}>Restart example</Button>
         </div>
       </section>

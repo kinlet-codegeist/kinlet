@@ -203,6 +203,7 @@ export const view = {
   },
 };
 export async function requestJira(path: string) {
+  if (fixture === "guided-offline") calls.push({ action: "native.jira", payload: { path } });
   if (fixture === "classic-navigation") {
     const issue = {
       id: task.id,
@@ -222,7 +223,8 @@ export async function requestJira(path: string) {
   }
   return Response.json({ isLast: true, issues: [] });
 }
-export async function requestConfluence() {
+export async function requestConfluence(path: string) {
+  if (fixture === "guided-offline") calls.push({ action: "native.confluence", payload: { path } });
   return Response.json({}, { status: 404 });
 }
 export async function requestTeamworkGraph() {

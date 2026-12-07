@@ -1,3 +1,4 @@
+import type { ExampleWorkKept } from "../data/guided-checkout";
 import type { Failure } from "../domain/workspace-errors";
 import { ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -694,14 +695,14 @@ type ReviewAttention = {
   publications: WorkspaceSummary["publications"];
 };
 
-export function useReviewAttention(reviewPage: string | null) {
+export function useReviewAttention(reviewPage: string | null, enabled = true) {
   const [data, setData] = useState<ReviewAttention>();
   const [failure, setFailure] = useState<UiError>();
   const [request, retry] = useState(0);
   const loaded = !!data;
   const lastRequest = useRef(request);
   useEffect(() => {
-    if (!runtime.connected) return;
+    if (!runtime.connected || !enabled) return;
     // Each check reads several workspace records. Other tabs reuse the last
     // result; Overview, Reviews and an explicit refresh read it again.
     const refreshed = lastRequest.current !== request;
@@ -720,7 +721,7 @@ export function useReviewAttention(reviewPage: string | null) {
     return () => {
       active = false;
     };
-  }, [request, reviewPage]);
+  }, [request, reviewPage, enabled]);
   const approved = new Set(
     data?.publications.map(({ proposalId }) => proposalId),
   );
@@ -935,12 +936,14 @@ function ClassicTicketTools() {
 export function ProjectSections({
   section,
   attention,
+  exampleWorkKept,
 }: {
   section: ProjectSection;
   attention: ReviewAttentionState;
+  exampleWorkKept?: ExampleWorkKept;
 }) {
   if (section === "help") return <HelpView />;
-  return <ConnectedSection key={section} section={section} attention={attention} />;
+  return <ConnectedSection key={section} section={section} attention={attention} exampleWorkKept={exampleWorkKept} />;
 }
 
 function AgentTaskPicker({ branches }: { branches: Branch[] }) {
@@ -1008,9 +1011,11 @@ function AgentTaskPicker({ branches }: { branches: Branch[] }) {
 function ConnectedSection({
   section,
   attention,
+  exampleWorkKept,
 }: {
   section: Exclude<ProjectSection, "help">;
   attention: ReviewAttentionState;
+  exampleWorkKept?: ExampleWorkKept;
 }) {
   const { data: workspace, error, retry } = useWorkspace();
   const [scan, setScan] = useState<string>();
@@ -1037,7 +1042,16 @@ function ConnectedSection({
         />
         <Tracking canManage={workspace.canManage} compact setScan={setScan} />
         <div className="kx-columns">
-          <OutstandingDecisions attention={attention} />
+          <div>
+            <OutstandingDecisions attention={attention} />
+            {exampleWorkKept && (
+              <Panel title="Work kept" action={<Status>Example only</Status>}>
+                <p>
+                  {countLabel(exampleWorkKept.kept, "edit kept")} · {countLabel(exampleWorkKept.fixed, "edit fixed")}
+                </p>
+              </Panel>
+            )}
+          </div>
           <HistoryView workspace={workspace} compact scan={scan} />
         </div>
       </>

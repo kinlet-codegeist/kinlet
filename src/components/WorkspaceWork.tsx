@@ -29,6 +29,7 @@ import type {
 } from "../domain/workspace";
 import { runtime } from "../platform/runtime";
 import { workspaceRequest } from "../platform/workspace";
+import { useWorkspaceAccess } from "../platform/workspace-context";
 import { downloadJson } from "../platform/download";
 import { FieldDifference } from "./CheckpointComparison";
 import { CitationList, WorkspaceTimeline } from "./WorkspaceEvidence";
@@ -251,10 +252,11 @@ export function SupportingRequirement({
   checkpointId?: string;
   readComparison?: (source: SourceRef) => Promise<EvidenceComparison>;
 }) {
+  const { request, example } = useWorkspaceAccess();
   const [comparison, setComparison] = useState<EvidenceComparison>();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
-  const url = cite.source && nativeRecordUrl(cite.source, cite.taskKey);
+  const url = !example && cite.source && nativeRecordUrl(cite.source, cite.taskKey);
   const version = cite.version && citationVersion(cite.version);
   const sameVersion = version && cite.savedVersion === cite.version;
   const current = cite.status === "current";
@@ -276,7 +278,7 @@ export function SupportingRequirement({
     try {
       setComparison(
         await (readComparison?.(cite.source) ??
-          workspaceRequest("compare", { baseId: checkpointId, source: cite.source })),
+          request("compare", { baseId: checkpointId, source: cite.source })),
       );
     } catch (error) {
       setError(projectError(error, "compare the supporting requirement"));
@@ -365,19 +367,24 @@ export function WorkspaceProposalReview({
   onBranch,
   practice = false,
   standalone = false,
+  readOnly = false,
+  initialReason = "",
 }: {
   id: string;
   practice?: boolean;
   standalone?: boolean;
+  readOnly?: boolean;
+  initialReason?: string;
   onApproved: (id: string) => Promise<void>;
   onBranch: (id: string) => Promise<void>;
 }) {
+  const { request, example } = useWorkspaceAccess();
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
   const [follow, setFollow] = useState<string[]>([]);
   const [followName, setFollowName] = useState("");
   const followRequest = useRef<{ key: string; id: string } | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(initialReason);
   const [error, setError] = useState<UiError | string>("");
   const [approvalError, setApprovalError] = useState<UiError>();
   const [busy, setBusy] = useState(true);
@@ -388,15 +395,15 @@ export function WorkspaceProposalReview({
     const key = JSON.stringify([preview?.checkpointId, sourceKey(source)]);
     const cached = comparisons.current.get(key);
     if (cached) return cached;
-    const request = workspaceRequest<EvidenceComparison>("compare", {
+    const comparison = request<EvidenceComparison>("compare", {
       baseId: preview?.checkpointId,
       source,
     }).catch((error) => {
-      if (comparisons.current.get(key) === request) comparisons.current.delete(key);
+      if (comparisons.current.get(key) === comparison) comparisons.current.delete(key);
       throw error;
     });
-    comparisons.current.set(key, request);
-    return request;
+    comparisons.current.set(key, comparison);
+    return comparison;
   }
   async function load() {
     setBusy(true);
@@ -407,7 +414,7 @@ export function WorkspaceProposalReview({
     comparisons.current.clear();
     try {
       setPreview(
-        await workspaceRequest<Preview>("previewProposal", { proposalId: id }),
+        await request<Preview>("previewProposal", { proposalId: id }),
       );
     } catch (err) {
       setPreview(undefined);
@@ -458,6 +465,7 @@ export function WorkspaceProposalReview({
   );
   async function approve(event: FormEvent) {
     event.preventDefault();
+    if (readOnly || busy || !approved.length || !reason.trim()) return;
     const selection = approved.map(({ id, evidence }) => ({ id, evidence }));
     const key = JSON.stringify([id, reason.trim(), selection]);
     if (attempt.current?.key !== key)
@@ -466,7 +474,7 @@ export function WorkspaceProposalReview({
     setError("");
     setApprovalError(undefined);
     try {
-      const result = await workspaceRequest<{ id: string }>("approve", {
+      const result = await request<{ id: string }>("approve", {
         proposalId: id,
         requestId: attempt.current.requestId,
         reason,
@@ -505,7 +513,7 @@ export function WorkspaceProposalReview({
             <RotateCw size={17} aria-hidden="true" />
             {practice && <span>Check for updates</span>}
           </button>
-          {!practice && <ReviewMore label="More proposal actions"><CopyReference reference={id} /></ReviewMore>}
+          {!practice && !example && <ReviewMore label="More proposal actions"><CopyReference reference={id} /></ReviewMore>}
         </div>
       </header>
       {busy && <Feedback kind="loading">Checking the latest changes…</Feedback>}
@@ -634,7 +642,7 @@ export function WorkspaceProposalReview({
                           ? field + " changed in " + (choice.source.kind === "jira" ? "Jira" : "Confluence")
                           : reviewStateLabel[state]}
                       </Status>
-                      {choice.hold !== "evidence_unavailable" &&
+                      {!example && !readOnly && choice.hold !== "evidence_unavailable" &&
                         (choice.hold || choice.conflict || (choice.citations?.length ?? 0) >= 2) && (
                         <ReviewMore label={"More actions for " + choiceHeading(choice)}>
                           <label className="workspace-checkbox">
@@ -663,7 +671,7 @@ export function WorkspaceProposalReview({
                                 setBusy(true);
                                 setError("");
                                 try {
-                                  await workspaceRequest("disputeEvidence", {
+                                  await request("disputeEvidence", {
                                     proposalId: id,
                                     field: choice.id,
                                   });
@@ -752,7 +760,7 @@ export function WorkspaceProposalReview({
                     <CitationList citations={choice.citations} />
                   </details>
                 )}
-                {choice.available && (
+                {!readOnly && choice.available && (
                   <label className="workspace-checkbox kx-check">
                     <input
                       type="checkbox"
@@ -775,7 +783,7 @@ export function WorkspaceProposalReview({
                         : "Approve " + field.toLowerCase()}
                   </label>
                 )}
-                {choice.hold === "evidence_changed" && (
+                {!readOnly && choice.hold === "evidence_changed" && (
                   <Button
                     variant={practice ? "ghost" : choice.id === primaryRepair ? "primary" : "secondary"}
                     disabled={busy}
@@ -783,7 +791,7 @@ export function WorkspaceProposalReview({
                       setBusy(true);
                       setError("");
                       try {
-                        const branch = await workspaceRequest<{ id: string }>(
+                        const branch = await request<{ id: string }>(
                           "repair",
                           { proposalId: id, fieldId: choice.id },
                         );
@@ -803,7 +811,7 @@ export function WorkspaceProposalReview({
               </article>
             );
           })}
-          {hasApprovableEdits && (
+          {!readOnly && hasApprovableEdits && (
             <div className={practice ? "kx-approval" : "kx-approval kx-review-footer"}>
               {approvalError && <Feedback kind="error"><ErrorNotice error={approvalError} /></Feedback>}
               <label>
@@ -848,7 +856,7 @@ export function WorkspaceProposalReview({
             if (followRequest.current?.key !== key)
               followRequest.current = { key, id: crypto.randomUUID() };
             try {
-              const branch = await workspaceRequest<{ id: string }>(
+              const branch = await request<{ id: string }>(
                 "followUp",
                 {
                   proposalId: id,
@@ -894,6 +902,7 @@ function PublishedEvidence({
   publicationId: string;
   step: number;
 }) {
+  const { request } = useWorkspaceAccess();
   const [result, setResult] = useState<PublishedEvidenceCheck>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError | string>("");
@@ -904,7 +913,7 @@ function PublishedEvidence({
     setError("");
     try {
       setResult(
-        await workspaceRequest<PublishedEvidenceCheck>(
+        await request<PublishedEvidenceCheck>(
           "checkPublishedEvidence",
           { publicationId, step },
         ),
@@ -970,6 +979,7 @@ export function WorkspaceReceipt({
   onReview: (id: string) => void;
   onBranch: (id: string) => Promise<void>;
 }) {
+  const { request, example } = useWorkspaceAccess();
   const [receipt, setReceipt] = useState<Receipt>();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(true);
@@ -978,7 +988,7 @@ export function WorkspaceReceipt({
   const reversalRequest = useRef<{ name: string; id: string } | null>(null);
   async function load() {
     setReceipt(
-      await workspaceRequest<Receipt>("publication", { publicationId: id }),
+      await request<Receipt>("publication", { publicationId: id }),
     );
   }
   async function perform(work: () => Promise<unknown>) {
@@ -1032,7 +1042,7 @@ export function WorkspaceReceipt({
   for (const kind of ["jira", "confluence"] as const) {
     for (const step of receipt?.steps ?? []) {
       if (
-        step.source?.kind !== kind ||
+        example || step.source?.kind !== kind ||
         (step.status !== "applied" && step.status !== "already_present")
       )
         continue;
@@ -1049,7 +1059,7 @@ export function WorkspaceReceipt({
     const limit = practice || next.status === "verification_required" ? 1 : pending.length;
     try {
       for (let step = 0; step < limit; step++) {
-        const result = await workspaceRequest<{
+        const result = await request<{
           done: boolean;
           status?: PublicationStep["status"];
         }>("publishNext", { publicationId: id });
@@ -1082,7 +1092,7 @@ export function WorkspaceReceipt({
           ? "Verify and continue"
           : practice
             ? "Publish to Jira"
-            : "Publish " + countLabel(pendingCount, "edit") + destination}
+            : "Publish " + countLabel(pendingCount, "edit") + (example ? " in example" : destination)}
       </Button>
     );
 
@@ -1202,7 +1212,7 @@ export function WorkspaceReceipt({
           <ol className="kx-list">
             {receipt.steps.map((step) => {
               const url =
-                step.source && nativeRecordUrl(step.source, step.taskKey);
+                !example && step.source && nativeRecordUrl(step.source, step.taskKey);
               const applied =
                 step.status === "applied" || step.status === "already_present";
               const fields = step.fields ?? (step.field ? [step.field] : []);
@@ -1307,7 +1317,7 @@ export function WorkspaceReceipt({
               )}
             </div>
           )}
-          {!practice && verified && (
+          {!practice && !example && verified && (
             <details className="kx-disclosure">
               <summary>Save a project version</summary>
               <Button
@@ -1315,7 +1325,7 @@ export function WorkspaceReceipt({
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
-                    await workspaceRequest("capturePublished", {
+                    await request("capturePublished", {
                       publicationId: id,
                     });
                     await onCheckpoint(id);
@@ -1326,7 +1336,7 @@ export function WorkspaceReceipt({
               </Button>
             </details>
           )}
-          {!practice &&
+          {!practice && !example &&
             !next &&
             !held &&
             receipt.steps.some(({ status }) => status === "applied") && (
@@ -1348,7 +1358,7 @@ export function WorkspaceReceipt({
                       };
                     const requestId = reversalRequest.current.id;
                     void perform(async () => {
-                      const branch = await workspaceRequest<{ id: string }>(
+                      const branch = await request<{ id: string }>(
                         "reversePublication",
                         { publicationId: id, name, requestId },
                       );

@@ -1,131 +1,185 @@
-import { useState } from "react";
-import { Button, PageTitle } from "./ui";
-import { Feedback, Panel, Status } from "./ProjectUI";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
+import {
+  createGuidedCheckout,
+  guidedCheckout,
+  type ExampleWorkKept,
+} from "../data/guided-checkout";
+import { WorkspaceContext } from "../platform/workspace-context";
+import { ActionLink, Feedback } from "./ProjectUI";
+import { RepairEditor } from "./RepairEditor";
+import { Button } from "./ui";
+import { WorkspaceProposalReview, WorkspaceReceipt } from "./WorkspaceWork";
 
-export function GuidedReview() {
-  const [step, setStep] = useState(0);
-  const [keep, setKeep] = useState(false);
-  const [replacement, setReplacement] = useState("");
+type Stage = "draft" | "approval" | "publication" | "held" | "fix" | "done";
+const steps: Record<Stage, number> = {
+  draft: 1,
+  approval: 2,
+  publication: 2,
+  held: 3,
+  fix: 3,
+  done: 4,
+};
+
+export function GuidedReview({
+  onComplete,
+}: {
+  onComplete: (work: ExampleWorkKept) => void;
+}) {
+  const [sample] = useState(createGuidedCheckout);
+  const [stage, setStage] = useState<Stage>("draft");
+  const [repairReload, reloadRepair] = useState(0);
+  const coach = useRef<HTMLElement>(null);
+  const showReview =
+    stage === "draft" || stage === "approval" || stage === "held";
+  const outcome = sample.workKept();
+
+  useEffect(() => {
+    coach.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [stage]);
+
   return (
-    <>
-      <PageTitle
-        title="Practice a checkout review"
-        description="Sample exercise in your browser"
-      />
-      <Panel
-        title={
-          [
-            "Start with a draft",
-            "Review the changed rule",
-            "Repair the held title",
-            "Check the result",
-          ][step]
-        }
-        action={<Status tone="info">Step {step + 1} of 4</Status>}
-      >
-        {step === 0 && (
-          <>
+    <WorkspaceContext.Provider
+      value={{ request: sample.request, example: true }}
+    >
+      <div className="kx-example-banner">
+        <p>
+          <strong>Example</strong> · Sample data in your browser. Nothing is
+          saved to Jira.
+        </p>
+        <Link className="text-link" to="/jira?view=help">
+          Exit example
+        </Link>
+      </div>
+      <div className="kx-guided-layout" data-coach={stage}>
+        <aside
+          className="kx-guided-coach"
+          ref={coach}
+          tabIndex={-1}
+          aria-label="Example guide"
+        >
+          <h2>Step {steps[stage]} of 4</h2>
+          {(stage === "draft" ||
+            stage === "approval" ||
+            stage === "publication") && (
+            <>
+              {stage === "draft" ? (
+                <>
+                  <p>
+                    Codex proposed two edits to NOVA-6. Each one quotes the
+                    requirement it's based on.
+                  </p>
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      sample.changeRequirement();
+                      setStage("approval");
+                    }}
+                  >
+                    See the requirement change
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    The sign-in rule changed. Kinlet held the title because it
+                    quoted that rule. The retry check still holds.
+                  </p>
+                  <p className="kx-guided-next">
+                    <ArrowRight size={16} aria-hidden="true" />
+                    {stage === "approval"
+                      ? "Approve the description."
+                      : "Publish the approved edit in the example."}
+                  </p>
+                </>
+              )}
+            </>
+          )}
+          {(stage === "held" || stage === "fix") && (
+            <>
+              <p>
+                Now fix the held title. Pick the new rule and write the title.
+              </p>
+              {stage === "held" ? (
+                <p className="kx-guided-next">
+                  <ArrowRight size={16} aria-hidden="true" /> Select Fix title.
+                </p>
+              ) : (
+                <p>For example, “{guidedCheckout.suggestedTitle}”.</p>
+              )}
+            </>
+          )}
+          {stage === "done" && (
             <p>
-              Nova Commerce requires shoppers to sign in before paying. Codex
-              drafts a test title for that rule and a separate payment retry
-              check.
+              Done. You kept 1 edit and fixed 1 instead of throwing both away.
+              In a real project, both changes appear in Jira's own history.
             </p>
-            <p>The team now wants shoppers to pay as guests.</p>
-            <div className="kx-actions">
-              <Button variant="primary" onClick={() => setStep(1)}>
-                See the requirement change
-              </Button>
-            </div>
-          </>
-        )}
-        {step === 1 && (
-          <>
-            <div className="kx-diff">
-              <div>
-                <h3>Saved requirement</h3>
-                <p>Shoppers must sign in before checkout.</p>
-              </div>
-              <div>
-                <h3>Current requirement</h3>
-                <p>Shoppers may check out as guests.</p>
-              </div>
-            </div>
-            <Feedback>
-              The sign-in test title is on hold. The payment retry requirement
-              still says to reuse the original order.
-            </Feedback>
-            <label className="kx-check">
-              <input
-                type="checkbox"
-                checked={keep}
-                onChange={(event) => setKeep(event.target.checked)}
-              />{" "}
-              Keep the retry check
-            </label>
-            <div className="kx-actions">
-              <Button
-                variant="primary"
-                disabled={!keep}
-                onClick={() => setStep(2)}
-              >
-                Keep the check and repair the title
-              </Button>
-            </div>
-          </>
-        )}
-        {step === 2 && (
-          <>
-            <p>
-              Update the test title to reflect guest checkout. The retry check
-              is protected during this repair.
-            </p>
-            <label className="kx-field">
-              Replacement title
-              <input
-                value={replacement}
-                onChange={(event) => setReplacement(event.target.value)}
-                maxLength={255}
-              />
-            </label>
-            <div className="kx-actions">
-              <Button
-                onClick={() =>
-                  setReplacement("Verify shoppers may check out as guests")
-                }
-              >
-                Use the sample title
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!replacement.trim()}
-                onClick={() => setStep(3)}
-              >
-                See the result
-              </Button>
-            </div>
-          </>
-        )}
-        {step === 3 && (
-          <>
-            <Feedback kind="success">Sample review complete.</Feedback>
-            <ul className="kx-list">
-              <li>Retry check kept · reuse the original order</li>
-              <li>Title revised · {replacement}</li>
-            </ul>
-            <div className="kx-actions">
-              <Button
-                onClick={() => {
-                  setStep(0);
-                  setKeep(false);
-                  setReplacement("");
+          )}
+        </aside>
+        <div className="kx-guided-content">
+          {showReview && (
+            <WorkspaceProposalReview
+              key={stage}
+              id={guidedCheckout.proposalId}
+              standalone
+              readOnly={stage === "draft"}
+              initialReason={guidedCheckout.approvalReason}
+              onApproved={async () => setStage("publication")}
+              onBranch={async () => setStage("fix")}
+            />
+          )}
+          {stage === "publication" && (
+            <>
+              <h1 className="kx-guided-title">Publication</h1>
+              <WorkspaceReceipt
+                id={guidedCheckout.receiptId}
+                onReview={() => setStage("approval")}
+                onCheckpoint={async () => {}}
+                onBranch={async () => {}}
+                onApplied={() => {
+                  if (sample.workKept().kept) setStage("held");
                 }}
-              >
-                Restart example
-              </Button>
-            </div>
-          </>
-        )}
-      </Panel>
-    </>
+              />
+            </>
+          )}
+          {stage === "fix" && (
+            <RepairEditor
+              key={repairReload}
+              {...sample.repairDetails()}
+              canManage={false}
+              direct
+              onBack={() => setStage("held")}
+              onSubmit={async () => {
+                onComplete(sample.workKept());
+                setStage("done");
+              }}
+              onReload={async () => reloadRepair((value) => value + 1)}
+            />
+          )}
+          {stage === "done" && (
+            <section className="kx-panel kx-guided-outcome">
+              <h1>Sample review complete</h1>
+              <Feedback kind="success">
+                {outcome.kept} edit kept · {outcome.fixed} edit fixed
+              </Feedback>
+              <p>
+                The payment retry check was kept, and the new title was sent for
+                review in the example.
+              </p>
+              <div className="kx-actions">
+                <ActionLink to="/jira?view=practice" primary>
+                  Practice with real Jira tasks
+                </ActionLink>
+                <Link className="text-link" to="/jira?view=agents">
+                  Connect an agent
+                </Link>
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    </WorkspaceContext.Provider>
   );
 }

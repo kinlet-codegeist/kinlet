@@ -544,22 +544,87 @@ test("both themes fit desktop widths with keyboard access to each section", asyn
   }
 });
 
-test("the guided example completes without a Forge write or file exchange", async ({
-  page,
-}) => {
-  await page.goto(forge + "/#/jira?view=help");
-  await page.getByRole("link", { name: "Start guided example" }).click();
-  await page
-    .getByRole("button", { name: "See the requirement change" })
-    .click();
-  await page.getByRole("checkbox", { name: "Keep the retry check" }).check();
-  await page
-    .getByRole("button", { name: "Keep the check and repair the title" })
-    .click();
-  await page.getByRole("button", { name: "Use the sample title" }).click();
-  await page.getByRole("button", { name: "See the result" }).click();
-  await expect(page.getByText("Sample review complete.")).toBeVisible();
-  expect((await calls(page)).filter(({ action }) => action !== "attention")).toEqual([]);
+async function completeGuidedExample(
+  page: import("@playwright/test").Page,
+  inspect?: (stage: string) => Promise<void>,
+) {
+  const content = page.locator("#kinlet-content");
+  const guide = content.getByRole("complementary", { name: "Example guide" });
+  await expect(guide.getByRole("heading", { name: "Step 1 of 4" })).toBeVisible();
+  await expect(content.getByRole("heading", { name: "Nova checkout — eligibility and payment retry" })).toBeVisible();
+  await expect(content.getByText("2 ready for review")).toBeVisible();
+  await inspect?.("draft");
+
+  await guide.getByRole("button", { name: "See the requirement change" }).click();
+  await expect(guide.getByRole("heading", { name: "Step 2 of 4" })).toBeVisible();
+  await expect(content.getByText("1 on hold", { exact: true })).toBeVisible();
+  await expect(content.getByText("The sentence this edit relies on changed in v7.")).toBeVisible();
+  await expect(content.getByRole("checkbox", { name: "Approve title" })).toHaveCount(0);
+  await inspect?.("approval");
+
+  await content.getByRole("checkbox", { name: "Approve description" }).check();
+  await expect(content.getByLabel("Why are you approving this?")).toHaveValue(
+    "The original-order requirement still applies.",
+  );
+  await content.getByRole("button", { name: "Approve 1 edit", exact: true }).click();
+  const publish = content.getByRole("button", { name: "Publish 1 edit in example" });
+  await expect(publish).toBeVisible();
+  await inspect?.("publication");
+  await publish.click();
+
+  await expect(guide.getByRole("heading", { name: "Step 3 of 4" })).toBeVisible();
+  await expect(content.getByRole("button", { name: "Fix title", exact: true })).toBeVisible();
+  await inspect?.("held");
+  await content.getByRole("button", { name: "Fix title", exact: true }).click();
+  await expect(content.getByRole("heading", { name: "Fix title · NOVA-6" })).toBeVisible();
+  await expect(content.getByRole("radio", { name: /Shoppers may check out as guests/ })).toBeChecked();
+  await expect(content.getByRole("button", { name: "Send for review" })).toBeDisabled();
+  await inspect?.("fix");
+  await content.getByLabel("New title", { exact: true }).fill("Verify guest checkout payment retries");
+  await content.getByRole("button", { name: "Send for review" }).click();
+
+  await expect(guide.getByRole("heading", { name: "Step 4 of 4" })).toBeVisible();
+  await expect(content.getByRole("heading", { name: "Sample review complete" })).toBeVisible();
+  await inspect?.("done");
+}
+
+test("the real Review and Fix screens complete the example entirely in memory", async ({ page }) => {
+  await page.goto(forge + "/?fixture=guided-offline#/jira?example=guided");
+  const content = page.locator("#kinlet-content");
+  await completeGuidedExample(page, async (stage) => {
+    await expect(content.getByText("Sample data in your browser. Nothing is saved to Jira.", { exact: false })).toBeVisible();
+    await expect(content.locator(".kx-guided-layout")).toHaveAttribute("data-coach", stage);
+    await expect(content.locator(".button-primary:visible")).toHaveCount(1);
+    await expect(content.locator('a[href*="atlassian.net"]')).toHaveCount(0);
+  });
+  await expect(content.getByText("1 edit kept · 1 edit fixed")).toBeVisible();
+  await expect(content.getByRole("link", { name: "Practice with real Jira tasks" })).toHaveAttribute("href", "#/jira?view=practice");
+  await expect(content.getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "#/jira?view=agents");
+  expect(await calls(page)).toEqual([]);
+
+  await content.getByRole("link", { name: "Exit example" }).click();
+  await expect(content.getByRole("heading", { name: "Help", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Project navigation" }).getByRole("link", { name: "Overview" }).click();
+  await expect(content.getByRole("heading", { name: "Work kept" })).toBeVisible();
+  await expect(content.getByText("Example only", { exact: true })).toBeVisible();
+  await expect(content.getByText("1 edit kept · 1 edit fixed", { exact: true })).toBeVisible();
+  expect((await calls(page)).filter(({ action }) =>
+    ["approve", "publishNext", "repair", "saveDraft", "submitProposal"].includes(action),
+  )).toEqual([]);
+});
+
+test("the checkout example inbox has one Back link and preserves the example", async ({ page }) => {
+  await page.goto(forge + "/#/jira?example=checkout");
+  const content = page.locator("#kinlet-content");
+  await content.getByRole("button", { name: "Publish sample plan change" }).click();
+  await content.getByRole("link", { name: "Branch inbox", exact: true }).click();
+  await expect(content.getByRole("heading", { name: "Branch inbox", exact: true })).toBeVisible();
+  const back = content.getByRole("link", { name: /^Back to / });
+  await expect(back).toHaveCount(1);
+  await expect(back).toHaveText("Back to checkout example");
+  await expect(content.locator(":scope > :first-child")).toHaveText("Back to checkout example");
+  await back.click();
+  await expect(content.getByText("Version 7 of the checkout plan allows guest purchases.")).toBeVisible();
 });
 
 test("an addition describes the existing text accurately", async ({ page }) => {
@@ -809,19 +874,7 @@ test("judge-path screens keep implementation details out of visible copy", async
       await expectJudgeCopy(content, screen);
       if (screen.help) {
         await content.getByRole("link", { name: "Start guided example" }).click();
-        for (const step of [
-          "See the requirement change",
-          "Keep the check and repair the title",
-          "Use the sample title",
-          "See the result",
-        ]) {
-          await expectJudgeCopy(content, screen);
-          if (step === "Keep the check and repair the title")
-            await content.getByRole("checkbox", { name: "Keep the retry check" }).check();
-          await content.getByRole("button", { name: step }).click();
-        }
-        await expect(content.getByText("Sample review complete.")).toBeVisible();
-        await expectJudgeCopy(content, screen);
+        await completeGuidedExample(page, async () => expectJudgeCopy(content, screen));
       }
     });
   }
@@ -930,7 +983,6 @@ test("project detail routes put one Back link before the page heading", async ({
     [repair, "review", "#/jira?view=workspace&record=proposal&id=proposal"],
     ["#/jira?view=workspace&record=session&id=nova-run", "Agents", "#/jira?view=agents"],
     ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", "History", "#/jira?view=history"],
-    ["#/jira?example=guided", "Help", "#/jira?view=help"],
   ]) {
     await page.goto(forge + "/" + route);
     const content = page.locator("#kinlet-content");

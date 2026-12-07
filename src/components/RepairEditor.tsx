@@ -14,7 +14,7 @@ import {
 } from "../domain/workspace";
 import { plainText } from "../platform/atlassian-text";
 import { editablePriorities } from "../platform/jira-checkpoints";
-import { workspaceRequest } from "../platform/workspace";
+import { useWorkspaceAccess } from "../platform/workspace-context";
 import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import {
   Feedback,
@@ -67,6 +67,7 @@ export function RepairEditor({
   direct,
   onSubmit,
   onReload,
+  onBack,
 }: {
   branch: Branch & { repair: NonNullable<Branch["repair"]> };
   checkpointId: string;
@@ -79,7 +80,9 @@ export function RepairEditor({
   direct: boolean;
   onSubmit: (id: string) => Promise<void>;
   onReload: () => Promise<void>;
+  onBack?: () => void;
 }) {
+  const { request, example } = useWorkspaceAccess();
   const repair = branch.repair;
   const field = fieldLabel(repair.field, repair.source.kind).toLowerCase();
   const fieldKey = repair.field === "priority" ? "priorityId" : repair.field;
@@ -133,7 +136,8 @@ export function RepairEditor({
     saved &&
     comparison?.current.status === "captured" &&
     comparison.current.version.version === saved.version;
-  const evidenceTitle = saved && nativeRecordUrl(saved.source, saved.key);
+  const evidenceTitle =
+    !example && saved && nativeRecordUrl(saved.source, saved.key);
   const suggested =
     evidence?.source && sourceKey(evidence.source) === sourceId
       ? evidence.suggestedQuote
@@ -154,7 +158,7 @@ export function RepairEditor({
     setComparison(undefined);
     setSourceError(undefined);
     if (!selectedSource) return;
-    void workspaceRequest<SourceComparison>("compare", {
+    void request<SourceComparison>("compare", {
       baseId: checkpointId,
       source: selectedSource,
     }).then(
@@ -172,7 +176,7 @@ export function RepairEditor({
   }, [checkpointId, sourceId, reload]);
 
   useEffect(() => {
-    if (repair.field !== "priority" || !targetVersion) return;
+    if (example || repair.field !== "priority" || !targetVersion) return;
     let active = true;
     void editablePriorities(targetVersion.key).then(
       (options) => {
@@ -185,7 +189,7 @@ export function RepairEditor({
     return () => {
       active = false;
     };
-  }, [repair.field, targetVersion?.key, reload]);
+  }, [example, repair.field, targetVersion?.key, reload]);
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -233,29 +237,26 @@ export function RepairEditor({
         proposalId: crypto.randomUUID(),
       };
     }
-    const request = attempt.current;
+    const operation = attempt.current;
     try {
-      if (request.savedRevision === undefined) {
-        const savedDraft = await workspaceRequest<{ revision: number }>(
-          "saveDraft",
-          {
-            branchId: branch.id,
-            expectedRevision: request.expectedRevision,
-            requestId: request.saveId,
-            change,
-          },
-        );
-        request.savedRevision = savedDraft.revision;
+      if (operation.savedRevision === undefined) {
+        const savedDraft = await request<{ revision: number }>("saveDraft", {
+          branchId: branch.id,
+          expectedRevision: operation.expectedRevision,
+          requestId: operation.saveId,
+          change,
+        });
+        operation.savedRevision = savedDraft.revision;
         revision.current = savedDraft.revision;
       }
       const name =
         targetLabel && repair.source.kind === "jira"
           ? "Fix: " + field + " for " + targetLabel
           : "Fix: " + field + (targetLabel ? " for " + targetLabel : "");
-      const result = await workspaceRequest<{ id: string }>("submitProposal", {
+      const result = await request<{ id: string }>("submitProposal", {
         branchId: branch.id,
-        expectedRevision: request.savedRevision,
-        requestId: request.proposalId,
+        expectedRevision: operation.savedRevision,
+        requestId: operation.proposalId,
         name: name.slice(0, 100),
       });
       await onSubmit(result.id);
@@ -274,7 +275,19 @@ export function RepairEditor({
       {direct && (
         <Link
           className="text-link kx-back"
-          to={recordLink("proposal", repair.proposalId)}
+          to={
+            example
+              ? "/jira?example=guided"
+              : recordLink("proposal", repair.proposalId)
+          }
+          onClick={
+            onBack
+              ? (event) => {
+                  event.preventDefault();
+                  onBack();
+                }
+              : undefined
+          }
         >
           <ArrowLeft size={16} aria-hidden="true" /> Back to review
         </Link>
@@ -287,7 +300,9 @@ export function RepairEditor({
           " can change. Other edits and approvals stay as they are."
         }
         actions={
-          <BranchReferences branch={branch} canManage={canManage} compact />
+          !example && (
+            <BranchReferences branch={branch} canManage={canManage} compact />
+          )
         }
       />
       {inaccessible ? (
@@ -508,10 +523,12 @@ export function RepairEditor({
             </Feedback>
           )}
           <div className="kx-repair-actions">
-            <Link className="text-link" to={agentUrl}>
-              Let Codex fix it instead{" "}
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            {!example && (
+              <Link className="text-link" to={agentUrl}>
+                Let Codex fix it instead{" "}
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
             <Button
               type="submit"
               variant="primary"

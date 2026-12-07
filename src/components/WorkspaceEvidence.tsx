@@ -23,6 +23,7 @@ import { sentences } from "../domain/plan-diff";
 import { plainText } from "../platform/atlassian-text";
 import { runtime } from "../platform/runtime";
 import { workspaceRequest } from "../platform/workspace";
+import { useWorkspaceAccess } from "../platform/workspace-context";
 import { Button } from "./ui";
 import {
   Feedback,
@@ -843,6 +844,7 @@ export function WorkspaceTimeline({
   proposalId: string;
   label?: string;
 }) {
+  const { request, example } = useWorkspaceAccess();
   const [timeline, setTimeline] = useState<{
     entries: TimelineEntry[];
     repairDrafts?: Array<{ branchId: string; name: string; revisions: SavedDraftDate[] }>;
@@ -853,7 +855,7 @@ export function WorkspaceTimeline({
     <details
       onToggle={(event) => {
         if (event.currentTarget.open)
-          void workspaceRequest<typeof timeline>("timeline", {
+          void request<typeof timeline>("timeline", {
             proposalId,
           }).then(
             (value) => {
@@ -878,7 +880,7 @@ export function WorkspaceTimeline({
             <li key={i}>
               <time dateTime={entry.at}>{projectDate(entry.at)}</time>
               {" · "}
-              {entry.id ? (
+              {!example && entry.id ? (
                 <Link
                   to={
                     "/jira?view=workspace&record=" +
@@ -893,7 +895,7 @@ export function WorkspaceTimeline({
                 entry.title
               )}
               {entry.detail && <p>{entry.detail}</p>}
-              {entry.source && (
+              {!example && entry.source && (
                 <a
                   href={sourceUrl(entry.source)}
                   target="_blank"
@@ -906,7 +908,7 @@ export function WorkspaceTimeline({
           ))}
         </ol>
       )}
-      {timeline?.repairDrafts?.map((draft) => (
+      {!example && timeline?.repairDrafts?.map((draft) => (
         <WorkspaceDraftHistory
           key={draft.branchId}
           branchId={draft.branchId}
