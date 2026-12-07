@@ -118,13 +118,51 @@ test("History filters uniform rows, compares versions, and prepares an agent tas
   const handoff = content.getByRole("link", { name: "Give this version to an agent", exact: true });
   await expect(content.locator(".button-primary:visible")).toHaveCount(1);
   await handoff.click();
-  const taskDialog = page.getByRole("dialog", { name: "New agent task" });
-  await expect(taskDialog.getByText("Uses your tasks and pages as of Nov 26, 8:16 PM.")).toBeVisible();
+  const taskDialog = page.getByRole("dialog", { name: "Give this version to an agent" });
+  await expect(taskDialog.getByText("As saved on Nov 26, 8:16 PM")).toBeVisible();
   await taskDialog.getByLabel("What should the agent do?").fill("Review guest checkout");
   await taskDialog.getByRole("button", { name: "Copy agent instructions" }).click();
   await expect.poll(async () => (await calls(page)).filter(({ action }) => action === "createBranch").at(-1))
     .toMatchObject({ payload: { checkpointId: "recorded-nova", name: "Review guest checkout" } });
 });
+
+for (const handoff of [
+  {
+    id: "auto",
+    names: ["NOVA-6 · Test payment failures"],
+    text: "Review NOVA-6 against its linked requirements and propose any needed edits.",
+  },
+  {
+    id: "auto-page",
+    names: ["Nova Commerce — Product Requirements"],
+    text: "Review the tasks that link to Nova Commerce — Product Requirements and propose edits that follow its current wording.",
+  },
+  {
+    id: "recorded-nova",
+    names: ["NOVA-6 · Test payment failures", "Nova Commerce — Product Requirements", "NOVA-41 · Extra task 1", "NOVA-42 · Extra task 2", "NOVA-43 · Extra task 3"],
+    text: "Review these tasks against their linked requirements and propose any needed edits.",
+  },
+]) {
+  test(`version handoff suggests an editable task for ${handoff.id}`, async ({ page }) => {
+    const fixture = handoff.id === "recorded-nova" ? "?fixture=long-agent-version" : "";
+    await page.goto(forge + "/" + fixture + "#/jira?view=workspace&record=checkpoint&id=" + handoff.id);
+    await page.getByRole("link", { name: "Give this version to an agent" }).click();
+    const dialog = page.getByRole("dialog", { name: "Give this version to an agent" });
+    await expect(dialog.getByText("As saved on Nov 26, 8:16 PM")).toBeVisible();
+    await expect(dialog.getByRole("listitem")).toHaveText(handoff.names);
+    await expect(dialog.getByText("+1 more", { exact: true })).toHaveCount(fixture ? 1 : 0);
+    const objective = dialog.getByRole("textbox", { name: "What should the agent do?" });
+    await expect(objective).toHaveValue(handoff.text);
+    await expect(objective).toBeFocused();
+    expect(await objective.evaluate((field: HTMLTextAreaElement) =>
+      [field.selectionStart, field.selectionEnd])).toEqual([0, handoff.text.length]);
+    await page.keyboard.insertText("Check the checkout requirements.");
+    await expect(objective).toHaveValue("Check the checkout requirements.");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New agent task" }).click();
+    await expect(page.getByRole("dialog", { name: "New agent task" }).getByRole("textbox")).toHaveValue("");
+  });
+}
 
 test("History can search approval reasons from the same search field", async ({ page }) => {
   await page.goto(forge + "/#/jira?view=history");

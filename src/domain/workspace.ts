@@ -43,6 +43,10 @@ export type CheckpointSummary = Omit<
   };
 };
 
+export type AgentTaskVersion = CheckpointSummary & {
+  readableSources: Array<Pick<SourceVersion, "source" | "key" | "title">>;
+};
+
 export type ProjectStateComparison = {
   sources: Array<{
     source: SourceRef;

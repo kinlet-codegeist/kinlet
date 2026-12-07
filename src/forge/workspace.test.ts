@@ -2733,3 +2733,30 @@ it("keeps milestones and project versions in history when a page is unreadable",
   const coverage = await send("coverage", { checkpointId: milestoneId });
   expect(coverage.unavailable).toBe(1);
 });
+
+it("loads saved agent task source names together and excludes unreadable pages", async () => {
+  const actor = await authorizeProject("99", "reviewer");
+  const jira = await captureAutomaticSource(actor, { kind: "jira", id: ticket.id });
+  const confluence = await captureAutomaticSource(actor, page);
+  const projectVersion = await send("openProjectState", { captureId: confluence.id });
+  const loadNames = (checkpointId: string) =>
+    send("checkpointSummary", { checkpointId, includeAgentSources: true });
+
+  const beforeSingle = fixture.sqlRequests;
+  const single = await loadNames(jira.id);
+  const singleReads = fixture.sqlRequests - beforeSingle;
+  expect(single.readableSources).toEqual([expect.objectContaining({ source: ticket })]);
+
+  const beforeProject = fixture.sqlRequests;
+  const complete = await loadNames(projectVersion.id);
+  expect(fixture.sqlRequests - beforeProject).toBe(singleReads);
+  expect(complete.readableSources).toEqual(expect.arrayContaining([
+    expect.objectContaining({ source: ticket }),
+    expect.objectContaining({ source: page, title: pageTitle }),
+  ]));
+
+  allowedPage = false;
+  const restricted = await loadNames(projectVersion.id);
+  expect(restricted.readableSources).toEqual(single.readableSources);
+  expect(JSON.stringify(restricted)).not.toContain(pageTitle);
+});

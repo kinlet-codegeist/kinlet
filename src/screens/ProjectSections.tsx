@@ -31,6 +31,7 @@ import {
 import { codexInstructions, WorkspaceDecisionSearch } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
 import type {
+  AgentTaskVersion,
   CheckpointSummary,
   PublicationStep,
   Scope,
@@ -896,6 +897,15 @@ export function ProjectSections({
   return <ConnectedSection key={section} section={section} attention={attention} exampleWorkKept={exampleWorkKept} />;
 }
 
+function suggestedAgentTask(version: AgentTaskVersion) {
+  const source = version.sourceCount === 1 ? version.readableSources[0] : undefined;
+  if (source?.source.kind === "jira")
+    return `Review ${source.key} against its linked requirements and propose any needed edits.`;
+  if (source?.source.kind === "confluence")
+    return `Review the tasks that link to ${source.title} and propose edits that follow its current wording.`;
+  return "Review these tasks against their linked requirements and propose any needed edits.";
+}
+
 function NewAgentTask({
   workspace,
   onPrepared,
@@ -907,16 +917,15 @@ function NewAgentTask({
 }) {
   const [params] = useSearchParams();
   const selectedId = params.get("version");
-  const knownVersion = workspace.checkpoints.find(({ id }) => id === selectedId);
   const [selection, setSelection] = useState<{
-    id: string; version?: CheckpointSummary; error?: UiError;
+    id: string; version?: AgentTaskVersion; error?: UiError;
   }>();
-  const version = selectedId
-    ? knownVersion ?? (selection?.id === selectedId ? selection.version : undefined)
-    : workspace.latestAutomaticVersion;
+  const selectedVersion = selection?.id === selectedId ? selection?.version : undefined;
+  const version = selectedId ? selectedVersion : workspace.latestAutomaticVersion;
   const versionDate = version?.recordedAt ?? version?.finishedAt;
   const tracking = useTracking();
   const [objective, setObjective] = useState("");
+  const objectiveInput = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError>();
   const [clipboardTask, setClipboardTask] = useState<string>();
@@ -927,14 +936,24 @@ function NewAgentTask({
   }>(null);
 
   useEffect(() => {
-    if (!selectedId || knownVersion) return;
+    if (!selectedId) return;
     let active = true;
-    workspaceRequest<CheckpointSummary>("checkpointSummary", { checkpointId: selectedId }).then(
-      (value) => { if (active) setSelection({ id: selectedId, version: value }); },
+    workspaceRequest<AgentTaskVersion>("checkpointSummary", { checkpointId: selectedId, includeAgentSources: true }).then(
+      (value) => {
+        if (!active) return;
+        setObjective(suggestedAgentTask(value));
+        setSelection({ id: selectedId, version: value });
+      },
       (reason) => { if (active) setSelection({ id: selectedId, error: projectError(reason, "open this version") }); },
     );
     return () => { active = false; };
-  }, [selectedId, knownVersion?.id]);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedVersion) return;
+    objectiveInput.current?.focus();
+    objectiveInput.current?.select();
+  }, [selectedVersion]);
 
   const lastSync = tracking.status?.lastSuccessfulSync;
   useEffect(() => {
@@ -1002,15 +1021,30 @@ function NewAgentTask({
         <><p>Copied. Paste it into Codex or Claude Code. The proposal will appear in Reviews.</p><Button onClick={onClose}>Done</Button></>
       ) : versionDate ? (
         <form className="workspace-form" onSubmit={prepare}>
+          {selectedVersion && (
+            <div>
+              <p className="kx-meta">As saved on {projectShortDate(versionDate)}</p>
+              {selectedVersion.readableSources.length ? (
+                <ul>
+                  {selectedVersion.readableSources.slice(0, 5).map(({ source, key, title }) => (
+                    <li key={source.kind + ":" + source.id}>
+                      {source.kind === "jira" ? key + " · " : ""}{title}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>No saved tasks or pages you can open.</p>}
+              {selectedVersion.readableSources.length > 5 && (
+                <p className="kx-meta">+{selectedVersion.readableSources.length - 5} more</p>
+              )}
+            </div>
+          )}
           <label>
             What should the agent do?
-            <textarea required disabled={busy} maxLength={1000} rows={3}
+            <textarea ref={objectiveInput} required disabled={busy} maxLength={1000} rows={3}
               placeholder="Draft acceptance checks for payment retry."
               value={objective} onChange={(event) => setObjective(event.target.value)} />
           </label>
-          {selectedId ? (
-            <p className="kx-meta">Uses your tasks and pages as of {projectShortDate(versionDate)}.</p>
-          ) : lastSync && Number.isFinite(Date.parse(lastSync)) ? (
+          {!selectedId && (lastSync && Number.isFinite(Date.parse(lastSync)) ? (
             Date.now() - Date.parse(lastSync) > 2 * 60 * 60 * 1000 ? (
               <div className="kx-actions">
                 <p className="kx-meta">Tracking hasn't checked since {projectDate(lastSync)}.</p>
@@ -1018,7 +1052,7 @@ function NewAgentTask({
                 {!workspace.canManage && <span className="kx-meta">A project admin can check for changes.</span>}
               </div>
             ) : <p className="kx-meta">Uses your tasks and pages as of the last check, <RelativeProjectTime at={lastSync} />.</p>
-          ) : <p className="kx-meta">The last successful check is unavailable.</p>}
+          ) : <p className="kx-meta">The last successful check is unavailable.</p>)}
           {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
           <Button type="submit" variant="primary" disabled={busy || !objective.trim()}
             disabledReason={busy ? undefined : "Describe the task."}>
@@ -1298,8 +1332,8 @@ function ConnectedSection({
           </ul> : <p className="kx-meta">{tasks.length ? "No matching tasks." : "No agent tasks yet."}</p>}
           {filtered.length > taskLimit && <Button variant="ghost" onClick={() => setTaskLimit((n) => n + 5)}>Show more</Button>}
         </Panel>
-        {dialog === "task" && <Dialog title="New agent task" onClose={closeDialog}>
-          <NewAgentTask workspace={workspace} onPrepared={retry} onClose={closeDialog} />
+        {dialog === "task" && <Dialog title={params.has("version") ? "Give this version to an agent" : "New agent task"} onClose={closeDialog}>
+          <NewAgentTask key={params.get("version") ?? "new"} workspace={workspace} onPrepared={retry} onClose={closeDialog} />
         </Dialog>}
         {dialog === "connect" && <Dialog title="Connect an agent" onClose={closeDialog}>
           <ConnectionPanel address={workspace.mcpAddress} showRovo />

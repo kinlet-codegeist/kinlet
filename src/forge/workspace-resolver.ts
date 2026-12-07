@@ -11,6 +11,7 @@ import {
   validNativeId,
   validRecordId,
   workspaceLimits,
+  type AgentTaskVersion,
   type Branch,
   type BranchRevision,
   type Checkpoint,
@@ -265,7 +266,7 @@ command("workspace.checkpointHistory", async (actor, payload) => {
   };
 });
 
-command("workspace.checkpointSummary", async (actor, payload) => {
+command("workspace.checkpointSummary", async (actor, payload): Promise<CheckpointSummary | AgentTaskVersion> => {
   const checkpoint = (
     await required<Checkpoint>(
       actor.store,
@@ -273,7 +274,26 @@ command("workspace.checkpointSummary", async (actor, payload) => {
       recordId(payload.checkpointId),
     )
   ).data;
-  return checkpointSummary(checkpoint);
+  if (payload.includeAgentSources !== true) return checkpointSummary(checkpoint);
+
+  const readable = new Set<string>();
+  await forEachBatch(checkpoint.sources, async (source) => {
+    if (await canReadSource(actor.client, actor.project, source))
+      readable.add(sourceKey(source));
+  });
+  const ids = checkpoint.sources.filter((source) => readable.has(sourceKey(source))).map((source) => {
+    const base = checkpoint.sourceCheckpoints?.[sourceKey(source)] ?? checkpoint.id;
+    return observationId(base, source);
+  });
+  const rows = await actor.store.observationsById(ids);
+  const observations = new Map(rows.map(({ id, data }) => [id, data]));
+  const readableSources = ids.flatMap((id) => {
+    const observation = observations.get(id);
+    if (observation?.status !== "captured") return [];
+    const { source, key, title } = observation.version;
+    return [{ source, key, title }];
+  });
+  return { ...checkpointSummary(checkpoint), readableSources };
 });
 
 command("workspace.openProjectState", async (actor, payload) => {

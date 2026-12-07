@@ -57,6 +57,11 @@ const automatic = {
   automatic: true,
   activitySource: { kind: "jira", title: taskTitle, taskKey: "NOVA-6" },
 };
+const automaticPage = {
+  ...automatic,
+  id: "auto-page",
+  activitySource: { kind: "confluence", title: policyTitle },
+};
 const namedMilestone = {
   id: "launch-milestone",
   name: "Checkout sign-off",
@@ -435,8 +440,22 @@ export async function invoke(
           : tracking ? [milestone, automatic, older, namedMilestone] : [],
         next: null,
       };
-    case "checkpointSummary":
-      return [milestone, automatic, older, namedMilestone].find(({ id }) => id === payload.checkpointId) ?? milestone;
+    case "checkpointSummary": {
+      const version = [milestone, automatic, automaticPage, older, namedMilestone]
+        .find(({ id }) => id === payload.checkpointId) ?? milestone;
+      if (!payload.includeAgentSources) return version;
+      const listed = version === automatic ? [task] : version === automaticPage ? [policy] : [task, policy];
+      const readableSources = listed.map((source) => {
+        const { key, title } = observation(source, false).version;
+        return { source, key, title };
+      });
+      if (fixture === "long-agent-version") {
+        for (let i = 1; i <= 4; i++) {
+          readableSources.push({ source: { kind: "jira", id: "1050" + i }, key: "NOVA-" + (40 + i), title: "Extra task " + i });
+        }
+      }
+      return { ...version, sourceCount: readableSources.length, readableSources };
+    }
     case "openProjectState":
       return milestone;
     case "createBranch":
@@ -450,7 +469,11 @@ export async function invoke(
         }] : [],
       };
     case "coverage":
-      return { sources, unavailable: 0 };
+      return {
+        sources: payload.checkpointId === automatic.id ? [sources[0]]
+          : payload.checkpointId === automaticPage.id ? [sources[1]] : sources,
+        unavailable: 0,
+      };
     case "compare": {
       const source = payload.source as SourceRef;
       return {
