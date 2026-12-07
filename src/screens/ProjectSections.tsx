@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  ChevronRight,
   Bot,
   Copy,
   FileText,
@@ -817,7 +816,6 @@ function SettingsMore({ canManage }: { canManage: boolean }) {
           <strong>Classic ticket tools</strong>
           <span className="kx-setting-description">Earlier ticket-by-ticket tools.</span>
         </span>
-        <ChevronRight size={18} aria-hidden="true" />
       </Link>
     </Panel>
   );

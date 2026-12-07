@@ -4,7 +4,6 @@ import {
   CircleAlert,
   CircleCheck,
   CircleHelp,
-  ChevronRight,
   ExternalLink,
   LoaderCircle,
 } from "lucide-react";
@@ -109,9 +108,7 @@ export function ProjectRow({ to, action, label, className, children, iconOnly }:
     <li className={className}>
       <Link className="kx-record-row" to={to} aria-label={label}>
         {children}
-        <span className="kx-row-action" aria-hidden="true">
-          {!iconOnly && action} <ChevronRight size={15} />
-        </span>
+        {!iconOnly && <span className="kx-row-action" aria-hidden="true">{action}</span>}
       </Link>
     </li>
   );
