@@ -37,20 +37,26 @@ export function Button({
   className = "",
   children,
   type = "button",
+  disabledReason,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "normal" | "small" | "icon";
+  disabledReason?: string;
 }) {
-  return (
+  const hintId = useId();
+  const hint = variant === "primary" && props.disabled && disabledReason;
+  const button = (
     <button
       type={type}
       className={`button button-${variant} button-${size} ${className}`}
       {...props}
+      aria-describedby={hint ? [props["aria-describedby"], hintId].filter(Boolean).join(" ") : props["aria-describedby"]}
     >
       {children}
     </button>
   );
+  return hint ? <span className="kx-button-with-hint">{button}<small id={hintId}>{hint}</small></span> : button;
 }
 export function Badge({
   children,

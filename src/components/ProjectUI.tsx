@@ -4,6 +4,8 @@ import {
   CircleAlert,
   CircleCheck,
   CircleHelp,
+  ChevronRight,
+  ExternalLink,
   LoaderCircle,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -26,17 +28,19 @@ export function Panel({
   children,
   className = "",
 }: {
-  title: ReactNode;
+  title?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <section className={"kx-panel " + className}>
-      <header className="kx-panel-header">
-        <h2>{title}</h2>
-        {action}
-      </header>
+      {(title || action) && (
+        <header className="kx-panel-header">
+          {title && <h2>{title}</h2>}
+          {action}
+        </header>
+      )}
       {children}
     </section>
   );
@@ -72,10 +76,12 @@ export function ActionLink({
   to,
   children,
   primary,
+  arrow = true,
 }: {
   to: string;
   children: ReactNode;
   primary?: boolean;
+  arrow?: boolean;
 }) {
   return (
     <Link
@@ -86,8 +92,27 @@ export function ActionLink({
       }
     >
       {children}
-      <ArrowRight size={16} aria-hidden="true" />
+      {arrow && <ArrowRight size={16} aria-hidden="true" />}
     </Link>
+  );
+}
+
+export function ProjectRow({ to, action, label, className, children }: {
+  to: string;
+  action: string;
+  label?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <li className={className}>
+      <Link className="kx-record-row" to={to} aria-label={label}>
+        {children}
+        <span className="kx-row-action" aria-hidden="true">
+          {action} <ChevronRight size={15} />
+        </span>
+      </Link>
+    </li>
   );
 }
 
@@ -163,6 +188,9 @@ export function NativeRecordLink({
         }}
       >
         {children}
+        {!href.startsWith((runtime.siteUrl ?? "").replace(/\/$/, "") + "/browse/") && (
+          <ExternalLink size={14} aria-hidden="true" />
+        )}
       </a>
       {error && <span role="alert">Couldn’t open this record. Try again.</span>}
     </>

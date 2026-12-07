@@ -1,7 +1,7 @@
 import { CopyReference, ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "./ui";
-import { Check, ChevronRight, Copy, Ellipsis, ExternalLink, LockKeyhole, RotateCw } from "lucide-react";
+import { Check, ChevronRight, Copy, Ellipsis, LockKeyhole, RotateCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Feedback,
@@ -293,7 +293,7 @@ export function SupportingRequirement({
           <strong>{cite.required ? "Based on" : "Also cites"}</strong>{" "}
           {url ? (
             <NativeRecordLink className="text-link" href={url}>
-              {cite.label} <ExternalLink size={13} aria-hidden="true" />
+              {cite.label}
             </NativeRecordLink>
           ) : (
             cite.label
@@ -833,6 +833,9 @@ export function WorkspaceProposalReview({
                   type="submit"
                   variant="primary"
                   disabled={busy || !approved.length || !reason.trim()}
+                  disabledReason={!practice && !busy
+                    ? !approved.length ? "Select an edit to approve." : "Write a reason to approve."
+                    : undefined}
                 >
                   {practice
                     ? "Approve selected changes"
@@ -1191,7 +1194,7 @@ export function WorkspaceReceipt({
                   className="button button-primary button-normal"
                 >
                   Open in {kind === "jira" ? "Jira" : "Confluence"}
-                  <ExternalLink size={14} aria-hidden="true" />
+
                 </NativeRecordLink>
               ))}
             </div>
@@ -1255,7 +1258,7 @@ export function WorkspaceReceipt({
                       <NativeRecordLink href={url} className="text-link">
                         Open in{" "}
                         {step.source?.kind === "jira" ? "Jira" : "Confluence"}{" "}
-                        <ExternalLink size={13} aria-hidden="true" />
+
                       </NativeRecordLink>
                     )}
                   </div>
@@ -1306,7 +1309,7 @@ export function WorkspaceReceipt({
                         className="text-link"
                         label={verifiedLinks.size > 1 ? "Open " + label + " in " + product : undefined}
                       >
-                        Open in {product} <ExternalLink size={14} aria-hidden="true" />
+                        Open in {product}
                       </NativeRecordLink>
                     );
                   })}

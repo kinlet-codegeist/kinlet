@@ -981,7 +981,7 @@ function CheckpointReview({
               />
             </label>
             <div className="kx-actions">
-              <Button variant="primary" disabled={busy || !branch.trim()} type="submit">
+              <Button variant="primary" disabled={busy || !branch.trim()} disabledReason={!busy ? "Name the branch." : undefined} type="submit">
                 {busy ? "Creating branch…" : "Create branch from this version"}
               </Button>
               <Button variant="ghost" disabled={busy} onClick={() => setNamingBranch(false)}>
@@ -1687,6 +1687,7 @@ function BranchEditor({
               type="submit"
               variant="primary"
               disabled={busy || !taskObjective.trim()}
+              disabledReason={!busy ? "Describe the task." : undefined}
             >
               {busy ? "Preparing…" : "Prepare Codex instructions"}
             </Button>

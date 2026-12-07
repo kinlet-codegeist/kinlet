@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Bot,
-  ExternalLink,
   Copy,
   FileText,
   Flag,
@@ -21,6 +20,7 @@ import {
   Empty,
   Feedback,
   Panel,
+  ProjectRow,
   NativeRecordLink,
   Status,
   projectDate,
@@ -308,7 +308,12 @@ function HistoryRow({ entry, at, pickVersion }: {
     : kind === "version" ? "View this version"
     : kind === "change" ? "Compare" : "View milestone";
   return (
-    <li className="kx-history-row">
+    <ProjectRow
+      className="kx-history-row"
+      to={recordLink("checkpoint", entry.id) + (pickVersion ? "&action=branch" : "")}
+      label={kind === "version" ? action + " from " + projectDate(at) : action + " · " + title}
+      action={action}
+    >
       <span className="kx-timeline-icon"><Icon size={16} aria-hidden="true" /></span>
       <div className="kx-history-summary kx-overview-meta">
         <strong className="kx-row-title">{title}</strong>
@@ -318,15 +323,7 @@ function HistoryRow({ entry, at, pickVersion }: {
         <time dateTime={at}>{projectTime(at)}</time>
         {!entry.finishedAt && <Status tone="warning">Save incomplete</Status>}
       </div>
-      <Link
-        className={"button button-small button-secondary kx-history-action" +
-          (!pickVersion && kind === "version" ? " kx-history-action-version" : "")}
-        to={recordLink("checkpoint", entry.id) + (pickVersion ? "&action=branch" : "")}
-        aria-label={kind === "version" ? action + " from " + projectDate(at) : action + " · " + title}
-      >
-        {action}
-      </Link>
-    </li>
+    </ProjectRow>
   );
 }
 
@@ -426,7 +423,7 @@ function HistoryView({
   return (
     <>
       <Panel
-        title={compact ? "Recent changes" : pickVersion ? "Choose a starting version" : "Project timeline"}
+        title={compact ? "Recent changes" : pickVersion ? "Choose a starting version" : undefined}
         action={
           compact ? (
             <Link className="text-link" to={routes.history}>
@@ -467,6 +464,7 @@ function HistoryView({
                 variant="primary"
                 type="submit"
                 disabled={!!busy || !name.trim()}
+                disabledReason={!busy ? "Name the milestone." : undefined}
               >
                 {busy === "milestone" ? "Saving…" : "Save project state"}
               </Button>
@@ -673,7 +671,7 @@ function NeedsYourDecision({
       ) : (
         <ul className="kx-list kx-decision-list" aria-label="Decisions">
           {proposals.map((entry) => (
-            <li key={entry.id}>
+            <ProjectRow key={entry.id} to={recordLink("proposal", entry.id)} action="Review" label={"Review " + entry.name}>
               <div className="kx-row-body">
                 <strong className="kx-row-title">{entry.name}</strong>
                 <p className="kx-overview-meta">
@@ -684,12 +682,7 @@ function NeedsYourDecision({
                   <RelativeProjectTime at={entry.createdAt} />
                 </p>
               </div>
-              <Link className="button button-small button-secondary"
-                aria-label={"Review " + entry.name}
-                to={recordLink("proposal", entry.id)}>
-                Review
-              </Link>
-            </li>
+            </ProjectRow>
           ))}
           {publications.map((entry) => {
             const name = data.proposals.find(({ id }) => id === entry.proposalId)?.name ?? "Publication";
@@ -697,7 +690,7 @@ function NeedsYourDecision({
             const changed = entry.steps?.includes("source_changed");
             const action = verify ? "Verify" : changed ? "Review" : "Publish";
             return (
-              <li key={entry.id}>
+              <ProjectRow key={entry.id} to={recordLink("publication", entry.id)} action={action} label={action + " " + name}>
                 <div className="kx-row-body">
                   <strong className="kx-row-title">{name}</strong>
                   <p className="kx-overview-meta">
@@ -706,12 +699,7 @@ function NeedsYourDecision({
                     <RelativeProjectTime at={entry.approvedAt} />
                   </p>
                 </div>
-                <Link className="button button-small button-secondary"
-                  aria-label={action + " " + name}
-                  to={recordLink("publication", entry.id)}>
-                  {action}
-                </Link>
-              </li>
+              </ProjectRow>
             );
           })}
         </ul>
@@ -808,7 +796,7 @@ function ReviewList({
         ) : rows.length ? (
           <ul className="kx-list kx-decision-list">
             {rows.map((row) => (
-              <li key={row.id}>
+              <ProjectRow key={row.id} to={row.to} action={row.action} label={row.action + " " + row.name}>
                 <div className="kx-row-body">
                   <strong className="kx-row-title">{row.name}</strong>
                   <p className="kx-overview-meta">
@@ -820,10 +808,7 @@ function ReviewList({
                     </Status>
                   </p>
                 </div>
-                <Link className="button button-small button-secondary" to={row.to} aria-label={row.action + " " + row.name}>
-                  {row.action}
-                </Link>
-              </li>
+              </ProjectRow>
             ))}
           </ul>
         ) : active === "published" ? (
@@ -858,7 +843,7 @@ function HelpView() {
       </Panel>
       <footer>
         <NativeRecordLink className="text-link" href="https://github.com/kinlet-codegeist/kinlet#readme">
-          Read the full guide <ExternalLink size={14} aria-hidden="true" />
+          Read the full guide
         </NativeRecordLink>
       </footer>
     </>
@@ -985,7 +970,8 @@ function NewAgentTask({
               placeholder="Draft acceptance checks for payment retry."
               value={objective} onChange={(event) => setObjective(event.target.value)} />
           </label>
-          <Button type="submit" variant="primary" disabled={busy || !branch || !objective.trim()}>
+          <Button type="submit" variant="primary" disabled={busy || !branch || !objective.trim()}
+            disabledReason={!busy ? !branch ? "Choose a branch." : "Describe the task." : undefined}>
             {busy ? "Preparing…" : "Copy instructions for Codex"}
           </Button>
           {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
@@ -1208,7 +1194,7 @@ function ConnectedSection({
           description="Draft changes from a saved version before sending them for review."
           actions={<ActionLink primary to={routes.history + "&pick=version"}>New branch</ActionLink>}
         />
-        <Panel title="Project branches">
+        <Panel>
           {workspace.branches.length ? (
             <ul className="kx-list kx-decision-list">
               {workspace.branches.map((branch) => {
@@ -1218,7 +1204,7 @@ function ConnectedSection({
                 const status = branch.repair ? fieldLabel(branch.repair.field, branch.repair.source.kind) + " fix"
                   : proposed ? "In review" : "Draft";
                 return (
-                  <li key={branch.id}>
+                  <ProjectRow key={branch.id} to={recordLink("branch", branch.id)} action="Open" label={"Open " + branch.name}>
                     <div className="kx-row-body">
                       <strong className="kx-row-title">{branch.name}</strong>
                       <p className="kx-overview-meta">
@@ -1227,11 +1213,7 @@ function ConnectedSection({
                         <Status tone={branch.repair ? "warning" : proposed ? "info" : "neutral"}>{status}</Status>
                       </p>
                     </div>
-                    <Link className="button button-small button-secondary"
-                      aria-label={"Open " + branch.name} to={recordLink("branch", branch.id)}>
-                      Open
-                    </Link>
-                  </li>
+                  </ProjectRow>
                 );
               })}
             </ul>
@@ -1257,11 +1239,11 @@ function ConnectedSection({
               {workspace.runs.map((run) => {
                 const proposal = workspace.proposals.find(({ runId }) => runId === run.id);
                 return (
-                  <li key={run.id}>
+                  <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task">
                     <div className="kx-row-body">
-                      <Link className="kx-row-title" to={recordLink("session", run.id)}>
+                      <strong className="kx-row-title">
                         {workspace.branches.find(({ id }) => id === run.branchId)?.name ?? "Agent task"}
-                      </Link>
+                      </strong>
                       <p className="kx-overview-meta">
                         <RelativeProjectTime at={run.createdAt} />
                         <Status tone={proposal?.done ? "success" : proposal ? "info" : "neutral"}>
@@ -1269,12 +1251,7 @@ function ConnectedSection({
                         </Status>
                       </p>
                     </div>
-                    {proposal && (
-                      <Link className="button button-small button-secondary" to={recordLink("proposal", proposal.id)}>
-                        {proposal.done ? "View proposal" : "Review"}
-                      </Link>
-                    )}
-                  </li>
+                  </ProjectRow>
                 );
               })}
             </ul>

@@ -1,48 +1,56 @@
 /* Jira project app presentation. The standalone sample keeps its own visual theme. */
 .kx-shell {
-  --bg: #f4f6fa;
-  --surface: #fff;
-  --surface-soft: #f7f8fb;
-  --text: #172b4d;
-  --muted: #455570;
-  --border: #d9e1ed;
-  --blue: #1255cc;
-  --blue-dark: #1045a7;
-  --blue-soft: #eaf2ff;
-  --teal: #135b45;
-  --teal-soft: #e7f5ef;
-  --amber: #754506;
-  --amber-soft: #fff2d6;
-  --danger: #a32626;
-  --danger-soft: #ffebe8;
-  --kx-primary: #1255cc;
-  --kx-primary-hover: #1045a7;
-  --kx-on-primary: #fff;
+  --bg: var(--ds-color-background-neutral-subtle, rgb(244, 246, 250));
+  --surface: var(--ds-elevation-surface, rgb(255, 255, 255));
+  --surface-soft: var(--ds-color-background-neutral, rgb(247, 248, 251));
+  --text: var(--ds-color-text, rgb(23, 43, 77));
+  --muted: var(--ds-color-text-subtle, rgb(69, 85, 112));
+  --border: var(--ds-color-border, rgb(217, 225, 237));
+  --blue: var(--ds-color-link, rgb(18, 85, 204));
+  --blue-dark: var(--ds-color-link-pressed, rgb(16, 69, 167));
+  --blue-soft: var(--ds-color-background-information, rgb(234, 242, 255));
+  --teal: var(--ds-color-text-success, rgb(19, 91, 69));
+  --teal-soft: var(--ds-color-background-success, rgb(231, 245, 239));
+  --amber: var(--ds-color-text-warning, rgb(117, 69, 6));
+  --amber-soft: var(--ds-color-background-warning, rgb(255, 242, 214));
+  --danger: var(--ds-color-text-danger, rgb(163, 38, 38));
+  --danger-soft: var(--ds-color-background-danger, rgb(255, 235, 232));
+  --kx-primary: var(--ds-color-background-brand-bold, rgb(18, 85, 204));
+  --kx-primary-hover: var(--ds-color-background-brand-bold-hovered, rgb(16, 69, 167));
+  --kx-on-primary: var(--ds-color-text-inverse, rgb(255, 255, 255));
+  --kx-overlay-shadow: var(--ds-shadow-overlay, 0 4px 12px rgb(0 0 0 / 12%));
   --kx-gutter: clamp(16px, 3.5vw, 42px);
+  --kx-control-radius: 6px;
   --kx-radius: 10px;
+  --kx-type-small: 12px;
+  --kx-type-body: 14px;
+  --kx-type-heading: 16px;
+  --kx-type-section: 20px;
+  --kx-type-title: 28px;
+  font-size: var(--kx-type-body);
   background: var(--bg);
 }
 :root[data-color-mode="dark"] .kx-shell,
 :root[data-theme="dark"]:not([data-color-mode="light"]) .kx-shell {
   color-scheme: dark;
-  --bg: #171c24;
-  --surface: #202833;
-  --surface-soft: #283343;
-  --text: #eaf1fc;
-  --muted: #afbfd7;
-  --border: #44526a;
-  --blue: #a8c6ff;
-  --blue-dark: #c9dcff;
-  --blue-soft: #233a62;
-  --teal: #a6e6cd;
-  --teal-soft: #223e37;
-  --amber: #ffdb91;
-  --amber-soft: #463822;
-  --danger: #ffb0a9;
-  --danger-soft: #4c2b31;
-  --kx-primary: #a8c6ff;
-  --kx-primary-hover: #c4d8ff;
-  --kx-on-primary: #0e2450;
+  --bg: var(--ds-color-background-neutral-subtle, rgb(23, 28, 36));
+  --surface: var(--ds-elevation-surface, rgb(32, 40, 51));
+  --surface-soft: var(--ds-color-background-neutral, rgb(40, 51, 67));
+  --text: var(--ds-color-text, rgb(234, 241, 252));
+  --muted: var(--ds-color-text-subtle, rgb(175, 191, 215));
+  --border: var(--ds-color-border, rgb(68, 82, 106));
+  --blue: var(--ds-color-link, rgb(168, 198, 255));
+  --blue-dark: var(--ds-color-link-pressed, rgb(201, 220, 255));
+  --blue-soft: var(--ds-color-background-information, rgb(35, 58, 98));
+  --teal: var(--ds-color-text-success, rgb(166, 230, 205));
+  --teal-soft: var(--ds-color-background-success, rgb(34, 62, 55));
+  --amber: var(--ds-color-text-warning, rgb(255, 219, 145));
+  --amber-soft: var(--ds-color-background-warning, rgb(70, 56, 34));
+  --danger: var(--ds-color-text-danger, rgb(255, 176, 169));
+  --danger-soft: var(--ds-color-background-danger, rgb(76, 43, 49));
+  --kx-primary: var(--ds-color-background-brand-bold, rgb(168, 198, 255));
+  --kx-primary-hover: var(--ds-color-background-brand-bold-hovered, rgb(196, 216, 255));
+  --kx-on-primary: var(--ds-color-text-inverse, rgb(14, 36, 80));
 }
 .kx-shell .button-primary {
   background: var(--kx-primary);
@@ -54,11 +62,36 @@
   background: var(--kx-primary-hover);
   border-color: var(--kx-primary-hover);
 }
-.kx-shell .button-normal,
-.kx-shell .button-small {
-  min-height: 34px;
-  font-size: 13px;
+.kx-shell .button,
+.kx-shell .kx-review-icon,
+.kx-shell .kx-review-more > summary {
+  min-height: 32px;
+  height: 32px;
+  padding-block: 0;
+  border-radius: var(--kx-control-radius);
+  font-size: var(--kx-type-body);
   white-space: normal;
+  box-shadow: none;
+}
+.kx-shell .button:disabled {
+  opacity: 0.5;
+}
+.kx-shell .button-danger {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.kx-shell .button-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--blue);
+}
+.kx-shell .button-ghost:hover:not(:disabled) {
+  background: transparent;
+  color: var(--blue-dark);
+  text-decoration: underline;
+}
+.kx-shell .button-icon {
+  width: 32px;
 }
 .kx-shell button:focus-visible,
 .kx-shell a:focus-visible,
@@ -103,13 +136,13 @@
   font-weight: 720;
 }
 .kx-project-key {
-  font-size: 12px;
+  font-size: var(--kx-type-small);
   font-weight: 680;
   background: var(--surface-soft);
   color: var(--muted);
   padding: 2px 7px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--kx-control-radius);
 }
 .kx-header-actions {
   display: flex;
@@ -133,7 +166,7 @@
 .kx-settings {
   justify-content: center;
   min-width: 36px;
-  border-radius: 6px;
+  border-radius: var(--kx-control-radius);
 }
 .kx-settings[aria-current="page"] {
   background: var(--blue-soft);
@@ -172,20 +205,20 @@
   gap: 10px 24px;
 }
 .kx-shell .page-title h1 {
-  font-size: clamp(27px, 4vw, 36px);
+  font-size: var(--kx-type-title);
   font-weight: 710;
   line-height: 1.18;
   overflow-wrap: anywhere;
 }
 .kx-shell .page-description {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--kx-type-body);
   margin-top: 8px;
 }
 .kx-shell .kx-back {
   display: inline-flex;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-panel {
   min-width: 0;
@@ -215,7 +248,7 @@
 .kx-branch-editor h2,
 .kx-receipt .live-heading h2 {
   font-weight: 700;
-  font-size: 18px;
+  font-size: var(--kx-type-section);
 }
 .kx-panel-header h2 svg {
   margin-inline-end: 5px;
@@ -237,7 +270,7 @@
 }
 .kx-onboarding h1 {
   margin: 0;
-  font-size: clamp(24px, 3vw, 32px);
+  font-size: var(--kx-type-title);
 }
 .kx-onboarding > p {
   max-width: 62ch;
@@ -270,7 +303,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-onboarding-steps svg {
   color: var(--blue);
@@ -282,9 +315,9 @@
   gap: 4px 6px;
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
-.kx-overview-meta > :not(:first-child)::before {
+.kx-overview-meta > :not(:first-child, .kx-status)::before {
   content: "·";
   display: inline-block;
   margin-inline-end: 6px;
@@ -298,18 +331,20 @@
 }
 .kx-work-kept-count {
   font-weight: 700;
-  font-size: 20px;
+  font-size: var(--kx-type-section);
 }
+.kx-shell .badge,
 .kx-status {
   display: inline-flex;
   align-items: center;
   width: fit-content;
   gap: 4px;
   padding: 3px 8px;
-  border-radius: 5px;
-  font-size: 12px;
+  border-radius: var(--kx-control-radius);
+  font-size: var(--kx-type-small);
   line-height: 1.3;
-  font-weight: 680;
+  font-weight: 600;
+  border: 0;
   color: var(--muted);
   background: var(--surface-soft);
 }
@@ -343,7 +378,7 @@
 .kx-meta,
 .kx-empty p {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-meta svg {
   color: var(--muted);
@@ -364,11 +399,11 @@
 }
 .kx-metrics dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-metrics dd {
   margin: 0;
-  font-size: 25px;
+  font-size: var(--kx-type-title);
   line-height: 1.1;
   font-weight: 710;
 }
@@ -381,12 +416,12 @@
 .kx-empty h3,
 .kx-field-heading h3 {
   font-weight: 710;
-  font-size: 15px;
+  font-size: var(--kx-type-heading);
 }
 .kx-feedback,
 .kx-callout {
   padding: 12px 14px;
-  border-radius: 7px;
+  border-radius: var(--kx-control-radius);
   background: var(--blue-soft);
   border-inline-start: 3px solid var(--blue);
   overflow-wrap: anywhere;
@@ -442,9 +477,6 @@
   background: var(--amber-soft);
   border-color: var(--amber);
 }
-.kx-callout .kx-status-warning {
-  border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
-}
 .kx-list,
 .kx-timeline {
   list-style: none;
@@ -478,7 +510,7 @@
 .kx-row-title {
   color: var(--text);
   font-weight: 690;
-  font-size: 14px;
+  font-size: var(--kx-type-body);
 }
 .kx-row-title svg {
   margin-left: 4px;
@@ -491,7 +523,7 @@
 .kx-timeline-icon {
   flex: 0 0 30px;
   background: var(--blue-soft);
-  border-radius: 6px;
+  border-radius: var(--kx-control-radius);
   display: grid;
   height: 30px;
   place-items: center;
@@ -510,7 +542,7 @@
   gap: 5px;
   min-width: 0;
   font-weight: 640;
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-filters label:first-child,
 .kx-inline-form label {
@@ -525,18 +557,36 @@
 .kx-inline-form {
   background: var(--surface-soft);
   padding: 12px;
-  border-radius: 7px;
+  border-radius: var(--kx-control-radius);
 }
-.kx-disclosure {
-  padding: 11px 0 11px 12px;
-  border-inline-start: 2px solid var(--border);
+.kx-shell details:not(.kx-review-more) {
+  padding-inline-start: 0;
+  border-inline-start: 0;
   min-width: 0;
 }
-.kx-disclosure > summary {
-  color: var(--blue);
+.kx-shell details:not(.kx-review-more) > summary {
+  color: var(--text);
   cursor: pointer;
-  font-weight: 650;
-  font-size: 13px;
+  font-weight: 500;
+  font-size: var(--kx-type-body);
+  list-style: none;
+}
+.kx-shell details:not(.kx-review-more) > summary::-webkit-details-marker {
+  display: none;
+}
+.kx-shell details:not(.kx-review-more) > summary::before {
+  content: "";
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  margin-inline: 3px 10px;
+  transform: rotate(-45deg);
+  vertical-align: 2px;
+}
+.kx-shell details[open]:not(.kx-review-more) > summary::before {
+  transform: rotate(45deg);
 }
 .kx-disclosure[open] > summary {
   margin-bottom: 10px;
@@ -593,7 +643,7 @@
   border-bottom: 1px solid var(--border);
 }
 .kx-segment button {
-  border-radius: 5px;
+  border-radius: var(--kx-control-radius);
   padding: 7px 10px;
   min-height: 34px;
   font-weight: 650;
@@ -624,7 +674,7 @@
   align-items: flex-start;
 }
 .kx-review-header h1 {
-  font-size: clamp(24px, 3.2vw, 34px);
+  font-size: var(--kx-type-title);
   line-height: 1.18;
   margin-block: 0 8px;
   overflow-wrap: anywhere;
@@ -647,7 +697,7 @@
   color: var(--muted);
   background: var(--surface-soft);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--kx-control-radius);
   cursor: pointer;
 }
 .kx-review-icon:disabled {
@@ -674,8 +724,8 @@
   padding: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  border-radius: var(--kx-radius);
+  box-shadow: var(--kx-overlay-shadow);
 }
 .kx-review-more .workspace-checkbox {
   margin-block: 0;
@@ -689,9 +739,9 @@
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--kx-radius);
   background: var(--surface);
-  box-shadow: 0 -4px 16px rgb(0 0 0 / 8%);
+  box-shadow: var(--kx-overlay-shadow);
 }
 .kx-review-footer label small {
   font-weight: 500;
@@ -705,7 +755,7 @@
   margin: 0;
   padding: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--kx-type-small);
 }
 .kx-review-progress li,
 .kx-evidence-status {
@@ -735,10 +785,6 @@
   justify-self: start;
   text-decoration: underline;
 }
-.kx-review-ready .kx-status-success {
-  border: 1px solid var(--teal);
-  background: var(--surface);
-}
 @media (max-height: 520px) {
   .kx-review-footer {
     position: static;
@@ -746,7 +792,7 @@
 }
 .kx-review .kx-review-field {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--kx-radius);
   padding: clamp(12px, 2vw, 18px);
   display: grid;
   gap: 10px;
@@ -769,12 +815,12 @@
 .kx-diff > div {
   padding: 10px 12px;
   background: var(--surface-soft);
-  border-radius: 6px;
+  border-radius: var(--kx-control-radius);
   min-width: 0;
 }
 .kx-diff h4 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--kx-type-small);
   color: var(--muted);
 }
 .kx-diff p {
@@ -797,7 +843,7 @@
 .kx-evidence blockquote {
   margin: 0;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--kx-type-body);
   overflow-wrap: anywhere;
 }
 .kx-evidence blockquote small {
@@ -809,7 +855,7 @@
   overflow: auto;
 }
 .kx-agent-handoff h3 {
-  font-size: 15px;
+  font-size: var(--kx-type-heading);
   font-weight: 700;
 }
 .kx-shell .workspace-card select {
@@ -831,7 +877,7 @@
   }
   .kx-header .kinlet-project-nav a {
     padding-inline: 5px;
-    font-size: 12px;
+    font-size: var(--kx-type-small);
   }
   .kx-diff {
     grid-template-columns: minmax(0, 1fr);
@@ -844,7 +890,7 @@
 .kx-metric-label,
 .kx-history-date {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--kx-type-small);
   font-weight: 650;
 }
 .kx-metric-label {
@@ -867,18 +913,6 @@
 .kx-history-summary {
   flex: 1 1 180px;
   min-width: 0;
-}
-.kx-history-action {
-  flex-shrink: 0;
-}
-@media (hover: hover) and (pointer: fine) {
-  .kx-history-action-version {
-    opacity: 0;
-  }
-  .kx-history-row:hover .kx-history-action-version,
-  .kx-history-row:focus-within .kx-history-action-version {
-    opacity: 1;
-  }
 }
 .kx-source-select {
   display: grid;
@@ -904,7 +938,7 @@
 }
 .kx-review-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-review-field .kx-evidence-group {
   display: grid;
@@ -981,7 +1015,7 @@
 }
 .kx-repair-form legend {
   padding-inline: 4px;
-  font-size: 16px;
+  font-size: var(--kx-type-heading);
   font-weight: 700;
 }
 .kx-repair-form legend span {
@@ -1004,7 +1038,7 @@
   padding: 8px 10px;
   gap: 9px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--kx-control-radius);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -1020,14 +1054,14 @@
 .kx-repair-change {
   color: var(--amber);
   background: var(--amber-soft);
-  border-radius: 4px;
+  border-radius: var(--kx-control-radius);
   padding-inline: 5px;
-  font-size: 12px;
+  font-size: var(--kx-type-small);
 }
 .kx-repair-note,
 .kx-repair-form .kx-meta,
 .kx-repair-actions .text-link {
-  font-size: 13px;
+  font-size: var(--kx-type-body);
 }
 .kx-repair-other,
 .kx-repair-other .kx-disclosure {
@@ -1066,7 +1100,7 @@
   padding: 12px 16px;
   margin-bottom: 16px;
   border-inline-start: 4px solid var(--teal);
-  border-radius: 8px;
+  border-radius: var(--kx-radius);
   background: var(--teal-soft);
   color: var(--teal);
 }
@@ -1075,7 +1109,7 @@
 }
 .kx-example-banner .text-link {
   color: inherit;
-  font-size: 13px;
+  font-size: var(--kx-type-body);
   text-decoration: underline;
 }
 .kx-guided-layout {
@@ -1098,11 +1132,11 @@
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--kx-radius);
   background: var(--surface);
 }
 .kx-guided-coach h2 {
-  font-size: 16px;
+  font-size: var(--kx-type-heading);
   margin: 0;
 }
 .kx-guided-coach p {
@@ -1126,7 +1160,7 @@
 .kx-guided-layout[data-coach="done"] .kx-guided-outcome {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--kx-radius);
 }
 @media (max-width: 800px) {
   .kx-guided-layout {
@@ -1157,7 +1191,7 @@
   padding: 5px 8px;
   background: var(--surface-soft);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--kx-control-radius);
   overflow-wrap: anywhere;
 }
 
@@ -1171,6 +1205,69 @@
 .kx-classic-description {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--kx-type-body);
   font-weight: 400;
+}
+
+/* Normalize the remaining shared legacy elements inside the Jira project shell. */
+.kx-shell :is(input, textarea, select, .plan-wording, .plan-version) {
+  border-radius: var(--kx-control-radius);
+  font-size: var(--kx-type-body);
+}
+.kx-shell .card {
+  border-radius: var(--kx-radius);
+}
+.kx-shell :is(small, .plan-version small, .workspace-card small) {
+  font-size: var(--kx-type-small);
+}
+.kx-shell .badge .status-dot {
+  display: none;
+}
+.kx-shell :is(a:not(.button), .text-link, .subtle-link) {
+  font-size: var(--kx-type-body);
+  text-decoration: none;
+}
+.kx-shell :is(a:not(.button, .kx-record-row), .text-link, .subtle-link):hover {
+  text-decoration: underline;
+}
+.kx-shell .text-link {
+  width: fit-content;
+}
+.kx-shell .kx-example-banner .text-link {
+  color: var(--blue);
+}
+.kx-shell :is(.kx-list, .kx-timeline) > li:has(> .kx-record-row) {
+  display: block;
+  padding: 0;
+}
+.kx-record-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 12px 8px;
+  color: var(--text);
+  border-radius: var(--kx-control-radius);
+}
+.kx-record-row:hover,
+.kx-record-row:focus-visible {
+  background: var(--surface-soft);
+}
+.kx-row-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  color: var(--blue);
+  white-space: nowrap;
+}
+.kx-button-with-hint {
+  display: flex;
+  gap: 6px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.kx-button-with-hint small {
+  color: var(--muted);
 }

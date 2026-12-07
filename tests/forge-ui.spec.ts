@@ -735,7 +735,7 @@ test("Agents copies the installed endpoint and prepares a task from the selected
   await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/be0aae42-c487-4b41-8222-0aafe4a29339");
   await expect(page.getByText("Proposal ready", { exact: true })).toBeVisible();
   await expect(page.getByText("Done", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Review", exact: true })).toHaveAttribute("href", /record=proposal&id=proposal$/);
+  await expect(page.getByRole("link", { name: /Nova checkout review.*Proposal ready/ })).toHaveAttribute("href", /record=session&id=nova-run$/);
 
   const copyInstructions = page.getByRole("button", { name: "Copy instructions for Codex" });
   await expect(copyInstructions).toBeDisabled();
