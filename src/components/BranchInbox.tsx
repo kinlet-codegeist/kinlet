@@ -2,7 +2,6 @@ import { projectDate } from "./ProjectUI";
 import { InboxDecisionDialog } from "./InboxDecisionDialog";
 import type { BranchReview } from "../platform/branch-publication";
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   loadProjectInbox,
@@ -250,7 +249,6 @@ function DraftList({
                 {draft.revision.revisionId.slice(0, 8)}
               </small>
             </span>
-            <ChevronRight size={18} aria-hidden="true" />
           </button>
         </li>
       ))}

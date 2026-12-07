@@ -3,7 +3,6 @@ import { DecisionForm, TicketDecisionHistory } from "./ReviewDecision";
 import type { DecisionOutcome } from "../platform/review-decisions";
 import { readTicket, sameText } from "../platform/jira-checkpoints";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import { Button } from "./ui";
 import { TicketDraft } from "./TicketDraft";
 import { PlanComparison } from "./PlanComparison";
@@ -59,7 +58,6 @@ export function ReviewPanel({
                     </span>
                   )}
                 </span>
-                <ChevronRight size={16} aria-hidden="true" />
               </button>
             </li>
           ))}

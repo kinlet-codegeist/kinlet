@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   ArrowUpRight,
-  ChevronRight,
   GitBranch,
   Layers,
   List,
@@ -219,7 +218,6 @@ export function Project() {
                       <span className="version-label">v{a.version}</span>
                     </td>
                     <td>
-                      <ChevronRight size={15} />
                     </td>
                   </tr>
                 ))}
@@ -277,7 +275,6 @@ export function Project() {
                       ? "Published"
                       : "Draft"}
                 </Badge>
-                <ChevronRight size={14} />
               </Link>
             ))}
         </div>

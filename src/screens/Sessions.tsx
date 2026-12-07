@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronRight,
   Code2,
   Download,
   FileText,
@@ -353,7 +352,6 @@ export function SessionDetail() {
                           Captured version {context.sources[id]?.version}
                         </span>
                       </div>
-                      <ChevronRight size={14} />
                     </button>
                   ))}
                 </>
@@ -437,7 +435,6 @@ export function SessionDetail() {
                 <strong>Open branch</strong>
                 <span>{branch?.name}</span>
               </div>
-              <ChevronRight size={14} />
             </Link>
             <Link
               className="source-detail-row"
@@ -448,7 +445,6 @@ export function SessionDetail() {
                 <strong>Starting checkpoint</strong>
                 <span>{run.checkpointId}</span>
               </div>
-              <ChevronRight size={14} />
             </Link>
             <Button
               size="small"

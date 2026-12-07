@@ -2,7 +2,6 @@ import { downloadJson } from "../platform/download";
 import {
   ArrowLeft,
   Check,
-  ChevronRight,
   Download,
   GitBranch,
   GitCommitHorizontal,
@@ -145,7 +144,6 @@ export function History() {
                 sources
               </small>
             </div>
-            <ChevronRight size={16} />
           </button>
         ))}
         {!checkpoints.length ? (
@@ -270,7 +268,6 @@ export function BranchTimeline() {
                 · {b.owner}
               </small>
             </span>
-            <ChevronRight size={13} />
           </button>
         ))}
       </div>
@@ -407,7 +404,6 @@ export function CheckpointDetail() {
                     </span>
                   </div>
                   <Badge>{a.status}</Badge>
-                  <ChevronRight size={15} />
                 </button>
               ))}
             </div>
@@ -461,7 +457,6 @@ export function CheckpointDetail() {
                           {r.provider} · context from {c.id}
                         </span>
                       </div>
-                      <ChevronRight size={15} />
                     </Link>
                   ))
               ) : (

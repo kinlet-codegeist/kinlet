@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  ChevronRight,
   Code2,
   Copy,
   Download,
@@ -230,7 +229,6 @@ export function ContextBuilder() {
               onClick={() => open({ type: "help" })}
             >
               Open Kinlet guide
-              <ChevronRight size={13} />
             </button>
           </div>
           {pack ? (

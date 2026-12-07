@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ChevronRight,
   Clock3,
   GitBranch,
   GitCompare,
@@ -134,7 +133,6 @@ export function Reviews() {
                   </span>
                 </div>
               </div>
-              <ChevronRight size={18} />
             </Link>
           );
         })}
@@ -290,7 +288,6 @@ export function ReviewDetail() {
         <span>
           Base <Badge>{p.checkpointId}</Badge>
         </span>
-        <ChevronRight size={13} />
         <span>
           Current Main <Badge tone="blue">{state.observedId}</Badge>
         </span>

@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   ArrowRight,
-  ChevronRight,
   FileText,
   GitBranch,
   GitCommitHorizontal,
@@ -376,7 +375,6 @@ export function BranchDetail() {
               >
                 <Sparkles size={14} />
                 Agent context
-                <ChevronRight size={12} />
               </Link>
             </aside>
             <ArtifactEditor
@@ -462,7 +460,6 @@ export function BranchDetail() {
                       {r.provider} · based on {r.checkpointId}
                     </span>
                   </div>
-                  <ChevronRight size={14} />
                 </Link>
               ))}
           </div>

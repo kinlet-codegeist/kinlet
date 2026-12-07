@@ -2,7 +2,6 @@ import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import {
   ArrowRight,
   CheckCircle2,
-  ChevronRight,
   CirclePause,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -143,7 +142,6 @@ export function JiraTaskPicker({ title }: { title: string }) {
                   <strong>{task.fields.summary}</strong>
                   <small>{task.key}</small>
                 </span>
-                <ChevronRight size={16} aria-hidden="true" />
               </Link>
             </li>
           ))}
