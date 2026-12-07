@@ -69,7 +69,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   const sessions = page.locator(".kx-setting-row").filter({ hasText: "Keep attached agent sessions" });
   await expect(sessions.getByText("Until removed", { exact: true })).toBeVisible();
   await expect(sessions.getByRole("combobox")).toHaveCount(0);
-  await page.getByRole("link", { name: /Classic ticket tools/ }).click();
+  await page.goto(forge + "/?fixture=member#/jira?view=classic");
   await expect(page.getByRole("heading", { name: "Review rules" })).toBeVisible();
   const template = page.getByRole("combobox", { name: "Template", exact: true });
   await expect(template.locator("option")).not.toHaveCount(1);
@@ -881,7 +881,7 @@ test("saved draft links still work and Settings and Help follow the judge layout
   await page.locator(".kx-header").getByRole("link", { name: "Settings", exact: true }).click();
   await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Tracking", "More"]);
   await expect(content.locator(".kx-panel .kx-panel, .card .card, .kx-panel .card, .card .kx-panel")).toHaveCount(0);
-  await expect(content.locator(".kx-settings-more > .kx-setting-row")).toHaveCount(3);
+  await expect(content.locator(".kx-settings-more > .kx-setting-row")).toHaveCount(2);
   await expect(content.getByRole("heading", { name: "Review rules" })).toHaveCount(0);
   const linkedTasks = content.locator(".kx-setting-row").filter({ hasText: "Linked tasks in other projects" });
   await linkedTasks.getByRole("textbox", { name: "Jira task" }).fill("NOVA-6");
@@ -892,7 +892,8 @@ test("saved draft links still work and Settings and Help follow the judge layout
   await content.getByRole("button", { name: "Keep tracking" }).click();
   expect((await calls(page)).filter(({ action }) => action === "disableTracking")).toHaveLength(0);
 
-  await content.getByRole("link", { name: /Classic ticket tools/ }).click();
+  await expect(content.getByRole("link", { name: /Classic ticket tools/ })).toHaveCount(0);
+  await page.goto(forge + "/#/jira?view=classic");
   const rules = content.locator("section").filter({ has: page.getByRole("heading", { name: "Review rules" }) });
   await expect(rules.getByText("Agents choose what to quote. Any project editor can approve.")).toBeVisible();
   await rules.getByRole("combobox", { name: "Template", exact: true }).selectOption({ index: 1 });
@@ -1248,10 +1249,9 @@ test("Classic ticket tools has its own page and the existing routes still open",
   }
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  const openTools = content.getByRole("link", { name: /Classic ticket tools/ });
-  await expect(openTools).toHaveAttribute("href", "#/jira?view=classic");
+  await expect(content.locator('a[href="#/jira?view=classic"]')).toHaveCount(0);
   for (const { name, view, heading } of classic) {
-    await openTools.click();
+    await page.goto(forge + "/?fixture=classic-navigation#/jira?view=classic");
     await expect(content.locator(":scope > :first-child")).toHaveText("Back to Settings");
     await expect(content.getByRole("heading", { name: "Classic ticket tools", exact: true })).toBeVisible();
     const link = content.getByRole("link", { name, exact: true });
@@ -1261,7 +1261,7 @@ test("Classic ticket tools has its own page and the existing routes still open",
     await content.getByRole("link", { name: "Back to Settings", exact: true }).click();
   }
 
-  await openTools.click();
+  await page.goto(forge + "/?fixture=classic-navigation#/jira?view=classic");
   await expect(content.getByRole("heading", { name: "Jira checkpoints" })).toBeVisible();
   const ticket = content.getByRole("link", { name: /NOVA-6/ });
   await expect(ticket).toHaveAttribute("href", "#/jira?ticket=NOVA-6");

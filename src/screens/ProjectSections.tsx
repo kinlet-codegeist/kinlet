@@ -84,7 +84,6 @@ const routes = {
   agents: "/jira?view=agents",
   reviews: "/jira?view=project-reviews",
   settings: "/jira?view=settings",
-  classic: "/jira?view=classic",
   help: "/jira?view=help",
 };
 export type ProjectSection =
@@ -811,12 +810,6 @@ function SettingsMore({ canManage }: { canManage: boolean }) {
     <Panel title="More" className="kx-settings-more">
       <CrossProjectImpact inline />
       <WorkspaceRetention canManage={canManage} />
-      <Link className="kx-setting-row kx-setting-route" to={routes.classic}>
-        <span>
-          <strong>Classic ticket tools</strong>
-          <span className="kx-setting-description">Earlier ticket-by-ticket tools.</span>
-        </span>
-      </Link>
     </Panel>
   );
 }
@@ -1403,7 +1396,7 @@ function ConnectionPanel({ address, showRovo = false, inline = false }: { addres
       </ol>
       {showRovo && <div className="kx-meta">
         <ProviderIcon provider="Rovo" size={22} />
-        <span>Ask Rovo: “What changed since we reviewed {recentTaskKey ?? "this task"}?”</span>
+        <span>Ask Rovo: “What changed since we reviewed {recentTaskKey ?? "this task"}?” or “Why did we approve the last change to {recentTaskKey ?? "this task"}?”</span>
       </div>}
     </Panel>
     </div>

@@ -113,6 +113,18 @@ export function projectStore(project: string) {
         .execute();
       return rows.map(decode<T>);
     },
+    async latestVerifiedTaskPublication(taskId: string) {
+      const candidate = (status: string) =>
+        JSON.stringify({ source: { kind: "jira", id: taskId }, status });
+      const { rows } = await sql.prepare<{ payload: string }>(
+        `SELECT payload FROM kinlet_workspace
+         WHERE project_id = ? AND kind = 'publication'
+           AND (JSON_CONTAINS(payload, ?, '$.steps') OR JSON_CONTAINS(payload, ?, '$.steps'))
+         ORDER BY ordered_at DESC, id DESC
+         LIMIT 1`,
+      ).bindParams(project, candidate("applied"), candidate("already_present")).execute();
+      return rows[0] ? JSON.parse(rows[0].payload) as WorkspacePublication : undefined;
+    },
     async publicationsCiting(source: SourceRef, cursor?: HistoryCursor) {
       const boundary = cursor ?? { at: "9999", id: "~" };
       const candidate = (status: string) =>

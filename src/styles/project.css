@@ -1237,8 +1237,7 @@
   font-weight: 600;
 }
 
-.kx-setting-row p,
-.kx-setting-description {
+.kx-setting-row p {
   display: block;
   margin: 4px 0 0;
   color: var(--muted);
@@ -1280,17 +1279,8 @@
   text-decoration: underline;
 }
 
-.kx-shell .kx-setting-route {
-  color: var(--text);
-  text-decoration: none;
-}
-
-.kx-shell .kx-setting-route:hover strong {
-  text-decoration: underline;
-}
-
 @media (max-width: 640px) {
-  .kx-setting-row:not(.kx-setting-route) {
+  .kx-setting-row {
     grid-template-columns: minmax(0, 1fr);
   }
 

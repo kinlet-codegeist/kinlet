@@ -66,9 +66,7 @@ async function inspect(page: Page) {
         if (parseFloat(style.fontSize) < 12) failures.add(copy + " font: " + style.fontSize);
         if (el.closest('[aria-hidden="true"]')) continue;
         const word = copy.match(banned)?.[0];
-        const classicLinkCopy = el.closest(".kx-setting-route") &&
-          (copy === "Classic ticket tools" || copy === "Earlier ticket-by-ticket tools.");
-        if (word && !classicLinkCopy && !(word.toUpperCase() === "MCP" && el.closest(".kx-connect-agent")))
+        if (word && !(word.toUpperCase() === "MCP" && el.closest(".kx-connect-agent")))
           failures.add("Wording: " + copy);
         if (/^·\s*\S/.test(copy)) failures.add("Leading dot: " + copy);
       }

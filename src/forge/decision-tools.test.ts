@@ -6,6 +6,7 @@ const requests = vi.hoisted(() => ({
   jira: vi.fn(),
   confluence: vi.fn(),
   graph: vi.fn(),
+  sql: vi.fn(),
 }));
 vi.mock("@forge/api", () => ({
   default: {
@@ -25,16 +26,27 @@ vi.mock("@forge/api", () => ({
       .join(""),
 }));
 
+vi.mock("@forge/sql", () => ({
+  default: {
+    prepare: (query: string) => ({
+      bindParams: (...parameters: string[]) => ({
+        execute: () => requests.sql(query, parameters),
+      }),
+    }),
+  },
+}));
+
 const cloudId = "124fabc2-c7ef-4432-917d-1d9c7db41d7d";
 const invocation = { installContext: "ari:cloud:jira::site/" + cloudId };
 const requestId = "432cab23-7353-43e9-8d1e-8b56075748a2";
 const created = "2026-11-19T12:00:00Z";
 const issue = {
   id: "103",
-  key: "PAY-12",
+  key: "NOVA-6",
   self: "https://team.atlassian.net/rest/api/3/issue/103",
   fields: {
     summary: "Checkout",
+    project: { id: "42" },
     description: textDocument("Let guests pay."),
     attachment: [
       {
@@ -60,6 +72,7 @@ const receipt = {
   wording: { summary: "Checkout", description: "Require an account." },
 };
 function mockJira(record = receipt) {
+  requests.sql.mockResolvedValue({ rows: [] });
   requests.jira.mockImplementation(async (path) =>
     Response.json(path.includes("/attachment/content/") ? record : issue),
   );
@@ -96,10 +109,10 @@ describe("Kinlet decision tool", () => {
       }),
     );
     const result = JSON.parse(
-      await readDecisionContext({ issueKey: " pay-12 " }, invocation),
+      await readDecisionContext({ issueKey: " nova-6 " }, invocation),
     );
     expect(result.ticket).toMatchObject({
-      key: "PAY-12",
+      key: "NOVA-6",
       description: "Let guests pay.",
     });
     expect(result.decision).toMatchObject({
@@ -126,7 +139,7 @@ describe("Kinlet decision tool", () => {
   it("keeps a denied ticket from exposing any decision, plan or goal", async () => {
     requests.jira.mockResolvedValue(new Response(null, { status: 403 }));
     const result = JSON.parse(
-      await readDecisionContext({ issueKey: "PAY-12" }, invocation),
+      await readDecisionContext({ issueKey: "NOVA-6" }, invocation),
     );
     expect(result).toEqual({ error: expect.stringContaining("your account") });
     expect(requests.jira).toHaveBeenCalledTimes(1);
@@ -139,7 +152,7 @@ describe("Kinlet decision tool", () => {
     requests.graph.mockRejectedValue(new Error("Graph denied"));
     const result = JSON.parse(
       await readDecisionContext(
-        { issueKey: "PAY-12", decisionId: "9" },
+        { issueKey: "NOVA-6", decisionId: "9" },
         invocation,
       ),
     );
@@ -155,10 +168,65 @@ describe("Kinlet decision tool", () => {
       Response.json({ errors: [{ message: "Permission denied" }] }),
     );
     const result = JSON.parse(
-      await readDecisionContext({ issueKey: "PAY-12" }, invocation),
+      await readDecisionContext({ issueKey: "NOVA-6" }, invocation),
     );
     expect(result.decision.reason).toBe(receipt.decision.reason);
     expect(result.decision.reviewedPlan).toEqual({ status: "unavailable" });
     expect(result.linkedGoals).toEqual({ status: "unavailable" });
+  });
+});
+
+const publishedTask = { kind: "jira", id: issue.id };
+const publishedReason = "Guest checkout now supports payment recovery.";
+const approvedPublication = {
+  id: "publication-a",
+  approver: "reviewer",
+  approvedAt: created,
+  reason: publishedReason,
+  steps: [
+    {
+      source: publishedTask, status: "applied", fields: ["body"],
+      desired: { source: publishedTask, body: "Describe payment recovery." },
+      citations: [{ source: { kind: "confluence", id: "7" }, quote: "Guests can retry payment.", required: true }],
+    },
+    { source: publishedTask, status: "pending", fields: ["priority"], desired: { source: publishedTask } },
+    { source: { kind: "jira", id: "104" }, status: "applied", fields: ["title"], desired: {} },
+  ],
+};
+
+it("returns NOVA-6 verified fields, readable quotes and reason using one bounded SQL query", async () => {
+  mockJira();
+  requests.sql.mockResolvedValue({ rows: [{ payload: JSON.stringify(approvedPublication) }] });
+  requests.confluence.mockResolvedValue(Response.json({ id: "7", status: "current", version: { number: 3 } }));
+
+  const result = JSON.parse(await readDecisionContext({ issueKey: "NOVA-6" }, invocation));
+
+  expect(result.decision).toMatchObject({
+    id: "publication-a", status: "available", reason: publishedReason,
+    reviewedAt: created, reviewedBy: "reviewer", changedTicketFields: ["description"],
+    publishedFields: [{ field: "description", quotedRequirements: [{ quote: "Guests can retry payment." }] }],
+  });
+  expect(requests.jira).toHaveBeenCalledTimes(1);
+  expect(requests.sql).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/ORDER BY ordered_at DESC, id DESC\s+LIMIT 1/),
+    ["42", ...["applied", "already_present"].map((status) => JSON.stringify({ source: publishedTask, status }))],
+  );
+});
+
+it("returns no saved decision with neither a verified publication nor an attachment", async () => {
+  requests.jira.mockResolvedValue(Response.json({ ...issue, fields: { ...issue.fields, attachment: [] } }));
+  requests.sql.mockResolvedValue({ rows: [] });
+  const result = JSON.parse(await readDecisionContext({ issueKey: "NOVA-6" }, invocation));
+  expect(result.decision).toEqual({ status: "no_saved_decision" });
+});
+
+it("omits the quote and source identity of an unreadable requirement from a verified publication", async () => {
+  mockJira();
+  requests.sql.mockResolvedValue({ rows: [{ payload: JSON.stringify(approvedPublication) }] });
+  requests.confluence.mockResolvedValue(new Response(null, { status: 403 }));
+  const result = JSON.parse(await readDecisionContext({ issueKey: "NOVA-6" }, invocation));
+  expect(result.decision).toMatchObject({
+    reason: publishedReason,
+    publishedFields: [{ field: "description", quotedRequirements: [] }],
   });
 });

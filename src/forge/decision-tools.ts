@@ -1,4 +1,7 @@
 import api, { route } from "@forge/api";
+import { sourceKey, type Citation } from "../domain/workspace";
+import { projectStore } from "./workspace-store";
+import { canReadSource } from "./workspace-sources";
 import { decisionFiles, readDecisionRecord } from "../domain/decision-records";
 import {
   parseTicketGoals,
@@ -25,6 +28,7 @@ type JiraIssue = {
   self?: string;
   fields: {
     summary: string;
+    project?: { id: string };
     description?: AdfNode | null;
     attachment?: CheckpointFile[];
   };
@@ -59,6 +63,54 @@ async function loadGoals(client: Client, cloudId: string, issueId: string) {
   } catch {
     return { status: "unavailable" };
   }
+}
+
+async function loadPublishedDecision(client: Client, issue: JiraIssue, origin?: string) {
+  const projectId = String(issue.fields.project?.id ?? "");
+  if (!idPattern.test(projectId)) return { status: "unavailable" };
+  const publication = await projectStore(projectId).latestVerifiedTaskPublication(issue.id);
+  if (!publication) return;
+
+  const steps = publication.steps.filter(({ source, status }) =>
+    source.kind === "jira" && source.id === issue.id &&
+    (status === "applied" || status === "already_present"),
+  );
+  const reads = new Map<string, Promise<boolean>>();
+  async function readableQuotes(citations: Citation[]) {
+    const allowed = await Promise.all(citations.map(({ source }) => {
+      const key = sourceKey(source);
+      const known = reads.get(key);
+      if (known) return known;
+      const read = canReadSource(client, projectId, source);
+      reads.set(key, read);
+      return read;
+    }));
+    return citations.flatMap(({ quote, source, version }, i) =>
+      allowed[i] ? [{ quote, source, version }] : [],
+    );
+  }
+  const publishedFields = await Promise.all(steps.flatMap((step) =>
+    step.fields.map(async (field) => ({
+      field: field === "title" ? "summary" : field === "body" ? "description" : field,
+      quotedRequirements: await readableQuotes(step.desired.citations?.[field] ??
+        (step.fields.length === 1 ? step.citations ?? [] : [])),
+    })),
+  ));
+
+  return {
+    status: "available",
+    id: publication.id,
+    sourceUrl: origin ? origin + "/browse/" + issue.key : null,
+    checkpointId: null,
+    reviewedAt: publication.approvedAt,
+    reviewedBy: publication.approver,
+    outcome: "published",
+    reason: publication.reason,
+    reviewedPlanVersion: null,
+    changedTicketFields: [...new Set(publishedFields.map(({ field }) => field))],
+    publishedFields,
+    reviewedPlan: { status: "unavailable" },
+  };
 }
 
 async function loadRecordedDecision(
@@ -190,7 +242,7 @@ export async function readDecisionContext(
   try {
     const client = api.asUser();
     const response = await client.requestJira(
-      route`/rest/api/3/issue/${key}?fields=summary,description,attachment`,
+      route`/rest/api/3/issue/${key}?fields=summary,description,attachment,project`,
     );
     if (response.ok) {
       const issue = (await response.json()) as JiraIssue;
@@ -203,7 +255,9 @@ export async function readDecisionContext(
       const origin = jiraOrigin(issue.self);
       const description = plainText(issue.fields.description ?? null);
       const [decision, linkedGoals] = await Promise.all([
-        loadRecordedDecision(client, issue, cloudId, decisionId, origin),
+        loadPublishedDecision(client, issue, origin).then((publication) =>
+          publication ?? loadRecordedDecision(client, issue, cloudId, decisionId, origin),
+        ),
         loadGoals(client, cloudId, issue.id),
       ]);
       return JSON.stringify({

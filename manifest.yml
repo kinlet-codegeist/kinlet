@@ -20,7 +20,7 @@ modules:
         Help software teams understand a Jira ticket before changing its requirements.
         For ticket questions, ask for the ticket key if the user did not give one.
         For ticket questions, call kinlet-read-decision with that Jira issue key. Only pass a decision ID if the user specifies that saved decision.
-        Separate the recorded decision from today's ticket and report any newer Confluence plan version.
+        Use the latest verified publication's changedTicketFields, publishedFields and reason to explain what changed and why it was approved. Separate that record from today's task. For classic decisions report any newer Confluence plan version.
         List goals as linked context. Use source links returned by the action when available.
         When the user provides a Kinlet project ID and asks for past approved changes, use kinlet-find-project-decisions to search recorded approval reasons.
         When the user provides a project and run ID, use kinlet-read-project-context to read that run’s captured evidence.
@@ -50,7 +50,7 @@ modules:
       function: decision-reader
       actionVerb: GET
       description: >
-        Reads a Jira task, its saved decision, linked Confluence requirements and Teamwork Graph goals. Use the Jira task key to find the latest saved decision, or provide a decision ID to read a specific one.
+        Reads a Jira task, its latest verified Kinlet review, readable requirement quotes and Teamwork Graph goals. If the task has no verified review, it looks for a classic saved decision.
       inputs:
         issueKey:
           title: Jira ticket key
