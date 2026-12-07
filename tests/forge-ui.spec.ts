@@ -791,7 +791,11 @@ test("Branches opens a saved-version picker and Settings and Help follow the jud
   await expect(content.getByRole("link", { name: "Try the 2-minute example" })).toHaveClass(/button-primary/);
   await expect(content.getByRole("link", { name: "Practice with real Jira tasks" })).toHaveAttribute("href", "#/jira?view=practice");
   await expect(content.getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "#/jira?view=agents");
-  await expect(content.getByRole("link", { name: "Read the full guide" })).toHaveAttribute("href", "https://github.com/kinlet-codegeist/kinlet#readme");
+  const guide = content.getByRole("link", { name: "Read the full guide" });
+  await expect(guide).toHaveAttribute("href", "https://github.com/kinlet-codegeist/kinlet#readme");
+  await guide.click();
+  await expect.poll(async () => (await calls(page)).find(({ action }) => action === "native.open"))
+    .toMatchObject({ payload: { path: "https://github.com/kinlet-codegeist/kinlet#readme" } });
   await expect(content.getByText("More examples", { exact: true })).toHaveCount(0);
 });
 

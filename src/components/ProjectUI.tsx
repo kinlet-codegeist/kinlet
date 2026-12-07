@@ -154,9 +154,11 @@ export function NativeRecordLink({
           if (runtime.host !== "forge") return;
           event.preventDefault();
           setError(false);
-          const { pathname, search, hash } = new URL(href);
+          const url = new URL(href);
+          const siteOrigin = runtime.siteUrl && new URL(runtime.siteUrl).origin;
+          const target = url.origin === siteOrigin ? url.pathname + url.search + url.hash : url.href;
           void import("@forge/bridge")
-            .then(({ router }) => router.open(pathname + search + hash))
+            .then(({ router }) => router.open(target))
             .catch(() => setError(true));
         }}
       >

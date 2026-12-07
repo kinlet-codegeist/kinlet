@@ -21,6 +21,7 @@ import {
   Empty,
   Feedback,
   Panel,
+  NativeRecordLink,
   Status,
   projectDate,
   projectDay,
@@ -856,10 +857,9 @@ function HelpView() {
         <ActionLink to={routes.agents}>Connect an agent</ActionLink>
       </Panel>
       <footer>
-        <a className="text-link" href="https://github.com/kinlet-codegeist/kinlet#readme"
-          target="_blank" rel="noreferrer">
+        <NativeRecordLink className="text-link" href="https://github.com/kinlet-codegeist/kinlet#readme">
           Read the full guide <ExternalLink size={14} aria-hidden="true" />
-        </a>
+        </NativeRecordLink>
       </footer>
     </>
   );
