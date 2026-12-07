@@ -613,7 +613,7 @@ export function TemplateSettings({
   );
 }
 
-export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } = {}) {
+export function CrossProjectImpact({ inline = false }: { inline?: boolean } = {}) {
   const [ticket, setTicket] = useState("");
   const [items, setItems] =
     useState<
@@ -624,7 +624,7 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
   const content = (
     <>
       <form
-        className="workspace-form"
+        className={inline ? "kx-setting-control kx-linked-task-form" : "workspace-form"}
         onSubmit={async (event) => {
           event.preventDefault();
           setBusy(true);
@@ -646,23 +646,25 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
         }}
       >
         <label>
-          Jira task
+          {!inline && "Jira task"}
           <input
             required
+            aria-label={inline ? "Jira task" : undefined}
+            placeholder={inline ? "NOVA-6" : undefined}
             value={ticket}
             onChange={(event) => setTicket(event.target.value)}
           />
         </label>
         <Button type="submit" disabled={busy || !ticket.trim()}>
-          Find linked tasks
+          {inline ? "Find" : "Find linked tasks"}
         </Button>
       </form>
-      {error && <p role="alert"><ErrorNotice error={error} /></p>}
+      {error && <p className={inline ? "kx-setting-result" : undefined} role="alert"><ErrorNotice error={error} /></p>}
       {items?.length === 0 && (
-        <p>No visible linked tasks in other projects.</p>
+        <p className={inline ? "kx-setting-result" : undefined}>No visible linked tasks in other projects.</p>
       )}
       {!!items?.length && (
-        <ul className="workspace-records">
+        <ul className={inline ? "workspace-records kx-setting-result" : "workspace-records"}>
           {items.map((item) => (
             <li key={item.key}>
               <a
@@ -681,7 +683,15 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
       )}
     </>
   );
-  return embedded ? content : (
+  return inline ? (
+    <div className="kx-setting-row">
+      <div>
+        <strong>Linked tasks in other projects</strong>
+        <p>Find tasks in other projects that link to a task here.</p>
+      </div>
+      {content}
+    </div>
+  ) : (
     <details className="card padded-card workspace-card">
       <summary>Linked work in other projects</summary>
       {content}

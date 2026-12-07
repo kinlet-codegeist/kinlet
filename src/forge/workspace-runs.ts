@@ -250,7 +250,20 @@ function expired(session: SavedSession, days: number | null) {
   );
 }
 
-command("workspace.retention", async (actor) => retention(actor));
+async function expiredSessionRows(actor: Actor, days: number | null) {
+  if (days === null) return [];
+  const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+  const rows = await actor.store.recent<SavedSession>("session", cutoff, 6);
+  return rows.filter(({ data }) => expired(data, days));
+}
+
+command("workspace.retention", async (actor) => {
+  const policy = await retention(actor);
+  return {
+    ...policy,
+    hasExpired: actor.canManage && (await expiredSessionRows(actor, policy.days)).length > 0,
+  };
+});
 
 command("workspace.saveRetention", async (actor, payload) => {
   if (!actor.canManage)
@@ -263,6 +276,7 @@ command("workspace.saveRetention", async (actor, payload) => {
     "session-retention",
   );
   const value = { days };
+  const hasExpired = (await expiredSessionRows(actor, days)).length > 0;
   const saved = before
     ? await actor.store.replace(
         "settings",
@@ -272,7 +286,7 @@ command("workspace.saveRetention", async (actor, payload) => {
       )
     : await actor.store.insert("settings", "session-retention", value);
   if (!saved) throw new UserFacingError("Retention changed. Refresh before saving.");
-  return value;
+  return { ...value, hasExpired };
 });
 
 command("workspace.removeSession", async (actor, payload) => {
@@ -290,17 +304,9 @@ command("workspace.removeExpiredSessions", async (actor) => {
   if (!actor.canManage)
     throw new UserFacingError("A Jira project administrator manages retention.");
   const { days } = await retention(actor);
-  if (days === null) return { count: 0 };
-  const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
-  const rows = await actor.store.recent<SavedSession>("session", cutoff, 6);
-  let count = 0;
-  for (const row of rows) {
-    if (expired(row.data, days)) {
-      await actor.store.remove("session", row.id, row.data);
-      count++;
-    }
-  }
-  return { count };
+  const rows = await expiredSessionRows(actor, days);
+  for (const row of rows) await actor.store.remove("session", row.id, row.data);
+  return { count: rows.length };
 });
 
 command("workspace.run", async (actor, payload) => {

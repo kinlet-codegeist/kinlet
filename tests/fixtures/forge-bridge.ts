@@ -102,6 +102,8 @@ const sources = [
     status: "captured",
   },
 ];
+let retentionDays: number | null = null;
+let expiredSessions = fixture === "expired-sessions";
 let tracking = !isEmpty;
 let synced = !isEmpty && fixture !== "syncing";
 let checks = 0;
@@ -492,7 +494,15 @@ export async function invoke(
     case "templates":
       return defaultReviewTemplates;
     case "retention":
-      return { days: null };
+      return { days: retentionDays, hasExpired: retentionDays !== null && expiredSessions };
+    case "saveRetention":
+      retentionDays = typeof payload.days === "number" ? payload.days : null;
+      return { days: retentionDays, hasExpired: retentionDays !== null && expiredSessions };
+    case "removeExpiredSessions":
+      expiredSessions = false;
+      return { count: 1 };
+    case "crossProjectImpact":
+      return [{ key: "OPS-4", title: "Check payment alerts", relation: "relates to" }];
     case "milestoneSources":
       return {
         sources: isEmpty ? [] : [

@@ -3,7 +3,9 @@ import type { Failure } from "../domain/workspace-errors";
 import { CopyReference, ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
+  ChevronRight,
   Bot,
   Copy,
   FileText,
@@ -83,6 +85,7 @@ const routes = {
   agents: "/jira?view=agents",
   reviews: "/jira?view=project-reviews",
   settings: "/jira?view=settings",
+  classic: "/jira?view=classic",
   help: "/jira?view=help",
 };
 export type ProjectSection =
@@ -91,6 +94,7 @@ export type ProjectSection =
   | "agents"
   | "project-reviews"
   | "settings"
+  | "classic"
   | "help";
 
 function useWorkspace(includeAgentTasks = false) {
@@ -803,49 +807,33 @@ function HelpView() {
   );
 }
 
-function AdvancedSettings({ canManage }: { canManage: boolean }) {
-  const [opened, setOpened] = useState(false);
-  const [templates, setTemplates] = useState<ReviewTemplate[]>([]);
+function SettingsMore({ canManage }: { canManage: boolean }) {
+  return (
+    <Panel title="More" className="kx-settings-more">
+      <CrossProjectImpact inline />
+      <WorkspaceRetention canManage={canManage} />
+      <Link className="kx-setting-row kx-setting-route" to={routes.classic}>
+        <span>
+          <strong>Classic ticket tools</strong>
+          <span className="kx-setting-description">Earlier ticket-by-ticket tools.</span>
+        </span>
+        <ChevronRight size={18} aria-hidden="true" />
+      </Link>
+    </Panel>
+  );
+}
+
+function ClassicTicketTools({ canManage }: { canManage: boolean }) {
+  const [templates, setTemplates] = useState<ReviewTemplate[]>();
   const [error, setError] = useState<UiError>();
   useEffect(() => {
-    if (!opened) return;
     let active = true;
     workspaceRequest<ReviewTemplate[]>("templates").then(
       (items) => { if (active) setTemplates(items); },
       (reason) => { if (active) setError(projectError(reason, "load the review rules")); },
     );
     return () => { active = false; };
-  }, [opened]);
-  return (
-    <details className="kx-panel kx-disclosure" onToggle={(event) => {
-      if (event.currentTarget.open) setOpened(true);
-    }}>
-      <summary>Advanced</summary>
-      {opened && (
-        <>
-          <Panel title="Review rules">
-            {error ? <Feedback kind="error"><ErrorNotice error={error} /></Feedback> : (
-              <TemplateSettings templates={templates} canManage={canManage} embedded
-                onSaved={(saved) => setTemplates((items) => items.map((item) => item.id === saved.id ? saved : item))}
-              />
-            )}
-          </Panel>
-          <Panel title="Linked tasks in other projects">
-            <p>Find tasks in other projects that link to a task here.</p>
-            <CrossProjectImpact embedded />
-          </Panel>
-          <Panel title="Agent session history">
-            <WorkspaceRetention canManage={canManage} />
-          </Panel>
-          <ClassicTicketTools />
-        </>
-      )}
-    </details>
-  );
-}
-
-function ClassicTicketTools() {
-  const [open, setOpen] = useState(false);
+  }, []);
   const links = [
     ["branches", "Branch inbox"],
     ["plans", "Plans to review"],
@@ -854,26 +842,31 @@ function ClassicTicketTools() {
     ["attention", "Review priorities"],
   ] as const;
   return (
-    <details
-      className="kx-disclosure kx-classic-tools"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary aria-label="Classic ticket tools">
-        <span>Classic ticket tools</span>
-        <span className="kx-classic-description">Earlier ticket-by-ticket tools. Kept for teams that already use them.</span>
-      </summary>
-      <ul className="kx-list">
-        <li><Link className="text-link" to="/jira?example=checkout">Checkout example</Link></li>
-        {links.map(([view, label]) => (
-          <li key={view}>
-            <Link className="kx-row-title" to={"/jira?view=" + view}>
-              {label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {open && <JiraTaskPicker title="Jira checkpoints" />}
-    </details>
+    <>
+      <Link className="text-link kx-back" to={routes.settings}>
+        <ArrowLeft size={16} aria-hidden="true" /> Back to Settings
+      </Link>
+      <PageTitle title="Classic ticket tools" description="Earlier ticket-by-ticket tools." />
+      <Panel title="Ticket tools">
+        <ul className="kx-list">
+          <li><Link className="text-link" to="/jira?example=checkout">Checkout example</Link></li>
+          {links.map(([view, label]) => (
+            <li key={view}>
+              <Link className="kx-row-title" to={"/jira?view=" + view}>{label}</Link>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <JiraTaskPicker title="Jira checkpoints" />
+      <Panel title="Review rules">
+        {templates ? (
+          <TemplateSettings templates={templates} canManage={canManage} embedded
+            onSaved={(saved) => setTemplates((items) => items?.map((item) => item.id === saved.id ? saved : item))}
+          />
+        ) : error ? <Feedback kind="error"><ErrorNotice error={error} /></Feedback>
+          : <Feedback kind="loading">Loading review rules…</Feedback>}
+      </Panel>
+    </>
   );
 }
 
@@ -1345,12 +1338,14 @@ function ConnectedSection({
         <ReviewList workspace={workspace} attention={attention} />
       </>
     );
+  if (section === "classic") return <ClassicTicketTools canManage={workspace.canManage} />;
+
   return (
     <>
       <PageTitle title="Settings" />
       {!workspace.canManage && <Feedback>A project admin can change these settings.</Feedback>}
       <Tracking canManage={workspace.canManage} />
-      <AdvancedSettings canManage={workspace.canManage} />
+      <SettingsMore canManage={workspace.canManage} />
     </>
   );
 }

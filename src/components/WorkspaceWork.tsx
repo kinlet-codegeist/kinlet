@@ -1749,89 +1749,83 @@ export function AgentInstructions({
   );
 }
 
+type RetentionSetting = { days: number | null; hasExpired: boolean };
+
 export function WorkspaceRetention({ canManage = true }: { canManage?: boolean } = {}) {
-  const [days, setDays] = useState<string>();
+  const labelId = useId();
+  const [policy, setPolicy] = useState<RetentionSetting>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UiError | string>("");
+  const [error, setError] = useState<UiError>();
   const [notice, setNotice] = useState("");
-  async function perform(work: () => Promise<void>) {
+
+  useEffect(() => {
+    let active = true;
+    workspaceRequest<RetentionSetting>("retention").then(
+      (value) => { if (active) setPolicy(value); },
+      (reason) => { if (active) setError(projectError(reason, "load session retention")); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (notice !== "Saved") return;
+    const timer = window.setTimeout(() => setNotice(""), 2000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  async function update(work: () => Promise<void>, action: string) {
     setBusy(true);
-    setError("");
+    setError(undefined);
     setNotice("");
     try {
       await work();
-    } catch (err) {
-      setError(projectError(err, "save session storage settings"));
+    } catch (reason) {
+      setError(projectError(reason, action));
     } finally {
       setBusy(false);
     }
   }
-  useEffect(() => {
-    void perform(async () => {
-      const result = await workspaceRequest<{ days: number | null }>(
-        "retention",
-      );
-      setDays(result.days === null ? "keep" : String(result.days));
-    });
-  }, []);
+
   return (
-    <form
-      className="workspace-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!canManage || days === undefined) return;
-        void perform(async () => {
-          await workspaceRequest("saveRetention", {
-            days: days === "keep" ? null : Number(days),
-          });
-          setNotice("Session settings saved.");
-        });
-      }}
-    >
-      <label>
-        Keep shared agent sessions for
-        <select
-          value={days ?? ""}
-          disabled={busy || !canManage || days === undefined}
-          onChange={(event) => setDays(event.target.value)}
-        >
-          {days === undefined && <option value="">{error ? "Unavailable" : "Loading…"}</option>}
-          <option value="keep">Keep until removed</option>
-          {[30, 90, 365].map((day) => (
-            <option key={day} value={day}>
-              {day} days
-            </option>
-          ))}
-        </select>
-      </label>
-      <p>
-        Older sessions are hidden from agent tasks. Admins can delete them.
-      </p>
-      {canManage && (
-        <div className="live-heading-actions">
-          <Button type="submit" disabled={busy || days === undefined}>
-            Save
-          </Button>
-          <Button
-            disabled={busy || days === undefined || days === "keep"}
-            onClick={() =>
-              void perform(async () => {
-                const result = await workspaceRequest<{ count: number }>(
-                  "removeExpiredSessions",
-                );
-                setNotice(
-                  "Removed " + result.count + " expired session exports.",
-                );
-              })
-            }
+    <div className="kx-setting-row">
+      <div>
+        <strong id={labelId}>Keep attached agent sessions</strong>
+        <p>Sessions attached to agent tasks are hidden after this.</p>
+      </div>
+      <div className="kx-setting-control">
+        {canManage && policy ? (
+          <select
+            aria-labelledby={labelId}
+            value={policy.days ?? "keep"}
+            disabled={busy}
+            onChange={(event) => {
+              const value = event.target.value;
+              void update(async () => {
+                const saved = await workspaceRequest<RetentionSetting>("saveRetention", {
+                  days: value === "keep" ? null : Number(value),
+                });
+                setPolicy(saved);
+                setNotice("Saved");
+              }, "save session retention");
+            }}
           >
-            Delete expired sessions
-          </Button>
-        </div>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert"><ErrorNotice error={error} /></p>}
-    </form>
+            <option value="keep">Until removed</option>
+            {[30, 90, 365].map((day) => <option key={day} value={day}>{day} days</option>)}
+          </select>
+        ) : <span>{policy ? policy.days === null ? "Until removed" : countLabel(policy.days, "day") : error ? "Unavailable" : "Loading…"}</span>}
+        {notice && <span role="status">{notice}</span>}
+        {canManage && policy?.hasExpired && (
+          <button type="button" className="text-link kx-setting-link" disabled={busy}
+            onClick={() => void update(async () => {
+              const result = await workspaceRequest<{ count: number }>("removeExpiredSessions");
+              setPolicy(await workspaceRequest<RetentionSetting>("retention"));
+              setNotice("Removed " + countLabel(result.count, "expired session") + ".");
+            }, "delete expired sessions")}
+          >Delete expired sessions</button>
+        )}
+      </div>
+      {error && <p className="kx-setting-result" role="alert"><ErrorNotice error={error} /></p>}
+    </div>
   );
 }
 

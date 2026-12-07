@@ -48,9 +48,8 @@ async function inspect(page: Page) {
     const banned = /\b(?:sources?|recorded|project state|exports?|retention|runs?|context|evidence|tickets?|revisions?|branch(?:es)?|MCP)\b/i;
     const allowedRadii = new Set(["0px", "6px", "10px", "50%"]);
     const failures = new Set<string>();
-    const ignored = (el: Element) => el.closest(".kx-classic-tools");
     for (const el of shell.querySelectorAll("*")) {
-      if (ignored(el) || !el.getClientRects().length) continue;
+      if (!el.getClientRects().length) continue;
       const style = getComputedStyle(el);
       if (style.visibility !== "visible" || style.opacity === "0") continue;
       const description = el.tagName + "." + (el.getAttribute("class") ?? "");
@@ -67,7 +66,10 @@ async function inspect(page: Page) {
         if (parseFloat(style.fontSize) < 12) failures.add(copy + " font: " + style.fontSize);
         if (el.closest('[aria-hidden="true"]')) continue;
         const word = copy.match(banned)?.[0];
-        if (word && !(word.toUpperCase() === "MCP" && el.closest(".kx-connect-agent"))) failures.add("Wording: " + copy);
+        const classicLinkCopy = el.closest(".kx-setting-route") &&
+          (copy === "Classic ticket tools" || copy === "Earlier ticket-by-ticket tools.");
+        if (word && !classicLinkCopy && !(word.toUpperCase() === "MCP" && el.closest(".kx-connect-agent")))
+          failures.add("Wording: " + copy);
         if (/^·\s*\S/.test(copy)) failures.add("Leading dot: " + copy);
       }
       if (/^H[1-6]$/.test(el.tagName) && /\bpublication\b/i.test(el.textContent ?? ""))
@@ -79,7 +81,6 @@ async function inspect(page: Page) {
         failures.add("Repeated retry: " + el.textContent);
     }
     for (const list of shell.querySelectorAll("ul, ol")) {
-      if (ignored(list)) continue;
         for (const row of list.querySelectorAll(":scope > li")) {
         const action = row.querySelector(".kx-row-action");
         if (!action || !action.getClientRects().length) continue;
@@ -109,7 +110,7 @@ for (const theme of ["light", "dark"]) {
         const shell = page.locator(".kx-shell");
         await expect(page.locator("html")).toHaveAttribute("data-color-mode", theme);
         expect(await shell.locator(".button-primary:visible").count()).toBeLessThanOrEqual(1);
-        await shell.locator("details:not(.kx-classic-tools)").evaluateAll((items) =>
+        await shell.locator("details").evaluateAll((items) =>
           items.forEach((item) => {
             (item as HTMLDetailsElement).open = true;
           }),

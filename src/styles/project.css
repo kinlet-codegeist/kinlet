@@ -1220,11 +1220,87 @@
   min-width: 0;
 }
 
-.kx-classic-description {
+.kx-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 24px;
+  align-items: center;
+  padding-block: 16px;
+  font-size: 14px;
+}
+
+.kx-settings-more .kx-setting-row + .kx-setting-row {
+  border-top: 1px solid var(--border);
+}
+
+.kx-setting-row strong {
+  font-weight: 600;
+}
+
+.kx-setting-row p,
+.kx-setting-description {
   display: block;
+  margin: 4px 0 0;
   color: var(--muted);
-  font-size: var(--kx-type-body);
-  font-weight: 400;
+}
+
+.kx-setting-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+.kx-linked-task-form {
+  flex-wrap: nowrap;
+}
+
+.kx-linked-task-form label {
+  min-inline-size: 0;
+}
+
+.kx-linked-task-form input {
+  inline-size: min(22vw, 180px);
+  max-inline-size: 100%;
+}
+
+.kx-setting-result {
+  grid-column: 1 / -1;
+  margin-block: 0;
+}
+
+.kx-shell .kx-setting-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.kx-shell .kx-setting-route {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.kx-shell .kx-setting-route:hover strong {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .kx-setting-row:not(.kx-setting-route) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kx-setting-control {
+    justify-content: flex-start;
+  }
+
+  .kx-linked-task-form input {
+    inline-size: min(55vw, 180px);
+  }
 }
 
 /* Normalize the remaining shared legacy elements inside the Jira project shell. */

@@ -2363,7 +2363,9 @@ describe("shared project workspace", () => {
       "UPDATE kinlet_workspace SET ordered_at = '2020-01-01T00:00:00Z', payload = json_set(payload,'$.importedAt','2020-01-01T00:00:00Z') WHERE kind = 'session'",
     );
     expect((await send("run", { runId })).session).toBeUndefined();
+    expect(await send("retention")).toEqual({ days: 30, hasExpired: true });
     expect(await send("removeExpiredSessions")).toEqual({ count: 1 });
+    expect(await send("retention")).toEqual({ days: 30, hasExpired: false });
     admin = false;
     await expect(
       send("saveRetention", { days: 90 }, "teammate"),

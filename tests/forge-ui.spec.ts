@@ -66,14 +66,16 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(page.getByRole("button", { name: "Turn on tracking" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Tasks and pages", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Review rules" })).toHaveCount(0);
-  await page.getByText("Advanced", { exact: true }).click();
+  const sessions = page.locator(".kx-setting-row").filter({ hasText: "Keep attached agent sessions" });
+  await expect(sessions.getByText("Until removed", { exact: true })).toBeVisible();
+  await expect(sessions.getByRole("combobox")).toHaveCount(0);
+  await page.getByRole("link", { name: /Classic ticket tools/ }).click();
   await expect(page.getByRole("heading", { name: "Review rules" })).toBeVisible();
   const template = page.getByRole("combobox", { name: "Template", exact: true });
   await expect(template.locator("option")).not.toHaveCount(1);
   await template.selectOption({ index: 1 });
   await expect(page.getByLabel("Starting instructions")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save template" })).toHaveCount(0);
-  await expect(page.getByLabel("Keep shared agent sessions for")).toBeDisabled();
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.getByText("A project admin can save milestones.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save milestone" })).toHaveCount(0);
@@ -877,20 +879,24 @@ test("saved draft links still work and Settings and Help follow the judge layout
   await expect(nav.getByRole("link", { name: "Branches" })).toHaveCount(0);
 
   await page.locator(".kx-header").getByRole("link", { name: "Settings", exact: true }).click();
-  const advanced = content.locator("details").filter({ has: page.getByText("Advanced", { exact: true }) }).first();
-  await expect(advanced).toHaveJSProperty("open", false);
-  await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Tracking"]);
-  await advanced.getByText("Advanced", { exact: true }).click();
-  await expect(content.locator("h2, details.kx-classic-tools > summary > span:first-child")).toHaveText([
-    "Tracking", "Review rules", "Linked tasks in other projects", "Agent session history", "Classic ticket tools",
-  ]);
-  await expect(advanced.getByText("Agents choose what to quote. Any project editor can approve.")).toBeVisible();
-  await advanced.getByRole("combobox", { name: "Template", exact: true }).selectOption({ index: 1 });
-  await expect(advanced.getByText(/Agents must quote a requirement for .* edits\./)).toBeVisible();
+  await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Tracking", "More"]);
+  await expect(content.locator(".kx-panel .kx-panel, .card .card, .kx-panel .card, .card .kx-panel")).toHaveCount(0);
+  await expect(content.locator(".kx-settings-more > .kx-setting-row")).toHaveCount(3);
+  await expect(content.getByRole("heading", { name: "Review rules" })).toHaveCount(0);
+  const linkedTasks = content.locator(".kx-setting-row").filter({ hasText: "Linked tasks in other projects" });
+  await linkedTasks.getByRole("textbox", { name: "Jira task" }).fill("NOVA-6");
+  await linkedTasks.getByRole("button", { name: "Find", exact: true }).click();
+  await expect(linkedTasks.getByRole("link", { name: "OPS-4 · Check payment alerts" })).toBeVisible();
   await content.getByRole("button", { name: "Stop tracking", exact: true }).click();
   await expect(content.getByText("Stop saving new versions?", { exact: false })).toBeVisible();
   await content.getByRole("button", { name: "Keep tracking" }).click();
   expect((await calls(page)).filter(({ action }) => action === "disableTracking")).toHaveLength(0);
+
+  await content.getByRole("link", { name: /Classic ticket tools/ }).click();
+  const rules = content.locator("section").filter({ has: page.getByRole("heading", { name: "Review rules" }) });
+  await expect(rules.getByText("Agents choose what to quote. Any project editor can approve.")).toBeVisible();
+  await rules.getByRole("combobox", { name: "Template", exact: true }).selectOption({ index: 1 });
+  await expect(rules.getByText(/Agents must quote a requirement for .* edits/)).toBeVisible();
 
   await page.locator(".kx-header").getByRole("link", { name: "Help", exact: true }).click();
   await expect(content.locator("section")).toHaveCount(3);
@@ -903,6 +909,28 @@ test("saved draft links still work and Settings and Help follow the judge layout
   await expect.poll(async () => (await calls(page)).find(({ action }) => action === "native.open"))
     .toMatchObject({ payload: { path: "https://github.com/kinlet-codegeist/kinlet#readme" } });
   await expect(content.getByText("More examples", { exact: true })).toHaveCount(0);
+});
+
+test("session retention saves on change and only offers deletion for expired sessions", async ({ page }) => {
+  await page.goto(forge + "/?fixture=expired-sessions#/jira?view=settings");
+  const row = page.locator(".kx-setting-row").filter({ hasText: "Keep attached agent sessions" });
+  const select = row.getByRole("combobox", { name: "Keep attached agent sessions" });
+  const remove = row.getByRole("button", { name: "Delete expired sessions" });
+  await expect(select).toHaveValue("keep");
+  await expect(row.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  await expect(remove).toHaveCount(0);
+
+  await select.selectOption("30");
+  await expect(row.getByRole("status")).toHaveText("Saved");
+  expect((await calls(page)).filter(({ action }) => action === "saveRetention")).toEqual([
+    { action: "saveRetention", payload: { days: 30 } },
+  ]);
+  await expect(row.getByText("Saved", { exact: true })).toHaveCount(0);
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await expect(row.getByRole("status")).toHaveText("Removed 1 expired session.");
+  await expect(remove).toHaveCount(0);
+  await expect(select).toHaveValue("30");
 });
 
 test("Overview discovers held edits, approvals and unfinished publications", async ({
@@ -1136,8 +1164,7 @@ test("judge-path screens keep implementation details out of visible copy", async
         expect(await content.innerText()).not.toMatch(/\b(10205|nova-run)\b/);
       }
       if (screen.url.endsWith("view=settings")) {
-        await content.getByText("Advanced", { exact: true }).click();
-        await expect(content.getByRole("heading", { name: "Review rules" })).toBeVisible();
+        await expect(content.getByRole("heading", { name: "More", exact: true })).toBeVisible();
       }
       await expectJudgeCopy(content, screen);
       if (screen.help) {
@@ -1199,7 +1226,7 @@ test("Settings explains when automatic history reaches its storage limit", async
   await expect(alert.getByRole("button", { name: "Copy reference" })).toHaveCount(0);
 });
 
-test("classic tools are collapsed under Settings and their saved routes still open", async ({
+test("Classic ticket tools has its own page and the existing routes still open", async ({
   page,
 }) => {
   const classic = [
@@ -1221,23 +1248,22 @@ test("classic tools are collapsed under Settings and their saved routes still op
   }
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  const tools = content.locator("details.kx-classic-tools");
+  const openTools = content.getByRole("link", { name: /Classic ticket tools/ });
+  await expect(openTools).toHaveAttribute("href", "#/jira?view=classic");
   for (const { name, view, heading } of classic) {
-    await content.getByText("Advanced", { exact: true }).click();
-    await expect(tools).toHaveJSProperty("open", false);
-    await tools.getByText("Classic ticket tools", { exact: true }).click();
-    await expect(tools.getByText("Earlier ticket-by-ticket tools. Kept for teams that already use them.")).toBeVisible();
-    const link = tools.getByRole("link", { name, exact: true });
+    await openTools.click();
+    await expect(content.locator(":scope > :first-child")).toHaveText("Back to Settings");
+    await expect(content.getByRole("heading", { name: "Classic ticket tools", exact: true })).toBeVisible();
+    const link = content.getByRole("link", { name, exact: true });
     await expect(link).toHaveAttribute("href", "#/jira?view=" + view);
     await link.click();
     await expect(content.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await content.getByRole("link", { name: "Back to Settings", exact: true }).click();
   }
 
-  await content.getByText("Advanced", { exact: true }).click();
-  await tools.getByText("Classic ticket tools", { exact: true }).click();
-  await expect(tools.getByRole("heading", { name: "Jira checkpoints" })).toBeVisible();
-  const ticket = tools.getByRole("link", { name: /NOVA-6/ });
+  await openTools.click();
+  await expect(content.getByRole("heading", { name: "Jira checkpoints" })).toBeVisible();
+  const ticket = content.getByRole("link", { name: /NOVA-6/ });
   await expect(ticket).toHaveAttribute("href", "#/jira?ticket=NOVA-6");
   await ticket.click();
   await expect(content.getByRole("button", { name: "View in Jira" })).toBeVisible();

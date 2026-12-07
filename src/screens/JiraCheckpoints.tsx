@@ -58,7 +58,7 @@ const projectTabs = [
   "history",
 ] as const;
 
-const projectSections = [...projectTabs, "settings", "help"] as const;
+const projectSections = [...projectTabs, "settings", "help", "classic"] as const;
 
 function projectPageHref(key: keyof typeof projectPages) {
   return key === "overview" ? "/jira" : "/jira?view=" + key;
@@ -100,7 +100,7 @@ export function JiraCheckpoints() {
             ? "project-reviews"
             : "settings";
   const active =
-    projectSection ?? (example ? "help" : showWorkspace ? workspaceSection : classic ? "settings" : "overview");
+    (projectSection === "classic" ? "settings" : projectSection) ?? (example ? "help" : showWorkspace ? workspaceSection : classic ? "settings" : "overview");
   const directBranch = showWorkspace && record === "branch" && !!recordId;
   const detail = !projectSection && !directBranch && !showGuide && !exampleInbox &&
     (example || showWorkspace || classic);
