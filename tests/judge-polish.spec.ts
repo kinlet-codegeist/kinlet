@@ -77,6 +77,18 @@ async function inspect(page: Page) {
       if (el.matches('[role="alert"]') && /\bTry again\b[\s\S]*\bTry again\b/i.test(el.textContent ?? ""))
         failures.add("Repeated retry: " + el.textContent);
     }
+    for (const list of shell.querySelectorAll("ul, ol")) {
+      if (ignored(list)) continue;
+      const seen = new Set<string>();
+      for (const row of list.querySelectorAll(":scope > li")) {
+        const action = row.querySelector(".kx-row-action");
+        if (!action || !action.getClientRects().length) continue;
+        const label = action.textContent?.trim();
+        if (!label || label === "Review" || label === "Publish") continue;
+        if (seen.has(label)) failures.add("Repeated row action: " + label);
+        seen.add(label);
+      }
+    }
     return [...failures];
   });
 }

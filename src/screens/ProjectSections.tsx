@@ -307,6 +307,7 @@ function HistoryRow({ entry, at, compact }: {
       to={recordLink("checkpoint", entry.id)}
       label={kind === "version" ? action + " from " + projectDate(at) : action + " · " + title}
       action={action}
+      iconOnly
     >
       <span className="kx-timeline-icon"><Icon size={16} aria-hidden="true" /></span>
       <div className="kx-history-summary kx-overview-meta">
@@ -982,7 +983,18 @@ function NewAgentTask({
               placeholder="Draft acceptance checks for payment retry."
               value={objective} onChange={(event) => setObjective(event.target.value)} />
           </label>
-          <p className="kx-meta">Uses your tasks and pages as of {projectShortDate(versionDate)}.</p>
+          {selectedId ? (
+            <p className="kx-meta">Uses your tasks and pages as of {projectShortDate(versionDate)}.</p>
+          ) : lastSync && Number.isFinite(Date.parse(lastSync)) ? (
+            Date.now() - Date.parse(lastSync) > 2 * 60 * 60 * 1000 ? (
+              <div className="kx-actions">
+                <p className="kx-meta">Tracking hasn't checked since {projectDate(lastSync)}.</p>
+                <Button disabled={tracking.busy || !workspace.canManage} onClick={() => void tracking.act("retryTracking").then(onPrepared)}>Check for changes</Button>
+                {!workspace.canManage && <span className="kx-meta">A project admin can check for changes.</span>}
+              </div>
+            ) : <p className="kx-meta">Uses your tasks and pages as of the last check, <RelativeProjectTime at={lastSync} />.</p>
+          ) : <p className="kx-meta">The last successful check is unavailable.</p>}
+          {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
           <Button type="submit" variant="primary" disabled={busy || !objective.trim()}
             disabledReason={busy ? undefined : "Describe the task."}>
             {busy ? "Preparing…" : "Copy agent instructions"}
@@ -1186,6 +1198,7 @@ function ConnectedSection({
   exampleWorkKept?: ExampleWorkKept;
 }) {
   const summary = useWorkspace(section === "agents");
+  const [showAllTasks, setShowAllTasks] = useState(false);
   if (section === "overview")
     return <ProjectOverview workspace={summary} attention={attention} exampleWorkKept={exampleWorkKept} />;
 
@@ -1222,12 +1235,12 @@ function ConnectedSection({
         <Panel title="Agent tasks">
           {workspace.runs.length ? (
             <ul className="kx-list">
-              {workspace.runs.map((run) => {
+              {[...workspace.runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, showAllTasks ? undefined : 5).map((run) => {
                 const proposal = workspace.proposals.find(({ runId }) => runId === run.id);
                 return (
-                  <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task">
+                  <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task" iconOnly>
                     <div className="kx-row-body">
-                      <strong className="kx-row-title">
+                      <strong className="kx-row-title kx-task-title">
                         {run.objective ?? "Agent task unavailable"}
                       </strong>
                       <p className="kx-overview-meta">
@@ -1243,6 +1256,11 @@ function ConnectedSection({
             </ul>
           ) : (
             <p className="kx-meta">No agent tasks yet.</p>
+          )}
+          {workspace.runs.length > 5 && (
+            <Button variant="ghost" onClick={() => setShowAllTasks((value) => !value)}>
+              {showAllTasks ? "Show less" : "Show all"}
+            </Button>
           )}
         </Panel>
       </>

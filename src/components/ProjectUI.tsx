@@ -97,9 +97,10 @@ export function ActionLink({
   );
 }
 
-export function ProjectRow({ to, action, label, className, children }: {
+export function ProjectRow({ to, action, label, className, children, iconOnly }: {
   to: string;
   action: string;
+  iconOnly?: boolean;
   label?: string;
   className?: string;
   children: ReactNode;
@@ -109,7 +110,7 @@ export function ProjectRow({ to, action, label, className, children }: {
       <Link className="kx-record-row" to={to} aria-label={label}>
         {children}
         <span className="kx-row-action" aria-hidden="true">
-          {action} <ChevronRight size={15} />
+          {!iconOnly && action} <ChevronRight size={15} />
         </span>
       </Link>
     </li>

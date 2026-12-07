@@ -294,6 +294,10 @@ export async function invoke(
           ...preparedRun ? [preparedRun] : [],
           run,
           ...fixture === "agents" ? [doneRun] : [],
+          ...fixture === "many-agents" ? Array.from({ length: 6 }, (_, i) => ({
+            ...run, id: "extra-" + i, objective: "Task " + i + " " + "long task ".repeat(20),
+            createdAt: new Date(Date.parse(at) + (i + 1) * 60000).toISOString(),
+          })) : [],
         ],
         proposals: isEmpty
           ? []
@@ -392,7 +396,7 @@ export async function invoke(
       return synced
         ? {
             enabled: true,
-            lastSuccessfulSync: at,
+            lastSuccessfulSync: fixture === "fresh-agents" ? new Date(Date.now() - 60000).toISOString() : at,
             lastSyncCounts: { issues: 5, pages: 3, additional: 0 },
           }
         : { enabled: true, phase: "issues" };

@@ -736,7 +736,7 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   const objective = "Draft acceptance checks for payment retry.";
   await page.getByLabel("What should the agent do?").fill(objective);
   await expect(page.getByRole("combobox", { name: "Start from", exact: true })).toHaveCount(0);
-  await expect(page.getByText("Uses your tasks and pages as of Nov 26, 8:16 PM.")).toBeVisible();
+  await expect(page.getByText(/Tracking hasn.t checked since/)).toBeVisible();
   await copyInstructions.click();
   await expect(page.getByText("Instructions copied. Paste them into your agent.")).toBeVisible();
   await expect(page.getByText("Waiting for agent", { exact: true })).toBeVisible();
@@ -1174,4 +1174,26 @@ test("project detail routes put one Back link before the page heading", async ({
     await expect(content.locator(":scope > :first-child")).toHaveText("Back to " + section);
     await expect(back).toHaveAttribute("href", href);
   }
+});
+
+test("agent tasks show five newest and expand on request", async ({ page }) => {
+  await page.goto(forge + "/?fixture=many-agents#/jira?view=agents");
+  const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Agent tasks" }) });
+  const rows = panel.getByRole("listitem");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText("Task 5");
+  await expect(rows.first().locator(".kx-task-title")).toHaveCSS("-webkit-line-clamp", "2");
+  await panel.getByRole("button", { name: "Show all" }).click();
+  await expect(rows).toHaveCount(7);
+  await panel.getByRole("button", { name: "Show less" }).click();
+  await expect(rows).toHaveCount(5);
+});
+
+test("agent task shows the last check and offers a stale tracking refresh", async ({ page }) => {
+  await page.goto(forge + "/?fixture=fresh-agents#/jira?view=agents");
+  await expect(page.getByText(/Uses your tasks and pages as of the last check/)).toBeVisible();
+  await page.goto(forge + "/?fixture=agents#/jira?view=agents");
+  await expect(page.getByText(/Tracking hasn.t checked since/)).toBeVisible();
+  await page.getByRole("button", { name: "Check for changes" }).click();
+  await expect.poll(async () => (await calls(page)).filter(({ action }) => action === "retryTracking").length).toBe(1);
 });
