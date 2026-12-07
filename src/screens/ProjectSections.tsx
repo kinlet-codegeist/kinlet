@@ -420,22 +420,16 @@ function HistoryView({
   }
   return (
     <>
+      {!compact && <PageTitle
+        title="History"
+        description="Every saved version of your Jira tasks and Confluence pages."
+        actions={<Button onClick={() => setMilestone((value) => !value)} aria-expanded={milestone}>
+          Save milestone
+        </Button>}
+      />}
       <Panel
         title={compact ? "Recent changes" : undefined}
-        action={
-          compact ? (
-            <Link className="text-link" to={routes.history}>
-              View history
-            </Link>
-          ) : (
-            <Button
-              onClick={() => setMilestone((value) => !value)}
-              aria-expanded={milestone}
-            >
-              Save milestone
-            </Button>
-          )
-        }
+        action={compact ? <Link className="text-link" to={routes.history}>View history</Link> : undefined}
       >
         {!compact &&
           milestone &&
@@ -1263,13 +1257,7 @@ function ConnectedSection({
 
   if (section === "history")
     return (
-      <>
-        <PageTitle
-          title="History"
-          description="Every saved version of your Jira tasks and Confluence pages."
-        />
-        <HistoryView workspace={workspace} />
-      </>
+      <HistoryView workspace={workspace} />
     );
 
   if (section === "agents") {
@@ -1288,7 +1276,7 @@ function ConnectedSection({
           actions={<><Button variant="primary" onClick={() => setDialog("task")}>New agent task</Button>
             <Button onClick={() => setDialog("connect")}>Connect an agent</Button></>}
         />
-        {!tasks.length && <ConnectionPanel address={workspace.mcpAddress} />}
+        {!tasks.length && <ConnectionPanel address={workspace.mcpAddress} inline />}
         <Panel title="Agent tasks">
           {tasks.length > 5 && <div className="kx-filters">
             <label>Search tasks<input value={taskSearch} onChange={(e) => { setTaskSearch(e.target.value); setTaskLimit(5); }} /></label>
@@ -1341,7 +1329,7 @@ function ConnectedSection({
   );
 }
 
-function ConnectionPanel({ address, showRovo = false }: { address?: string; showRovo?: boolean }) {
+function ConnectionPanel({ address, showRovo = false, inline = false }: { address?: string; showRovo?: boolean; inline?: boolean }) {
   const [params] = useSearchParams();
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1370,7 +1358,7 @@ function ConnectionPanel({ address, showRovo = false }: { address?: string; show
 
   return (
     <div ref={panel} tabIndex={-1}>
-    <Panel className="kx-connect-agent">
+    <Panel title={inline ? "Connect an agent" : undefined} className="kx-connect-agent">
       <ol className="kx-agent-setup">
         <li>
           Ask a site admin to open Atlassian Administration → Apps → Sites → your site

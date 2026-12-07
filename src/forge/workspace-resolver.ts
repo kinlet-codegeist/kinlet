@@ -242,13 +242,12 @@ command("workspace.checkpointHistory", async (actor, payload) => {
   const visible = new Array<boolean>(page.entries.length).fill(true);
   const summaries = page.entries.map(({ data }) => checkpointSummary(data));
   await forEachBatch(page.entries.map(({ data }, index) => ({ data, index })), async ({ data, index }) => {
-    const access = await Promise.all(data.sources.map(read));
-    if (access.some((allowed) => !allowed)) {
+    if (!automaticCapture(data)) return;
+    const source = data.sources[0];
+    if (!(await read(source))) {
       visible[index] = false;
       return;
     }
-    if (!automaticCapture(data)) return;
-    const source = data.sources[0];
     const savedVersion = observations.get(observationId(data.id, source));
     summaries[index].activitySource = { kind: source.kind };
     if (savedVersion?.status === "captured") {

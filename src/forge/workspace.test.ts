@@ -2713,3 +2713,23 @@ it("batches history observations and hides entries without access", async () => 
   expect(result.hidden).toBe(2);
   expect(JSON.stringify(result)).not.toContain(pageTitle);
 });
+
+it("keeps milestones and project versions in history when a page is unreadable", async () => {
+  const actor = await authorizeProject("99", "reviewer");
+  const at = "2026-11-26T22:00:00.000Z";
+  const milestoneId = crypto.randomUUID();
+  const versionId = crypto.randomUUID();
+  const common = { author: actor.id, startedAt: at, finishedAt: at, sources: [ticket, page] };
+  await actor.store.insert("checkpoint", milestoneId, { ...common, id: milestoneId, name: "Checkout milestone" });
+  await actor.store.insert("checkpoint", versionId, { ...common, id: versionId, name: "Project version", recordedAt: at });
+  await captureAutomaticSource(actor, page);
+  allowedPage = false;
+  const history = await send("checkpointHistory");
+  expect(history.checkpoints).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: milestoneId, name: "Checkout milestone" }),
+    expect.objectContaining({ id: versionId, recordedAt: at }),
+  ]));
+  expect(history.hidden).toBe(1);
+  const coverage = await send("coverage", { checkpointId: milestoneId });
+  expect(coverage.unavailable).toBe(1);
+});
