@@ -506,6 +506,13 @@ export function toolSaveDraft(
         "Supply a JSON draft change within the workspace size limit.",
       );
     const change = JSON.parse(payload.changeJson);
+    if (
+      change && typeof change === "object" &&
+      (Object.hasOwn(change, "fields") || Object.hasOwn(change, "draft"))
+    )
+      throw new UserFacingError(
+        "Put title, body and priorityId at the top level of changeJson, not inside a fields object.",
+      );
     return saveWorkspaceDraft(actor, {
       ...payload,
       branchId: run.branchId,

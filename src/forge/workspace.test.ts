@@ -2590,3 +2590,33 @@ it("includes older branch versions in one project-scoped read when Branches requ
   expect(branches.checkpoints).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: otherVersion })]));
   expect(fixture.sqlRequests - before - overviewRequests).toBe(overviewRequests + 1);
 });
+
+it("explains misplaced MCP draft fields before saving a revision", async () => {
+  const { branchId } = await savedBranch();
+  const runId = crypto.randomUUID();
+  await send("openRun", {
+    branchId, requestId: runId, expectedRevision: 0, objective: "Check guest checkout",
+  });
+  const principal = { principal: { accountId: "reviewer" } };
+  const payload = {
+    projectId: "99", runId, requestId: crypto.randomUUID(), expectedRevision: "0",
+  };
+  const wording = { title: "Verify guest checkout" };
+
+  for (const wrapper of ["fields", "draft"]) {
+    const result = await toolSaveDraft({
+      ...payload,
+      changeJson: JSON.stringify({ source: ticket, [wrapper]: wording }),
+    }, principal);
+    expect(JSON.parse(result)).toEqual({
+      error: "Put title, body and priorityId at the top level of changeJson, not inside a fields object.",
+    });
+  }
+  expect((await send("branch", { branchId })).branch.revision).toBe(0);
+
+  const corrected = await toolSaveDraft({
+    ...payload,
+    changeJson: JSON.stringify({ source: ticket, ...wording }),
+  }, principal);
+  expect(JSON.parse(corrected)).toEqual({ revision: 1 });
+});

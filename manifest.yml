@@ -172,7 +172,11 @@ modules:
           title: Proposed change (JSON)
           type: string
           required: true
-          description: JSON object with source {kind,id}, draft fields, and optional citations keyed by title, body, or priority. Each citation has source {kind,id}, quote, and required. Include all draft fields for this source.
+          description: >-
+            For example, {"source":{"kind":"jira","id":"101"},"title":"Verify guest checkout","body":"Check that a guest can pay.","citations":{"title":[{"source":{"kind":"confluence","id":"201"},"quote":"Allow guest checkout.","required":true}]}}.
+            Put title, body and priorityId at the top level of changeJson, not inside a fields object.
+            Use jira or confluence for kind and ID strings of 1–20 digits with no leading zero.
+            priorityId is for Jira only, and its citation key is priority.
     - key: kinlet-submit-project-proposal
       name: Submit a Kinlet proposal
       function: project-proposal-submit
