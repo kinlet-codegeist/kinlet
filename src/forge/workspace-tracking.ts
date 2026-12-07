@@ -147,7 +147,7 @@ export async function reconcileTracking(
           mode === "full"
             ? (next.scanStartedAt ?? checkedAt)
             : previous.lastFullSync,
-        lastSyncCounts: counts,
+        lastSyncCounts: mode === "full" ? counts : previous.lastSyncCounts ?? counts,
         lastSuccessfulSync: new Date().toISOString(),
       };
     }

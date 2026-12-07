@@ -233,7 +233,8 @@ export const projectDay = (at: string) => formatProjectDate(at, "day");
 export const projectTime = (at: string) => formatProjectDate(at, "time");
 
 export function sourceLabel(source: SourceRef, label: string) {
-  if (source.kind === "jira") return label;
+  if (source.kind === "jira")
+    return label === "Jira ticket " + source.id ? "Jira task" : label;
   const suffix = " (" + source.id + ")";
   if (label.endsWith(suffix)) return label.slice(0, -suffix.length);
   return label === "Confluence page " + source.id ? "Confluence page" : label;

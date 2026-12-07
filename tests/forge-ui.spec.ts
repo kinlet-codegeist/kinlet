@@ -64,15 +64,19 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.getByText("A project admin can change these settings.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on tracking" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Tasks and pages", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks and pages", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review rules" })).toHaveCount(0);
+  await page.getByText("Advanced", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "Review rules" })).toBeVisible();
   const template = page.getByRole("combobox", { name: "Template", exact: true });
   await expect(template.locator("option")).not.toHaveCount(1);
   await template.selectOption({ index: 1 });
   await expect(page.getByLabel("Starting instructions")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save template" })).toHaveCount(0);
-  await page.getByText("Advanced", { exact: true }).click();
   await expect(page.getByLabel("Keep shared agent sessions for")).toBeDisabled();
+  await page.getByRole("link", { name: "History", exact: true }).click();
+  await expect(page.getByText("A project admin can save milestones.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save milestone" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
 
@@ -163,6 +167,34 @@ for (const handoff of [
     await expect(page.getByRole("dialog", { name: "New agent task" }).getByRole("textbox")).toHaveValue("");
   });
 }
+
+test("Save milestone prefills, adds and removes named sources before saving", async ({ page }) => {
+  await page.goto(forge + "/#/jira?view=history");
+  await page.getByRole("button", { name: "Save milestone" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save milestone" });
+  const chips = dialog.getByRole("list", { name: "Included tasks and pages" });
+  await expect(chips.getByRole("listitem")).toHaveText([
+    "NOVA-6 · Test payment failures", "Nova Commerce — Product Requirements",
+  ]);
+  await expect(dialog.getByRole("textbox", { name: "Milestone name" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Add task or page" }).click();
+  const search = dialog.getByRole("searchbox", { name: "Find tasks and pages" });
+  await search.fill("guest");
+  await dialog.getByRole("button", { name: "Add NOVA-7 · Check guest checkout" }).click();
+  await chips.getByRole("button", { name: "Remove NOVA-6 · Test payment failures" }).click();
+  await expect(chips.getByRole("listitem")).toHaveText([
+    "Nova Commerce — Product Requirements", "NOVA-7 · Check guest checkout",
+  ]);
+  await expectJudgeCopy(dialog);
+  await dialog.getByRole("textbox", { name: "Milestone name" }).fill("Before guest checkout launch");
+  await dialog.getByRole("button", { name: "Save milestone" }).click();
+  await expect(page).toHaveURL(/record=checkpoint&id=launch-milestone$/);
+  expect((await calls(page)).filter(({ action }) => ["saveScope", "capture"].includes(action)))
+    .toEqual([
+      { action: "saveScope", payload: { issues: ["10412"], pages: ["3866949"], revision: 1 } },
+      { action: "capture", payload: { name: "Before guest checkout launch", scopeRevision: 2, requestId: expect.any(String) } },
+    ]);
+});
 
 test("History can search approval reasons from the same search field", async ({ page }) => {
   await page.goto(forge + "/#/jira?view=history");
@@ -845,10 +877,16 @@ test("saved draft links still work and Settings and Help follow the judge layout
   await expect(nav.getByRole("link", { name: "Branches" })).toHaveCount(0);
 
   await page.locator(".kx-header").getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(content.locator("h2, details.kx-disclosure > summary > span:first-child")).toHaveText([
-    "Tracking", "Tasks and pages", "Agents", "Review rules",
-    "Linked projects", "Agent session history", "Classic ticket tools",
+  const advanced = content.locator("details").filter({ has: page.getByText("Advanced", { exact: true }) }).first();
+  await expect(advanced).toHaveJSProperty("open", false);
+  await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Tracking"]);
+  await advanced.getByText("Advanced", { exact: true }).click();
+  await expect(content.locator("h2, details.kx-classic-tools > summary > span:first-child")).toHaveText([
+    "Tracking", "Review rules", "Linked tasks in other projects", "Agent session history", "Classic ticket tools",
   ]);
+  await expect(advanced.getByText("Agents choose what to quote. Any project editor can approve.")).toBeVisible();
+  await advanced.getByRole("combobox", { name: "Template", exact: true }).selectOption({ index: 1 });
+  await expect(advanced.getByText(/Agents must quote a requirement for .* edits\./)).toBeVisible();
   await content.getByRole("button", { name: "Stop tracking", exact: true }).click();
   await expect(content.getByText("Stop saving new versions?", { exact: false })).toBeVisible();
   await content.getByRole("button", { name: "Keep tracking" }).click();
@@ -1026,6 +1064,8 @@ async function expectJudgeCopy(
     .replaceAll("Test payment failures", "")
     .replace(/https:\/\/mcp\.atlassian\.com\/forge\/[a-f0-9-]{36}\b/gi, "");
   if (help) text = text.replace(/\bForge\b/gi, "");
+  const withoutDates = text.replace(/\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b/g, "");
+  expect(withoutDates).not.toMatch(/\d{5,}/);
   for (const internal of internalCopy) expect(text).not.toMatch(internal);
   if (!practice) expect(text).not.toMatch(/\b(sample|test)\b/i);
 }
@@ -1094,6 +1134,10 @@ test("judge-path screens keep implementation details out of visible copy", async
         await content.locator('summary[aria-label="More agent task actions"]').click();
         await expect(content.getByRole("button", { name: "Copy reference" })).toBeVisible();
         expect(await content.innerText()).not.toMatch(/\b(10205|nova-run)\b/);
+      }
+      if (screen.url.endsWith("view=settings")) {
+        await content.getByText("Advanced", { exact: true }).click();
+        await expect(content.getByRole("heading", { name: "Review rules" })).toBeVisible();
       }
       await expectJudgeCopy(content, screen);
       if (screen.help) {
@@ -1177,10 +1221,9 @@ test("classic tools are collapsed under Settings and their saved routes still op
   }
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  const tools = content.locator("details").filter({
-    has: page.getByText("Classic ticket tools", { exact: true }),
-  });
+  const tools = content.locator("details.kx-classic-tools");
   for (const { name, view, heading } of classic) {
+    await content.getByText("Advanced", { exact: true }).click();
     await expect(tools).toHaveJSProperty("open", false);
     await tools.getByText("Classic ticket tools", { exact: true }).click();
     await expect(tools.getByText("Earlier ticket-by-ticket tools. Kept for teams that already use them.")).toBeVisible();
@@ -1191,6 +1234,7 @@ test("classic tools are collapsed under Settings and their saved routes still op
     await content.getByRole("link", { name: "Back to Settings", exact: true }).click();
   }
 
+  await content.getByText("Advanced", { exact: true }).click();
   await tools.getByText("Classic ticket tools", { exact: true }).click();
   await expect(tools.getByRole("heading", { name: "Jira checkpoints" })).toBeVisible();
   const ticket = tools.getByRole("link", { name: /NOVA-6/ });

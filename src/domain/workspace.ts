@@ -18,6 +18,15 @@ export type SourceVersion = {
   priority?: { id: string; name: string };
   related?: Array<{ id: string; key: string; type: string }>;
 };
+export type MilestoneSource = { source: SourceRef; label: string };
+export type DiscoveredSources = {
+  issues: Array<{ id: string; key: string; title: string }>;
+  pages: Array<{ id: string; title: string }>;
+  pageError: string;
+  issuesTruncated: boolean;
+  pagesTruncated: boolean;
+  relationshipsIncomplete: boolean;
+};
 export type Scope = { sources: SourceRef[]; revision: number };
 export type Checkpoint = {
   id: string;

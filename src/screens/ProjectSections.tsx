@@ -28,18 +28,20 @@ import {
   countLabel,
   recordLink,
 } from "../components/ProjectUI";
-import { codexInstructions, WorkspaceDecisionSearch } from "../components/WorkspaceWork";
+import { codexInstructions, WorkspaceDecisionSearch, WorkspaceRetention } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
 import type {
   AgentTaskVersion,
   CheckpointSummary,
   PublicationStep,
+  ReviewTemplate,
   Scope,
 } from "../domain/workspace";
 import { runtime } from "../platform/runtime";
 import { recentTickets } from "../platform/jira-checkpoints";
 import { workspaceRequest } from "../platform/workspace";
-import { LiveWorkspace } from "./LiveWorkspace";
+import { MilestoneDialog } from "../components/MilestoneDialog";
+import { CrossProjectImpact, TemplateSettings } from "../components/WorkspaceEvidence";
 
 type WorkspaceSummary = {
   canManage: boolean;
@@ -346,8 +348,6 @@ function HistoryView({
   const [query, setQuery] = useState("");
   const [approvalReasons, setApprovalReasons] = useState(false);
   const [milestone, setMilestone] = useState(false);
-  const [name, setName] = useState("");
-  const pending = useRef<{ name: string; id: string } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -376,22 +376,6 @@ function HistoryView({
     } finally {
       setBusy("");
     }
-  }
-
-  async function saveMilestone(event: FormEvent) {
-    event.preventDefault();
-    const label = name.trim();
-    if (!label) return;
-    if (pending.current?.name !== label)
-      pending.current = { name: label, id: crypto.randomUUID() };
-    const requestId = pending.current.id;
-    await run("milestone", async () => {
-      const saved = await workspaceRequest<CheckpointSummary>("capture", {
-        requestId,
-        name: label,
-      });
-      navigate(recordLink("checkpoint", saved.id));
-    });
   }
 
   const searchText = query.trim().toLocaleLowerCase();
@@ -424,52 +408,20 @@ function HistoryView({
       {!compact && <PageTitle
         title="History"
         description="Every saved version of your Jira tasks and Confluence pages."
-        actions={<Button onClick={() => setMilestone((value) => !value)} aria-expanded={milestone}>
-          Save milestone
-        </Button>}
+        actions={workspace?.canManage ? (
+          <Button onClick={() => setMilestone(true)} aria-haspopup="dialog">Save milestone</Button>
+        ) : <span className="kx-meta">A project admin can save milestones.</span>}
       />}
+      {milestone && workspace?.canManage && (
+        <MilestoneDialog onClose={() => setMilestone(false)} onSaved={(saved) => {
+          setMilestone(false);
+          navigate(recordLink("checkpoint", saved.id));
+        }} />
+      )}
       <Panel
         title={compact ? "Recent changes" : undefined}
         action={compact ? <Link className="text-link" to={routes.history}>View history</Link> : undefined}
       >
-        {!compact &&
-          milestone &&
-          (workspace?.scope ? (
-            <form
-              className="kx-inline-form"
-              onSubmit={(event) => void saveMilestone(event)}
-            >
-              <label>
-                Milestone name
-                <input
-                  autoFocus
-                  required
-                  maxLength={100}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Before checkout launch"
-                />
-              </label>
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={!!busy || !name.trim()}
-                disabledReason={!busy ? "Name the milestone." : undefined}
-              >
-                {busy === "milestone" ? "Saving…" : "Save milestone"}
-              </Button>
-            </form>
-          ) : (
-            <div className="kx-callout">
-              <p>
-                Named milestones use chosen tasks and pages. Choose those
-                in Settings first.
-              </p>
-              <Link className="text-link" to={routes.settings}>
-                Choose tasks and pages
-              </Link>
-            </div>
-          ))}
         {!compact && (
           <WorkspaceDecisionSearch
             onOpen={(id) => navigate(recordLink("publication", id))}
@@ -848,6 +800,47 @@ function HelpView() {
         </NativeRecordLink>
       </footer>
     </>
+  );
+}
+
+function AdvancedSettings({ canManage }: { canManage: boolean }) {
+  const [opened, setOpened] = useState(false);
+  const [templates, setTemplates] = useState<ReviewTemplate[]>([]);
+  const [error, setError] = useState<UiError>();
+  useEffect(() => {
+    if (!opened) return;
+    let active = true;
+    workspaceRequest<ReviewTemplate[]>("templates").then(
+      (items) => { if (active) setTemplates(items); },
+      (reason) => { if (active) setError(projectError(reason, "load the review rules")); },
+    );
+    return () => { active = false; };
+  }, [opened]);
+  return (
+    <details className="kx-panel kx-disclosure" onToggle={(event) => {
+      if (event.currentTarget.open) setOpened(true);
+    }}>
+      <summary>Advanced</summary>
+      {opened && (
+        <>
+          <Panel title="Review rules">
+            {error ? <Feedback kind="error"><ErrorNotice error={error} /></Feedback> : (
+              <TemplateSettings templates={templates} canManage={canManage} embedded
+                onSaved={(saved) => setTemplates((items) => items.map((item) => item.id === saved.id ? saved : item))}
+              />
+            )}
+          </Panel>
+          <Panel title="Linked tasks in other projects">
+            <p>Find tasks in other projects that link to a task here.</p>
+            <CrossProjectImpact embedded />
+          </Panel>
+          <Panel title="Agent session history">
+            <WorkspaceRetention canManage={canManage} />
+          </Panel>
+          <ClassicTicketTools />
+        </>
+      )}
+    </details>
   );
 }
 
@@ -1357,8 +1350,7 @@ function ConnectedSection({
       <PageTitle title="Settings" />
       {!workspace.canManage && <Feedback>A project admin can change these settings.</Feedback>}
       <Tracking canManage={workspace.canManage} />
-      <LiveWorkspace settingsOnly />
-      <ClassicTicketTools />
+      <AdvancedSettings canManage={workspace.canManage} />
     </>
   );
 }

@@ -1386,3 +1386,67 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+.kx-milestone-sources {
+  min-inline-size: 0;
+  display: grid;
+  gap: 12px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.kx-milestone-sources legend {
+  font-weight: 600;
+  margin-block-end: 8px;
+}
+
+.kx-milestone-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kx-milestone-chips li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.kx-milestone-chips span {
+  overflow-wrap: anywhere;
+}
+
+.kx-milestone-chips button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.kx-milestone-chips button:hover {
+  background: var(--ds-color-background-neutral-hovered, rgba(127, 127, 127, 0.18));
+}
+
+.kx-milestone-results {
+  max-block-size: 220px;
+  overflow: auto;
+}
+
+.kx-milestone-results .button {
+  text-align: start;
+  white-space: normal;
+}

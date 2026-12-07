@@ -556,6 +556,49 @@ describe("shared project workspace", () => {
     }
   });
 
+  it("keeps four tasks and one page after an idle changes scan", async () => {
+    const jira = fixture.jira.getMockImplementation()!;
+    fixture.jira.mockImplementation(async (path, request) => {
+      if (path.startsWith("/rest/api/3/search/jql")) {
+        const jql = new URL(path, "https://jira.test").searchParams.get("jql")!;
+        const ids = jql.includes("updated >=") ? [] : [ticket.id, "103", "104", "105"];
+        return Response.json({ issues: ids.map((id) => ({ id })), isLast: true });
+      }
+      if (path === "/rest/api/3/project/99") return Response.json({ key: "PAY" });
+      const match = path.match(/^[/]rest[/]api[/]3[/]issue[/](10[345])[?]/);
+      if (match) return Response.json({
+        id: match[1], key: "PAY-" + match[1],
+        fields: { project: { id: "99" }, summary: "Task", description: adf("Details"), updated: "2026-11-24T12:00:00.000Z" },
+      });
+      return jira(path, request);
+    });
+    const confluence = fixture.confluence.getMockImplementation()!;
+    fixture.confluence.mockImplementation(async (path, request) => {
+      if (path.startsWith("/wiki/api/v2/spaces?")) return Response.json({ results: [{ id: "30" }] });
+      if (path.startsWith("/wiki/api/v2/spaces/30/pages?")) return Response.json({ results: [{ id: page.id }] });
+      return confluence(path, request);
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+      await send("enableTracking");
+      await send("retryTracking");
+      await send("retryTracking");
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSyncCounts: { issues: 4, pages: 1 },
+      });
+
+      vi.setSystemTime(new Date("2026-11-30T13:00:00.000Z"));
+      await reconcileAllTracking();
+      expect(await send("trackingStatus")).toMatchObject({
+        lastSuccessfulSync: "2026-11-30T13:00:00.000Z",
+        lastSyncCounts: { issues: 4, pages: 1 },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("checks only changed Jira tasks hourly and reads every source daily", async () => {
     const jira = fixture.jira.getMockImplementation()!;
     const searches: string[] = [];
@@ -608,7 +651,7 @@ describe("shared project workspace", () => {
       expect(fixture.sqlRequests - requests).toBeLessThanOrEqual(3);
       expect(await send("trackingStatus")).toMatchObject({
         lastSuccessfulSync: "2026-11-30T13:00:00.000Z",
-        lastSyncCounts: { issues: 0, pages: 0, additional: 0 },
+        lastSyncCounts: { issues: 4, pages: 0, additional: 0 },
       });
 
       // A changed task is captured by the next hourly check.
@@ -617,7 +660,7 @@ describe("shared project workspace", () => {
       await reconcileAllTracking();
       expect(searches.pop()).toContain("updated >= -75m");
       expect(await send("trackingStatus")).toMatchObject({
-        lastSyncCounts: { issues: 1, pages: 0, additional: 0 },
+        lastSyncCounts: { issues: 4, pages: 0, additional: 0 },
       });
 
       // Too many changes for one page fall back to a complete scan.
@@ -2759,4 +2802,27 @@ it("loads saved agent task source names together and excludes unreadable pages",
   const restricted = await loadNames(projectVersion.id);
   expect(restricted.readableSources).toEqual(single.readableSources);
   expect(JSON.stringify(restricted)).not.toContain(pageTitle);
+});
+
+it("loads only accessible names for the saved milestone selection", async () => {
+  const scope = await send("saveScope", { issues: ["PAY-1"], pages: [page.id], revision: 0 });
+  const selected = await send("milestoneSources");
+  expect(selected).toEqual({
+    sources: [
+      { source: page, label: pageTitle },
+      { source: ticket, label: "PAY-1 · " + jiraTitle },
+    ],
+    unavailable: 0,
+    revision: scope.revision,
+  });
+
+  allowedPage = false;
+  expect(await send("milestoneSources")).toEqual({
+    sources: [{ source: ticket, label: "PAY-1 · " + jiraTitle }],
+    unavailable: 1,
+    revision: scope.revision,
+  });
+  admin = false;
+  await expect(send("capture", { name: "Checkout launch", requestId: crypto.randomUUID(), scopeRevision: scope.revision }))
+    .rejects.toThrow("administrator");
 });

@@ -3,7 +3,7 @@ import { RepairEditor } from "../components/RepairEditor";
 import { WorkspaceDraftHistory } from "../components/WorkspaceDraftHistory";
 import { UserFacingError } from "../domain/workspace-errors";
 import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   WorkspaceProposalReview,
@@ -15,7 +15,7 @@ import {
   MoreActions,
 } from "../components/WorkspaceWork";
 import { FieldDifference } from "../components/CheckpointComparison";
-import { Button, Notice, PageTitle } from "../components/ui";
+import { Button, PageTitle } from "../components/ui";
 import {
   ActionLink,
   Feedback,
@@ -54,7 +54,6 @@ import {
   type ReviewTemplate,
 } from "../domain/workspace";
 import { plainText } from "../platform/atlassian-text";
-import { parsePageId } from "../platform/confluence-plan";
 import { downloadJson } from "../platform/download";
 import { workspaceRequest } from "../platform/workspace";
 
@@ -68,14 +67,6 @@ type Workspace = {
   publications: Array<{ id: string; steps: string[] }>;
 };
 type Comparison = { saved: Observation; current: Observation };
-type DiscoveredSources = {
-  issues: Array<{ id: string; key: string; title: string }>;
-  pages: Array<{ id: string; title: string }>;
-  pageError: string;
-  issuesTruncated: boolean;
-  pagesTruncated: boolean;
-  relationshipsIncomplete: boolean;
-};
 type DraftWorkspace = {
   branch: Branch;
   base: CheckpointSummary;
@@ -83,18 +74,10 @@ type DraftWorkspace = {
   revisions: Omit<BranchRevision, "changes">[];
   repairEvidence?: RepairEvidence;
 };
-const ids = (text: string) =>
-  text
-    .split(/[\s,]+/)
-    .map((value) => value.trim())
-    .filter(Boolean);
-
 export function LiveWorkspace({
   deepLink,
-  settingsOnly = false,
   onReviewChanged,
 }: {
-  settingsOnly?: boolean;
   deepLink?: { kind: string | null; id: string | null };
   onReviewChanged?: () => void;
 }) {
@@ -104,12 +87,6 @@ export function LiveWorkspace({
   const [templates, setTemplates] = useState<ReviewTemplate[]>([]);
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState("");
-  const [issues, setIssues] = useState("");
-  const [pages, setPages] = useState("");
-  const [name, setName] = useState("");
-  const [discovered, setDiscovered] = useState<DiscoveredSources>();
-  const [selectedPages, setSelectedPages] = useState<string[]>([]);
-  const initialCapture = useRef(crypto.randomUUID());
   const [opened, setOpened] = useState<
     | {
         id: string;
@@ -128,10 +105,6 @@ export function LiveWorkspace({
       ? { id, kind }
       : undefined;
   });
-  const pendingCapture = useRef<{ name: string; id: string } | undefined>(
-    undefined,
-  );
-
   async function load() {
     const data = await workspaceRequest<Workspace>("load");
     if (
@@ -145,18 +118,6 @@ export function LiveWorkspace({
       );
       data.checkpoints.push(checkpoint);
     }
-    setIssues(
-      data.scope?.sources
-        .filter((s) => s.kind === "jira")
-        .map((s) => s.id)
-        .join(", ") ?? "",
-    );
-    setPages(
-      data.scope?.sources
-        .filter((s) => s.kind === "confluence")
-        .map((s) => s.id)
-        .join(", ") ?? "",
-    );
     setWorkspace(data);
   }
   async function perform(label: string, work: () => Promise<unknown>) {
@@ -177,36 +138,6 @@ export function LiveWorkspace({
       () => {},
     );
   }, []);
-
-  async function saveScope(event: FormEvent) {
-    event.preventDefault();
-    await perform("Saving sources…", async () => {
-      await workspaceRequest("saveScope", {
-        issues: ids(issues).map((issue) => issue.toUpperCase()),
-        pages: ids(pages).map(parsePageId),
-        revision: workspace?.scope?.revision ?? 0,
-      });
-      await load();
-    });
-  }
-  async function capture(event: FormEvent) {
-    event.preventDefault();
-    const label = name.trim();
-    if (!label) return;
-    if (pendingCapture.current?.name !== label)
-      pendingCapture.current = { name: label, id: crypto.randomUUID() };
-    const requestId = pendingCapture.current.id;
-    await perform(
-      "Reading selected Jira tasks and Confluence pages…",
-      async () => {
-        await workspaceRequest("capture", { requestId, name: label });
-        pendingCapture.current = undefined;
-        setName("");
-        setOpened({ id: requestId, kind: "checkpoint" });
-        await load();
-      },
-    );
-  }
 
   const directBranch = deepLink?.kind === "branch" && !!deepLink.id;
   const branchEditor = opened?.kind === "branch" && (
@@ -310,41 +241,37 @@ export function LiveWorkspace({
 
   return (
     <>
-      {!settingsOnly && (
-        <PageTitle
-          title="Project workspace"
-          description="Save project versions and compare changes."
-          actions={
-            <div className="live-heading-actions">
-              <Link
-                className="button button-secondary button-normal"
-                to="/jira?view=compare-decision"
-              >
-                Compare decision options
-              </Link>
-            </div>
-          }
-        />
-      )}
+      <PageTitle
+        title="Project workspace"
+        description="Save project versions and compare changes."
+        actions={
+          <div className="live-heading-actions">
+            <Link
+              className="button button-secondary button-normal"
+              to="/jira?view=compare-decision"
+            >
+              Compare decision options
+            </Link>
+          </div>
+        }
+      />
       {busy && <Feedback kind="loading">{busy}</Feedback>}
       {error && (
         <p role="alert" className="live-error">
           <ErrorNotice error={error} />
         </p>
       )}
-      {!settingsOnly && (
-        <details className="card padded-card workspace-card">
-          <summary>Help and tutorials</summary>
-          <LiveCheckoutDemo
-            onBranch={async (id) => {
-              await load();
-              setOpened({ kind: "branch", id });
-            }}
-          />
-        </details>
-      )}
-      {!settingsOnly && <CrossProjectImpact />}
-      {!settingsOnly && workspace?.canManage && templates.length > 0 && (
+      <details className="card padded-card workspace-card">
+        <summary>Help and tutorials</summary>
+        <LiveCheckoutDemo
+          onBranch={async (id) => {
+            await load();
+            setOpened({ kind: "branch", id });
+          }}
+        />
+      </details>
+      <CrossProjectImpact />
+      {workspace?.canManage && templates.length > 0 && (
         <TemplateSettings
           templates={templates}
           onSaved={(saved) =>
@@ -371,255 +298,19 @@ export function LiveWorkspace({
           </Button>
         </div>
       )}
-      {workspace?.canManage && (
-        <section className={settingsOnly ? "kx-panel" : "card padded-card workspace-card"}>
-          <header className="kx-panel-header">
-            <h2>{settingsOnly ? "Tasks and pages" : "Milestone sources"}</h2>
-          </header>
-          {
-            <div>
-              <p>
-                Choose the Jira tasks and Confluence pages included in named milestones.
-              </p>
-              <Button
-                disabled={!!busy}
-                onClick={() =>
-                  void perform("Finding tasks and pages…", async () => {
-                    const result =
-                      await workspaceRequest<DiscoveredSources>("discover");
-                    setDiscovered(result);
-                    setSelectedPages([
-                      ...new Set([
-                        ...(workspace.scope?.sources
-                          .filter((source) => source.kind === "confluence")
-                          .map((source) => source.id) ?? []),
-                        ...result.pages.map((page) => page.id),
-                      ]),
-                    ]);
-                  })
-                }
-              >
-                Find tasks and pages
-              </Button>
-              {discovered && (
-                <div>
-                  <h3>Jira tasks</h3>
-                  {discovered.issues.length ? (
-                    <ul>
-                      {discovered.issues.map((issue) => (
-                        <li key={issue.id}>
-                          {issue.key} · {issue.title}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>No Jira tasks.</p>
-                  )}
-                  {discovered.issuesTruncated && (
-                    <p role="status">
-                      Only the first 20 tasks can be included in this
-                      checkpoint.
-                    </p>
-                  )}
-                  <h3>Suggested Confluence pages</h3>
-                  <p>Confirm the pages that belong to this project.</p>
-                  {workspace.scope && (
-                    <p>
-                      Previously selected tasks and pages remain
-                      selected. Edit the selection manually to remove them.
-                    </p>
-                  )}
-                  {discovered.pages.map((page) => (
-                    <label key={page.id} style={{ display: "block" }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedPages.includes(page.id)}
-                        onChange={(event) =>
-                          setSelectedPages((current) =>
-                            event.target.checked
-                              ? [...current, page.id]
-                              : current.filter((id) => id !== page.id),
-                          )
-                        }
-                      />{" "}
-                      {page.title}
-                    </label>
-                  ))}
-                  {discovered.pageError && (
-                    <p role="status">{discovered.pageError}</p>
-                  )}
-                  {!discovered.pages.length && !discovered.pageError && (
-                    <p>No matching pages found.</p>
-                  )}
-                  {discovered.pagesTruncated && (
-                    <p role="status">Only the first five pages are shown.</p>
-                  )}
-                  {discovered.relationshipsIncomplete && (
-                    <p role="status">
-                      Some Jira links could not be checked. Suggested pages may
-                      be incomplete.
-                    </p>
-                  )}
-                  <Button
-                    variant="primary"
-                    disabled={
-                      !!busy ||
-                      (!discovered.issues.length && !selectedPages.length)
-                    }
-                    onClick={() =>
-                      void perform(
-                        "Saving the initial project state…",
-                        async () => {
-                          await workspaceRequest("saveScope", {
-                            issues: [
-                              ...discovered.issues.map((issue) => issue.key),
-                              ...(workspace.scope?.sources
-                                .filter(
-                                  (source) =>
-                                    source.kind === "jira" &&
-                                    !discovered.issues.some(
-                                      (issue) => issue.id === source.id,
-                                    ),
-                                )
-                                .map((source) => source.id) ?? []),
-                            ],
-                            pages: selectedPages,
-                            revision: workspace.scope?.revision ?? 0,
-                          });
-                          try {
-                            await workspaceRequest("capture", {
-                              requestId: initialCapture.current,
-                              name: workspace.checkpoints.length
-                                ? "Updated milestone selection"
-                                : "First project version",
-                            });
-                            initialCapture.current = crypto.randomUUID();
-                            setDiscovered(undefined);
-                          } finally {
-                            await load();
-                          }
-                        },
-                      )
-                    }
-                  >
-                    Save selection and project version
-                  </Button>
-                  <p className="muted">
-                    Save a named version of the tasks and pages selected here.
-                    History also shows versions saved by automatic tracking.
-                  </p>
-                </div>
-              )}
-            </div>
-          }
-          <details>
-            <summary>{settingsOnly ? "Edit selection manually" : "Advanced source selection"}</summary>
-            <form
-              onSubmit={(e) => void saveScope(e)}
-              className="workspace-form"
-            >
-              <label>
-                Jira task keys or IDs
-                <textarea
-                  rows={2}
-                  value={issues}
-                  onChange={(e) => setIssues(e.target.value)}
-                  placeholder="PAY-12, PAY-15"
-                  disabled={!!busy}
-                />
-              </label>
-              <label>
-                Confluence page URLs or IDs
-                <textarea
-                  rows={2}
-                  value={pages}
-                  onChange={(e) => setPages(e.target.value)}
-                  disabled={!!busy}
-                />
-              </label>
-              <p className="muted">
-                Choose up to 20 Jira tasks and 5 Confluence pages for a
-                milestone.
-              </p>
-              <Button
-                type="submit"
-                disabled={!!busy || (!issues.trim() && !pages.trim())}
-              >
-                Save selection
-              </Button>
-            </form>
-          </details>
-        </section>
-      )}
-      {settingsOnly && workspace && (
-        <>
-          {!workspace.canManage && (
-            <Panel title="Tasks and pages">
-              <p>{workspace.scope
-                ? "Named milestones include your project's chosen tasks and pages."
-                : "No tasks or pages chosen for milestones yet."}</p>
-            </Panel>
-          )}
-          <Panel title="Agents">
-            <p>Set up agents on the Agents page.</p>
-            <ActionLink to="/jira?view=agents">Connect an agent</ActionLink>
-          </Panel>
-          <Panel title="Review rules">
-            <p>Choose which edits need a supporting quote and who can approve them.</p>
-            <TemplateSettings templates={templates} canManage={workspace.canManage} embedded
-              onSaved={(saved) => setTemplates((items) => items.map((item) => item.id === saved.id ? saved : item))} />
-          </Panel>
-          <details className="kx-panel kx-disclosure">
-            <summary>Advanced</summary>
-            <Panel title="Linked projects">
-              <p>Find tasks in other projects that link to a task here.</p>
-              <CrossProjectImpact embedded />
-            </Panel>
-            <Panel title="Agent session history">
-              <WorkspaceRetention canManage={workspace.canManage} />
-            </Panel>
-          </details>
-        </>
-      )}
-      {!settingsOnly && workspace && !workspace.scope && !workspace.canManage && (
-        <Notice>Ask a Jira project administrator to choose the workspace sources.</Notice>
-      )}
-      {!settingsOnly && workspace?.canManage && workspace.scope && (
+      <Panel title="Milestones">
+        <ActionLink to="/jira?view=history">Open History</ActionLink>
+      </Panel>
+      {workspace?.canManage && workspace.scope && (
         <details className="card padded-card workspace-card">
           <summary>Session retention</summary>
           <WorkspaceRetention />
         </details>
       )}
-      {!settingsOnly &&
-        workspace &&
+      {workspace &&
         (workspace.scope || workspace.checkpoints.length > 0) && (
           <section className="card padded-card workspace-card">
             <h2>Project checkpoints</h2>
-            {workspace.scope && (
-              <form
-                className="workspace-form"
-                onSubmit={(e) => void capture(e)}
-              >
-                <label>
-                  Version name
-                  <input
-                    maxLength={100}
-                    required
-                    value={name}
-                    placeholder="Before checkout launch"
-                    onChange={(e) => setName(e.target.value)}
-                    disabled={!!busy}
-                  />
-                </label>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={!!busy || !name.trim()}
-                >
-                  Save project version
-                </Button>
-              </form>
-            )}
             {workspace.checkpoints.length ? (
               <ul className="workspace-records">
                 {workspace.checkpoints.map((entry) => (
@@ -662,7 +353,7 @@ export function LiveWorkspace({
             )}
           </section>
         )}
-      {!settingsOnly && workspace?.branches.length ? (
+      {workspace?.branches.length ? (
         <section className="card padded-card workspace-card">
           <h2>Shared branches</h2>
           <ul className="workspace-records">
@@ -679,8 +370,7 @@ export function LiveWorkspace({
           </ul>
         </section>
       ) : null}
-      {!settingsOnly &&
-        !!workspace &&
+      {!!workspace &&
         (workspace.proposals.length > 0 ||
           workspace.runs.length > 0 ||
           workspace.publications.length > 0) && (
@@ -768,8 +458,7 @@ export function LiveWorkspace({
         />
       )}
       {branchEditor}
-      {!settingsOnly && (
-        <section className="card padded-card workspace-card">
+      <section className="card padded-card workspace-card">
           <WorkspaceDecisionSearch
             onOpen={(id) => setOpened({ kind: "publication", id })}
             onBranch={async (id) => {
@@ -777,8 +466,7 @@ export function LiveWorkspace({
               setOpened({ kind: "branch", id });
             }}
           />
-        </section>
-      )}
+      </section>
     </>
   );
 }

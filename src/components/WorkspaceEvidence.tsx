@@ -516,6 +516,19 @@ export function TemplateSettings({
             ))}
           </select>
         </label>
+        {embedded && (
+          <p>
+            {editing?.evidenceFor.length
+              ? "Agents must quote a requirement for " +
+                new Intl.ListFormat(undefined, { style: "long", type: "conjunction" }).format(
+                  editing.evidenceFor.map((field) => fieldLabels[field].toLocaleLowerCase()),
+                ) + " edits."
+              : "Agents choose what to quote."}{" "}
+            {editing?.approval === "admins"
+              ? "Project admins who can edit the record can approve."
+              : "Any project editor can approve."}
+          </p>
+        )}
         {editing && (
           <fieldset disabled={!canManage} className="workspace-form kx-settings-fields">
             <label>

@@ -493,9 +493,25 @@ export async function invoke(
       return defaultReviewTemplates;
     case "retention":
       return { days: null };
+    case "milestoneSources":
+      return {
+        sources: isEmpty ? [] : [
+          { source: task, label: "NOVA-6 · " + taskTitle },
+          { source: policy, label: policyTitle },
+        ],
+        unavailable: 0,
+        revision: isEmpty ? 0 : 1,
+      };
+    case "saveScope":
+      return { revision: Number(payload.revision) + 1 };
+    case "capture":
+      return { ...namedMilestone, name: payload.name };
     case "discover":
       return {
-        issues: [{ id: task.id, key: "NOVA-6", title: taskTitle }],
+        issues: [
+          { id: task.id, key: "NOVA-6", title: taskTitle },
+          { id: "10412", key: "NOVA-7", title: "Check guest checkout" },
+        ],
         pages: [{ id: policy.id, title: policyTitle }],
         pageError: "",
       };

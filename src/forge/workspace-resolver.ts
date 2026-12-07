@@ -22,6 +22,7 @@ import {
   type WorkspaceRun,
   type Coverage,
   type Observation,
+  type MilestoneSource,
   type ProjectStateComparison,
   type Scope,
   type RepairEvidence,
@@ -538,6 +539,31 @@ command("workspace.initialize", async (actor) => {
   return { ready: true };
 });
 
+command("workspace.milestoneSources", async (actor) => {
+  const scope = (await actor.store.get<Scope>("scope", scopeId))?.data;
+  const sources: MilestoneSource[] = [];
+  const selected = scope?.sources ?? [];
+  await forEachBatch(selected, async (source) => {
+    try {
+      if (source.kind === "jira") {
+        const issue = await resolveIssue(actor.client, actor.project, source.id, true);
+        sources.push({ source, label: issue.key + " · " + issue.fields.summary });
+      } else {
+        const page = await resolvePage(actor.client, source.id);
+        if (typeof page.title === "string" && page.title.trim())
+          sources.push({ source, label: page.title });
+      }
+    } catch {
+      // An unavailable source has no viewer-visible name.
+    }
+  });
+  return {
+    sources: sources.sort((a, b) => a.label.localeCompare(b.label)),
+    unavailable: selected.length - sources.length,
+    revision: scope?.revision ?? 0,
+  };
+});
+
 command("workspace.saveScope", async (actor, payload) => {
   requireAdmin(actor);
   const { issues, pages, revision } = payload;
@@ -556,7 +582,7 @@ command("workspace.saveScope", async (actor, payload) => {
     !pages.every(validNativeId)
   ) {
     throw new UserFacingError(
-      "Choose up to 20 Jira ticket keys and 5 Confluence page IDs.",
+      "Choose up to 20 Jira tasks and 5 Confluence pages.",
     );
   }
   const sources: SourceRef[] = [];
@@ -663,7 +689,14 @@ async function saveCheckpoint(
     (await required<Checkpoint>(actor.store, "checkpoint", id)).data,
   );
 }
-command("workspace.capture", saveProjectCheckpoint);
+command("workspace.capture", async (actor, payload) => {
+  if (payload.scopeRevision === undefined) return saveProjectCheckpoint(actor, payload);
+  requireAdmin(actor);
+  const { data: scope } = await required<Scope>(actor.store, "scope", scopeId);
+  if (scope.revision !== payload.scopeRevision)
+    throw new UserFacingError("The milestone selection changed. Close and reopen this dialog before saving.");
+  return saveProjectCheckpoint(actor, payload, scope.sources);
+});
 
 command("workspace.exportCheckpoint", async (actor, payload) => {
   const checkpoint = (
