@@ -50,7 +50,7 @@ modules:
       function: decision-reader
       actionVerb: GET
       description: >
-        Reads a Jira task, its saved decision, linked Confluence requirements and Teamwork Graph goals, with any proposed changes requiring human approval before publication to Jira.
+        Reads a Jira task, its saved decision, linked Confluence requirements and Teamwork Graph goals. Use the Jira task key to find the latest saved decision, or provide a decision ID to read a specific one.
       inputs:
         issueKey:
           title: Jira ticket key
@@ -67,7 +67,7 @@ modules:
       function: project-run-open
       actionVerb: CREATE
       description: >
-        Prepares an agent task from a saved branch revision, with any proposed changes requiring human approval before publication to Jira.
+        Prepares an agent task from a saved branch revision. It returns a run ID for reading context, saving a draft and submitting a proposal.
       inputs:
         projectId:
           title: Jira project ID
@@ -109,7 +109,7 @@ modules:
       function: project-context-read
       actionVerb: GET
       description: >
-        Reads the saved versions an agent task uses or retrieves a page of source text, with any proposed changes requiring human approval before publication to Jira.
+        Returns the agent task and its readable saved sources. When a source is given, it returns one page of source text.
       inputs:
         projectId:
           title: Jira project ID
@@ -146,7 +146,7 @@ modules:
       function: project-draft-save
       actionVerb: UPDATE
       description: >
-        Saves a draft edit on a Kinlet branch for human approval before publication to Jira.
+        Saves one edit to a Kinlet branch for human approval before publication to Jira. Use the current revision and a unique request ID.
       inputs:
         projectId:
           title: Jira project ID
@@ -178,7 +178,7 @@ modules:
       function: project-proposal-submit
       actionVerb: CREATE
       description: >
-        Submits a saved draft as a proposal for human approval before publication to Jira.
+        Submits a saved branch revision as a proposal for human approval before publication to Jira. Use the revision returned when the draft was saved.
       inputs:
         projectId:
           title: Jira project ID
@@ -210,7 +210,7 @@ modules:
       function: project-decisions-find
       actionVerb: GET
       description: >
-        Finds verified publication receipts by approval reason, with any edits based on those decisions requiring human approval before publication to Jira.
+        Searches the reasons for verified project publications. It returns matching receipt IDs and source references.
       inputs:
         projectId:
           title: Jira project ID
