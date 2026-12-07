@@ -791,7 +791,8 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   const agents = "#/jira?view=agents";
   const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.goto(forge + "/?fixture=agents&env=production" + agents);
-  await expect(page.getByText("Agents propose edits to your Jira tasks. Nothing reaches Jira until you approve it.", { exact: true })).toBeVisible();
+  await expect(page.locator(".page-title")).toContainText("Give an agent a task. Its edits wait for you in Reviews.");
+  await expect(page.locator(".page-title").getByRole("link", { name: "Reviews" })).toHaveAttribute("href", /view=project-reviews/);
   await page.getByRole("button", { name: "Connect an agent" }).click();
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed NOVA-42?”")).toBeVisible();
   await page.getByRole("button", { name: "Copy", exact: true }).click();

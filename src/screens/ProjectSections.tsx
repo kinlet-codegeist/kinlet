@@ -409,7 +409,7 @@ function HistoryView({
     <>
       {!compact && <PageTitle
         title="History"
-        description="Every saved version of your Jira tasks and Confluence pages."
+        description="See how your tasks and pages changed over time."
         actions={workspace?.canManage ? (
           <Button onClick={() => setMilestone(true)} aria-haspopup="dialog">Save milestone</Button>
         ) : <span className="kx-meta">A project admin can save milestones.</span>}
@@ -1283,7 +1283,7 @@ function ConnectedSection({
     return (
       <>
         <PageTitle title="Agents"
-          description="Agents propose edits to your Jira tasks. Nothing reaches Jira until you approve it."
+          description={<>Give an agent a task. Its edits wait for you in <Link to={routes.reviews}>Reviews</Link>.</>}
           actions={<><Button variant="primary" onClick={() => setDialog("task")}>New agent task</Button>
             <Button onClick={() => setDialog("connect")}>Connect an agent</Button></>}
         />
@@ -1324,7 +1324,7 @@ function ConnectedSection({
       <>
         <PageTitle
           title="Reviews"
-          description="Approve agent edits, fix held ones, and check what reached Jira."
+          description="Approve agent edits before they change Jira."
         />
         <ReviewList workspace={workspace} attention={attention} />
       </>

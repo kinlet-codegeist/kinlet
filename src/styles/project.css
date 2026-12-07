@@ -215,6 +215,10 @@
   font-size: var(--kx-type-body);
   margin-top: 8px;
 }
+.kx-shell .page-description a {
+  color: var(--blue);
+  font-weight: 600;
+}
 .kx-shell .kx-back {
   display: inline-flex;
   margin-bottom: 12px;
