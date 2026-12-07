@@ -1405,6 +1405,14 @@ describe("shared project workspace", () => {
       "Sign-in is optional.",
       "Verify guest checkout",
     );
+    const summaryReads = fixture.sqlRequests;
+    expect((await send("load")).workKept).toEqual({
+      reviewed: 2,
+      published: 1,
+      fixed: 0,
+    });
+    // Scope, five record lists, and branch revision heads. No counter query.
+    expect(fixture.sqlRequests - summaryReads).toBe(7);
     const pending = await send("previewProposal", { proposalId });
     expect(pending.choices).toMatchObject([
       { field: "title", hold: "evidence_changed" },
@@ -1445,8 +1453,18 @@ describe("shared project workspace", () => {
     });
     expect(jiraBody).toEqual(adf("Retry the same order."));
     expect(writes).toEqual(["Jira", "Jira"]);
+    expect((await send("load")).workKept).toEqual({
+      reviewed: 3,
+      published: 2,
+      fixed: 1,
+    });
 
     allowedPage = false;
+    expect((await send("load")).workKept).toEqual({
+      reviewed: 0,
+      published: 0,
+      fixed: 0,
+    });
     expect(await send("publication", { publicationId })).not.toHaveProperty(
       "heldAtApproval",
     );

@@ -3,6 +3,7 @@ import type { Failure } from "../domain/workspace-errors";
 import { ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowRight,
   ArrowUpRight,
   Bot,
   Clock3,
@@ -41,6 +42,7 @@ import { LiveWorkspace } from "./LiveWorkspace";
 
 type WorkspaceSummary = {
   canManage: boolean;
+  workKept: { reviewed: number; published: number; fixed: number };
   scope: Scope | null;
   checkpoints: CheckpointSummary[];
   branches: Branch[];
@@ -116,26 +118,13 @@ const phaseLabels = {
   linked: "Additional pages",
 };
 
-function Tracking({
-  canManage,
-  compact,
-  setScan,
-}: {
-  canManage: boolean;
-  compact?: boolean;
-  setScan?: (at: string) => void;
-}) {
+function useTracking() {
   const [status, setStatus] = useState<TrackingStatus>();
   const [error, setError] = useState<UiError | string>("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmStop, setConfirmStop] = useState(false);
   const initial =
     status?.enabled && !status.lastSuccessfulSync && !status.syncFailure;
-  const scanAt = status?.lastSuccessfulSync;
-  useEffect(() => {
-    if (scanAt) setScan?.(scanAt);
-  }, [scanAt, setScan]);
   async function refresh() {
     setStatus(await workspaceRequest<TrackingStatus>("trackingStatus"));
   }
@@ -163,7 +152,7 @@ function Tracking({
       }, polls < 12 ? 10_000 : 60_000);
     }
     if (initial && !busy) schedule();
-    if (!status && !error) void check();
+    if (!status && !error && !busy) void check();
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -179,20 +168,27 @@ function Tracking({
     try {
       if (action) await workspaceRequest(action);
       await refresh();
-      setConfirmStop(false);
       if (action === "disableTracking")
         setNotice(
           "Automatic tracking is off. Saved history is still available.",
         );
+      return true;
     } catch (reason) {
       const task =
         action === "enableTracking" ? "start tracking" :
         action === "disableTracking" ? "stop tracking" : "check for changes";
       setError(projectError(reason, task));
+      return false;
     } finally {
       setBusy(false);
     }
   }
+  return { status, initial, error, notice, busy, act };
+}
+
+function Tracking({ canManage }: { canManage: boolean }) {
+  const { status, initial, error, notice, busy, act } = useTracking();
+  const [confirmStop, setConfirmStop] = useState(false);
   const counts = status?.lastSyncCounts;
   const badge =
     status &&
@@ -206,15 +202,7 @@ function Tracking({
       <Status>Tracking off</Status>
     ));
   return (
-    <Panel
-      title={
-        compact && status && !status.enabled
-          ? "Start tracking this project"
-          : "Automatic tracking"
-      }
-      action={badge}
-      className={compact && status && !status.enabled ? "kx-onboarding" : ""}
-    >
+    <Panel title="Automatic tracking" action={badge}>
       {!status && !error && (
         <Feedback kind="loading">Checking tracking status…</Feedback>
       )}
@@ -228,7 +216,7 @@ function Tracking({
       {initial && (
         <Feedback kind="loading">
           Saving the first versions
-          {status.phase ? " · " + phaseLabels[status.phase] : ""}. Saved
+          {status?.phase ? " · " + phaseLabels[status.phase] : ""}. Saved
           versions will appear in History.
         </Feedback>
       )}
@@ -261,13 +249,11 @@ function Tracking({
           </dl>
         </div>
       )}
-      {!compact && (
-        <p className="kx-meta">
-          Tracking checks tasks in this Jira project, pages in the matching
-          Confluence space, and other selected pages, subject to source access
-          and supported changes.
-        </p>
-      )}
+      <p className="kx-meta">
+        Tracking checks tasks in this Jira project, pages in the matching
+        Confluence space, and other selected pages, subject to source access
+        and supported changes.
+      </p>
       {status?.lastSuccessfulSync && (
         <p className="kx-meta">
           <Clock3 size={15} aria-hidden="true" /> Last successful sync{" "}
@@ -293,7 +279,7 @@ function Tracking({
             {busy ? "Starting…" : "Turn on tracking"}
           </Button>
         )}
-        {!compact && canManage && status?.enabled && (
+        {canManage && status?.enabled && (
           <>
             <Button disabled={busy} onClick={() => void act("retryTracking")}>
               {busy ? "Working…" : "Check for changes"}
@@ -322,11 +308,6 @@ function Tracking({
             Reload tracking status
           </Button>
         )}
-        {compact && status?.enabled && (
-          <Link className="text-link" to={routes.settings}>
-            Tracking settings
-          </Link>
-        )}
       </div>
       {confirmStop && (
         <div className="kx-callout">
@@ -338,7 +319,9 @@ function Tracking({
             <Button
               variant="danger"
               disabled={busy}
-              onClick={() => void act("disableTracking")}
+              onClick={async () => {
+                if (await act("disableTracking")) setConfirmStop(false);
+              }}
             >
               Stop automatic tracking
             </Button>
@@ -362,7 +345,7 @@ function HistoryView({
   compact = false,
   scan,
 }: {
-  workspace: WorkspaceSummary;
+  workspace?: WorkspaceSummary;
   compact?: boolean;
   scan?: string;
 }) {
@@ -473,7 +456,7 @@ function HistoryView({
       >
         {!compact &&
           milestone &&
-          (workspace.scope ? (
+          (workspace?.scope ? (
             <form
               className="kx-inline-form"
               onSubmit={(event) => void saveMilestone(event)}
@@ -538,7 +521,7 @@ function HistoryView({
           <Feedback kind="error">
             <ErrorNotice error={error} />{" "}
             <Button size="small" onClick={() => setRetry((value) => value + 1)}>
-              Reload history
+              {compact ? "Try again" : "Reload history"}
             </Button>
           </Feedback>
         )}
@@ -591,26 +574,28 @@ function HistoryView({
                             className="kx-row-title"
                             to={recordLink("checkpoint", entry.id)}
                           >
-                            {activityTitle(entry)}
+                            {compact && entry.recordedAt ? "Project version" : activityTitle(entry)}
                           </Link>
                           <div className="kx-meta">
                             <time dateTime={at}>{projectTime(at)}</time>
                             {!entry.automatic && (
                               <span>
-                                {countLabel(entry.sourceCount, "source")}
+                                {countLabel(entry.sourceCount, compact ? "saved item" : "source")}
                               </span>
                             )}
-                            <Status
-                              tone={
-                                entry.finishedAt
-                                  ? entry.recordedAt
-                                    ? "info"
-                                    : "neutral"
-                                  : "warning"
-                              }
-                            >
-                              {entry.finishedAt ? kind : "Save incomplete"}
-                            </Status>
+                            {(!compact || !entry.recordedAt || !entry.finishedAt) && (
+                              <Status
+                                tone={
+                                  entry.finishedAt
+                                    ? entry.recordedAt
+                                      ? "info"
+                                      : "neutral"
+                                    : "warning"
+                                }
+                              >
+                                {entry.finishedAt ? kind : "Save incomplete"}
+                              </Status>
+                            )}
                           </div>
                         </div>
                         {!compact && entry.automatic && entry.finishedAt && (
@@ -691,6 +676,8 @@ type ReviewAttention = {
     name: string;
     createdAt: string;
     held?: number;
+    ready?: number;
+    fromAgent?: boolean;
   }>;
   publications: WorkspaceSummary["publications"];
 };
@@ -744,89 +731,87 @@ export function useReviewAttention(reviewPage: string | null, enabled = true) {
 
 type ReviewAttentionState = ReturnType<typeof useReviewAttention>;
 
-function OutstandingDecisions({
+function relativeProjectTime(at: string) {
+  const seconds = Math.max(0, (Date.now() - Date.parse(at)) / 1000);
+  const [interval, unit] = seconds >= 86_400 ? [86_400, "day"] as const
+    : seconds >= 3_600 ? [3_600, "hour"] as const
+    : [60, "minute"] as const;
+  try {
+    return new Intl.RelativeTimeFormat(runtime.locale?.replaceAll("_", "-"), {
+      numeric: "auto",
+    }).format(-Math.floor(seconds / interval), unit);
+  } catch {
+    return projectDate(at);
+  }
+}
+
+function RelativeProjectTime({ at }: { at: string }) {
+  return (
+    <time dateTime={at} title={projectDate(at)}>{relativeProjectTime(at)}</time>
+  );
+}
+
+function NeedsYourDecision({
   attention: { data, failure, proposals, publications, refresh },
 }: {
   attention: ReviewAttentionState;
 }) {
   return (
-    <Panel title="Outstanding decisions">
+    <Panel title="Needs your decision">
       {failure ? (
         <Feedback kind="error">
-          <ErrorNotice error={failure} />
-          <Button size="small" onClick={refresh}>
-            Try again
-          </Button>
+          <ErrorNotice error={failure} />{" "}
+          <Button size="small" onClick={refresh}>Try again</Button>
         </Feedback>
       ) : !data ? (
         <Feedback kind="loading">Checking proposals and publications…</Feedback>
       ) : !proposals.length && !publications.length ? (
-        <Empty
-          title="No outstanding items in recent reviews"
-          action={
-            <ActionLink to={routes.agents + "&task=new"}>
-              New agent task
-            </ActionLink>
-          }
-        >
-          Submitted proposals and changes that need attention will appear here.
-        </Empty>
+        <p className="kx-meta">No decisions waiting in recent reviews.</p>
       ) : (
-        <>
-          {!!proposals.length && (
-            <>
-              <h3>Proposals and held edits</h3>
-              <ul className="kx-list" aria-label="Proposals and held edits">
-                {proposals.slice(0, 4).map((entry) => (
-                  <li key={entry.id}>
-                    <Link
-                      className="kx-row-title"
-                      to={recordLink("proposal", entry.id)}
-                    >
-                      {entry.name}
-                    </Link>
-                    {entry.held ? (
-                      <Status tone="warning">
-                        {countLabel(
-                          entry.held,
-                          "edit on hold",
-                          "edits on hold",
-                        )}
-                      </Status>
-                    ) : (
-                      <Status tone="info">Awaiting approval</Status>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {!!publications.length && (
-            <>
-              <h3>Publications to finish</h3>
-              <ul className="kx-list" aria-label="Publications to finish">
-                {publications.slice(0, 4).map((entry) => (
-                  <li key={entry.id}>
-                    <div className="kx-row-body">
-                      <Link
-                        className="kx-row-title"
-                        to={recordLink("publication", entry.id)}
-                      >
-                        {data.proposals.find(
-                          ({ id }) => id === entry.proposalId,
-                        )?.name ?? "Publication"}
-                      </Link>
-                      <time className="kx-meta" dateTime={entry.approvedAt}>
-                        {projectDate(entry.approvedAt)}
-                      </time>
-                    </div>
-                    <PublicationStatus steps={entry.steps} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
+        <ul className="kx-list kx-decision-list" aria-label="Decisions">
+          {proposals.map((entry) => (
+            <li key={entry.id}>
+              <div className="kx-row-body">
+                <strong className="kx-row-title">{entry.name}</strong>
+                <p className="kx-overview-meta">
+                  {entry.ready ? <span>{entry.ready} ready for review</span> : null}
+                  {entry.held ? <span>{entry.held} on hold</span> : null}
+                  {!entry.ready && !entry.held && <span>Awaiting approval</span>}
+                  {entry.fromAgent && <span>Agent proposal</span>}
+                  <RelativeProjectTime at={entry.createdAt} />
+                </p>
+              </div>
+              <Link className="button button-small button-secondary"
+                aria-label={"Review " + entry.name}
+                to={recordLink("proposal", entry.id)}>
+                Review
+              </Link>
+            </li>
+          ))}
+          {publications.map((entry) => {
+            const name = data.proposals.find(({ id }) => id === entry.proposalId)?.name ?? "Publication";
+            const verify = entry.steps?.includes("verification_required");
+            const changed = entry.steps?.includes("source_changed");
+            const action = verify ? "Verify" : changed ? "Review" : "Publish";
+            return (
+              <li key={entry.id}>
+                <div className="kx-row-body">
+                  <strong className="kx-row-title">{name}</strong>
+                  <p className="kx-overview-meta">
+                    <span>{verify ? "Publication needs verification" : changed
+                      ? "Changes need another review" : "Approved, not published yet"}</span>
+                    <RelativeProjectTime at={entry.approvedAt} />
+                  </p>
+                </div>
+                <Link className="button button-small button-secondary"
+                  aria-label={action + " " + name}
+                  to={recordLink("publication", entry.id)}>
+                  {action}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </Panel>
   );
@@ -1008,6 +993,156 @@ function AgentTaskPicker({ branches }: { branches: Branch[] }) {
   );
 }
 
+const overviewSteps = [
+  { Icon: History, label: "Save a version" },
+  { Icon: GitBranch, label: "Branch from it" },
+  { Icon: Bot, label: "Agent proposes cited edits" },
+  { Icon: SquareCheck, label: "Approve field by field" },
+];
+
+function OverviewTracking({
+  tracking: { status, initial, error, busy, act },
+  canManage,
+}: {
+  tracking: ReturnType<typeof useTracking>;
+  canManage: boolean;
+}) {
+  const counts = status?.lastSyncCounts;
+  const pageCount = counts ? counts.pages + counts.additional : 0;
+  const syncing = "Saving the first versions" +
+    (status?.phase ? " · " + phaseLabels[status.phase] : "") + "…";
+  const failure = status?.enabled && status.syncFailure
+    ? failureNotice(status.syncFailure, "sync this project")
+    : undefined;
+  if (error || failure) {
+    return (
+      <div className="kx-overview-tracking">
+        <Feedback kind="error">
+          <ErrorNotice error={error || failure || ""} />{" "}
+          {(error || canManage) && (
+            <Button size="small" disabled={busy}
+              onClick={() => void act(error ? undefined : "retryTracking")}>
+              Try again
+            </Button>
+          )}{" "}
+          <Link className="text-link" to={routes.settings} aria-label="Tracking settings">Settings</Link>
+        </Feedback>
+      </div>
+    );
+  }
+  return (
+    <p className="kx-overview-meta kx-overview-tracking" aria-live="polite">
+      <span>{!status ? "Checking tracking status…" : initial ? syncing : !status.enabled
+        ? "Tracking off" : counts
+        ? "Tracking " + countLabel(counts.issues, "Jira task") +
+          (pageCount ? " and " + countLabel(pageCount, "Confluence page") : "")
+        : "Tracking on"}</span>
+      {status?.enabled && status.lastSuccessfulSync && (
+        <span>checked <RelativeProjectTime at={status.lastSuccessfulSync} /></span>
+      )}
+      <Link className="text-link" to={routes.settings} aria-label="Tracking settings">Settings</Link>
+    </p>
+  );
+}
+
+function ProjectOverview({
+  workspace: { data, error, retry },
+  attention,
+  exampleWorkKept,
+}: {
+  workspace: ReturnType<typeof useWorkspace>;
+  attention: ReviewAttentionState;
+  exampleWorkKept?: ExampleWorkKept;
+}) {
+  const tracking = useTracking();
+  const { status, busy, act } = tracking;
+  const hasReviews = !!(data?.publications.length || attention.data?.publications.length);
+  const newProject = !error && data && status && !status.enabled &&
+    !attention.failure && attention.data &&
+    !data.proposals.length && !attention.proposals.length && !hasReviews;
+  const workKept = data?.workKept;
+  const canManage = data?.canManage ?? false;
+  const example = !error && data && !hasReviews && exampleWorkKept && (
+    <Panel title="Work kept" action={<Status>Example only</Status>}>
+      <p>
+        {countLabel(exampleWorkKept.kept, "edit kept", "edits kept")} · {countLabel(exampleWorkKept.fixed, "edit fixed", "edits fixed")}
+      </p>
+    </Panel>
+  );
+
+  const loading = !hasReviews && !data?.proposals.length && !attention.proposals.length &&
+    !status?.enabled && !error && !tracking.error && !attention.failure &&
+    (!data || !status || !attention.data);
+  if (loading)
+    return <Feedback kind="loading">Loading project overview…</Feedback>;
+
+  if (newProject) {
+    return (
+      <>
+        <section className="kx-panel kx-onboarding">
+          <h1>Keep the agent edits that still hold.</h1>
+          <p>
+            When an AI agent edits your Jira tasks and a requirement changes mid-way,
+            Kinlet keeps the edits that are still right and holds the ones that aren't.
+          </p>
+          <div className="kx-actions">
+            <ActionLink primary to="/jira?example=guided">Try the 2-minute example</ActionLink>
+            {canManage ? (
+              <button className="text-link kx-onboarding-action" disabled={busy}
+                onClick={() => void act("enableTracking")}>
+                {busy ? "Starting…" : "Turn on tracking for " + (runtime.projectKey ?? "this project")}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            ) : <span className="kx-meta">A project admin can turn on tracking.</span>}
+          </div>
+          {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
+          <ol className="kx-onboarding-steps">
+            {overviewSteps.map(({ Icon, label }) => (
+              <li key={label}><Icon size={17} aria-hidden="true" />{label}</li>
+            ))}
+          </ol>
+        </section>
+        {example}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageTitle title="Overview" description={
+        <OverviewTracking tracking={tracking} canManage={canManage} />
+      } />
+      <NeedsYourDecision attention={attention} />
+      <div className="kx-columns kx-overview-columns">
+        {error ? (
+          <Panel title="Work kept">
+            <Feedback kind="error">
+              <ErrorNotice error={error} /> <Button size="small" onClick={retry}>Try again</Button>
+            </Feedback>
+          </Panel>
+        ) : workKept && hasReviews ? (
+          <Panel title="Work kept">
+            <p className="kx-work-kept-count">
+              {countLabel(workKept.reviewed, "edit reviewed", "edits reviewed")}
+            </p>
+            <p>
+              {countLabel(workKept.published, "edit published", "edits published")} · {countLabel(workKept.fixed, "held edit fixed and published", "held edits fixed and published")}
+            </p>
+            <p className="kx-meta">Recent reviews you can access. Rejected edits aren't recorded.</p>
+          </Panel>
+        ) : example}
+        {status || tracking.error ? (
+          <HistoryView compact scan={status?.lastSuccessfulSync} />
+        ) : (
+          <Panel title="Recent changes">
+            <Feedback kind="loading">Loading recorded changes…</Feedback>
+          </Panel>
+        )}
+      </div>
+    </>
+  );
+}
+
 function ConnectedSection({
   section,
   attention,
@@ -1017,8 +1152,11 @@ function ConnectedSection({
   attention: ReviewAttentionState;
   exampleWorkKept?: ExampleWorkKept;
 }) {
-  const { data: workspace, error, retry } = useWorkspace();
-  const [scan, setScan] = useState<string>();
+  const summary = useWorkspace();
+  if (section === "overview")
+    return <ProjectOverview workspace={summary} attention={attention} exampleWorkKept={exampleWorkKept} />;
+
+  const { data: workspace, error, retry } = summary;
   if (error)
     return (
       <Feedback kind="error">
@@ -1026,36 +1164,7 @@ function ConnectedSection({
       </Feedback>
     );
   if (!workspace)
-    return (
-      <Feedback kind="loading">
-        Loading {section === "overview" ? "project overview" : "project data"}…
-      </Feedback>
-    );
-
-  if (section === "overview")
-    return (
-      <>
-        <PageTitle
-          title="Overview"
-          description="See recent project versions and reviews that need your attention."
-          actions={<ActionLink to={routes.reviews}>Open reviews</ActionLink>}
-        />
-        <Tracking canManage={workspace.canManage} compact setScan={setScan} />
-        <div className="kx-columns">
-          <div>
-            <OutstandingDecisions attention={attention} />
-            {exampleWorkKept && (
-              <Panel title="Work kept" action={<Status>Example only</Status>}>
-                <p>
-                  {countLabel(exampleWorkKept.kept, "edit kept")} · {countLabel(exampleWorkKept.fixed, "edit fixed")}
-                </p>
-              </Panel>
-            )}
-          </div>
-          <HistoryView workspace={workspace} compact scan={scan} />
-        </div>
-      </>
-    );
+    return <Feedback kind="loading">Loading project data…</Feedback>;
 
   if (section === "history")
     return (

@@ -22,21 +22,25 @@ test("onboarding enables tracking and only shows observed coverage after the fir
 }) => {
   await page.goto(forge + "/?fixture=empty#/jira");
   await expect(
-    page.getByRole("heading", { name: "Start tracking this project" }),
+    page.getByRole("heading", { name: "Keep the agent edits that still hold." }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Turn on tracking" }).click();
+  await expect(page.getByRole("link", { name: "Try the 2-minute example" }))
+    .toHaveAttribute("href", "#/jira?example=guided");
+  await expect(page.locator(".kx-onboarding-steps li")).toHaveText([
+    "Save a version", "Branch from it", "Agent proposes cited edits", "Approve field by field",
+  ]);
+  await expect(page.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recent changes" })).toHaveCount(0);
+  expect((await calls(page)).filter(({ action }) => action === "checkpointHistory")).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Turn on tracking for NOVA" }).click();
   await expect(
     page.getByText("Saving the first versions", { exact: false }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("definition").filter({ hasText: "5" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByText("Last successful sync", { exact: false }),
-  ).toBeVisible({ timeout: 12000 });
-  await expect(page.getByLabel("Items checked at the last sync")).toContainText(
-    "5",
-  );
+  const status = page.locator(".kx-overview-tracking");
+  await expect(status).not.toContainText("Tracking 5 Jira tasks");
+  await expect(status).toContainText("Tracking 5 Jira tasks and 3 Confluence pages", { timeout: 12000 });
+  await expect(status).toContainText("checked");
   expect(
     (await calls(page)).filter((entry) => entry.action === "enableTracking"),
   ).toHaveLength(1);
@@ -47,7 +51,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
 }) => {
   await page.goto(forge + "/?fixture=member#/jira");
   await expect(
-    page.getByText("A Jira project administrator can turn on tracking."),
+    page.getByText("A project admin can turn on tracking."),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Turn on tracking" }),
@@ -611,6 +615,16 @@ test("the real Review and Fix screens complete the example entirely in memory", 
   expect((await calls(page)).filter(({ action }) =>
     ["approve", "publishNext", "repair", "saveDraft", "submitProposal"].includes(action),
   )).toEqual([]);
+
+  await page.evaluate(() => {
+    location.hash = "/jira?view=workspace&record=publication&id=receipt";
+  });
+  await content.getByRole("button", { name: "Publish 1 edit to Jira" }).click();
+  await expect(content.getByRole("heading", { name: "Published and verified" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Project navigation" })
+    .getByRole("link", { name: "Overview" }).click();
+  await expect(content.getByText("1 edit reviewed", { exact: true })).toBeVisible();
+  await expect(content.getByText("Example only", { exact: true })).toHaveCount(0);
 });
 
 test("the checkout example inbox has one Back link and preserves the example", async ({ page }) => {
@@ -670,33 +684,40 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   page,
 }) => {
   await page.goto(forge + "/?fixture=overview-attention#/jira");
-  const proposals = page.getByRole("list", {
-    name: "Proposals and held edits",
+  const decisionPanel = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Needs your decision", exact: true }),
   });
-  await expect(proposals.getByText("1 edit on hold")).toBeVisible();
-  await expect(proposals.getByText("Awaiting approval")).toBeVisible();
-  await expect(
-    proposals.getByRole("link", { name: "Order tracking proposal" }),
-  ).toHaveAttribute("href", /record=proposal&id=unreviewed/);
-  const publications = page.getByRole("list", {
-    name: "Publications to finish",
-  });
-  await expect(publications.getByText("Awaiting publication")).toBeVisible();
-  await expect(publications.getByRole("link")).toHaveAttribute(
-    "href",
-    /record=publication&id=receipt/,
-  );
+  const decisions = decisionPanel.getByRole("list", { name: "Decisions", exact: true });
+  await expect(decisions.getByText("1 ready for review", { exact: true })).toBeVisible();
+  await expect(decisions.getByText("1 on hold", { exact: true })).toBeVisible();
+  await expect(decisions.getByText("Awaiting approval")).toBeVisible();
+  await expect(decisions.getByRole("link", { name: "Review Order tracking proposal" }))
+    .toHaveAttribute("href", /record=proposal&id=unreviewed/);
+  await expect(decisions.getByText("Approved, not published yet")).toBeVisible();
+  const publish = decisions.getByRole("link", { name: /^Publish / });
+  await expect(publish).toHaveAttribute("href", /record=publication&id=receipt/);
+  await expect(decisions.getByRole("link")).toHaveCount(3);
   await expect(page.getByText("Completed catalog proposal")).toHaveCount(0);
   const tabs = page.getByRole("navigation", { name: "Project navigation" });
   await expect(tabs.getByRole("link", { name: "Reviews (3)", exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Open reviews", exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    page.getByRole("link", { name: "View reviews", exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open reviews", exact: true })).toHaveCount(0);
+  const workKept = page.locator(".kx-panel").filter({
+    has: page.getByRole("heading", { name: "Work kept", exact: true }),
+  });
+  await expect(workKept.getByText("3 edits reviewed")).toBeVisible();
+  await expect(workKept.getByText("2 edits published · 1 held edit fixed and published")).toBeVisible();
+  const recent = page.locator(".kx-panel").filter({
+    has: page.getByRole("heading", { name: "Recent changes", exact: true }),
+  });
+  await expect(recent.locator(".kx-timeline > li")).toHaveCount(5);
+  const pendingBox = (await decisionPanel.boundingBox())!;
+  const workBox = (await workKept.boundingBox())!;
+  const recentBox = (await recent.boundingBox())!;
+  expect(pendingBox.width).toBeGreaterThan(workBox.width + recentBox.width);
+  expect(pendingBox.y + pendingBox.height).toBeLessThan(workBox.y);
+  expect(Math.abs(workBox.y - recentBox.y)).toBeLessThan(1);
 
-  await publications.getByRole("link").click();
+  await publish.click();
   await page.getByRole("button", { name: "Publish 1 edit to Jira" }).click();
   await expect(page.getByRole("heading", { name: "Published and verified" })).toBeVisible();
   await expect(tabs.getByRole("link", { name: "Reviews (2)", exact: true })).toBeVisible();
@@ -707,9 +728,15 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
       exact: false,
     }),
   ).toBeVisible();
-  await expect(
-    page.getByText("No outstanding items in recent reviews"),
-  ).toHaveCount(0);
+  await expect(decisionPanel.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("link", { name: "View history" })).toBeVisible();
+  await expect(page.locator(".kx-overview-tracking")).toContainText("Tracking 5 Jira tasks");
+  await page.evaluate(() => {
+    (window as unknown as { kinletRestoreReviews: () => void }).kinletRestoreReviews();
+  });
+  await decisionPanel.getByRole("button", { name: "Try again" }).click();
+  await expect(decisionPanel.getByRole("alert")).toHaveCount(0);
+  await expect(decisions.getByText("1 on hold", { exact: true })).toBeVisible();
 });
 
 test("a general draft keeps its evidence control aligned at narrow widths", async ({
@@ -809,13 +836,13 @@ test("judge-path screens keep implementation details out of visible copy", async
   page,
 }) => {
   const screens = [
-    { url: "?fixture=empty#/jira", ready: "Start tracking this project" },
-    { url: "?fixture=member#/jira", ready: "A Jira project administrator can turn on tracking." },
+    { url: "?fixture=empty#/jira", ready: "Keep the agent edits that still hold." },
+    { url: "?fixture=member#/jira", ready: "A project admin can turn on tracking." },
     { url: "?fixture=syncing#/jira", ready: /Saving the first versions/ },
     { url: "?fixture=error#/jira", ready: "Kinlet couldn't sync this project. Try again." },
     {
       url: "?fixture=overview-attention#/jira",
-      ready: "Awaiting publication",
+      ready: "Approved, not published yet",
     },
     {
       url: "?fixture=overview-error#/jira",

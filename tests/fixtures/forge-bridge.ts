@@ -95,7 +95,11 @@ let stepStatus: PublicationStep["status"] =
 
 let secondStepStatus: PublicationStep["status"] = "pending";
 const calls: Array<{ action: string; payload: Record<string, unknown> }> = [];
-Object.assign(window, { kinletFixtureCalls: calls });
+let reviewsUnavailable = fixture === "overview-error";
+Object.assign(window, {
+  kinletFixtureCalls: calls,
+  kinletRestoreReviews: () => { reviewsUnavailable = false; },
+});
 
 const cite = {
   required: true,
@@ -276,25 +280,21 @@ export async function invoke(
               },
             ],
         publications:
-          fixture === "verified"
-            ? [
-                {
-                  id: "receipt",
-                  proposalId: "proposal",
-                  approvedAt: at,
-                  steps: ["applied"],
-                },
-              ]
+          fixture === "verified" || fixture === "overview-attention" ||
+          (fixture === "guided-offline" && stepStatus === "applied")
+            ? [{ id: "receipt", proposalId: "proposal", approvedAt: at, steps: [stepStatus] }]
             : [],
+        workKept: fixture === "overview-attention"
+          ? { reviewed: 3, published: stepStatus === "applied" ? 3 : 2, fixed: 1 }
+          : { reviewed: 1, published: stepStatus === "applied" ? 1 : 0, fixed: 0 },
       };
     case "attention":
-      if (fixture === "overview-error")
-        throw new Error("Could not check reviews");
+      if (reviewsUnavailable) throw new Error("Could not check reviews");
       return {
         proposals: isEmpty
           ? []
           : [
-              { id: "proposal", name: proposalName, createdAt: at, held: 1 },
+              { id: "proposal", name: proposalName, createdAt: at, held: 1, ready: 1, fromAgent: true },
               ...(fixture === "overview-attention"
                 ? [
                     {
@@ -373,7 +373,16 @@ export async function invoke(
       return { enabled: false };
     case "checkpointHistory":
       return {
-        checkpoints: tracking ? [milestone, automatic, older] : [],
+        checkpoints: fixture === "overview-attention"
+          ? [milestone, automatic, older, ...[1, 2, 3].map((n) => ({
+              ...older,
+              id: "milestone-" + n,
+              name: "Checkout milestone " + n,
+              recordedAt: undefined,
+              startedAt: "2026-11-0" + n + "T10:00:00Z",
+              finishedAt: "2026-11-0" + n + "T10:00:00Z",
+            }))]
+          : tracking ? [milestone, automatic, older] : [],
         next: null,
       };
     case "checkpointSummary":

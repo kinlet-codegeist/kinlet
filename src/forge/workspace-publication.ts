@@ -840,17 +840,19 @@ export async function openWorkspaceReviews(actor: Actor) {
     const active =
       access.every(Boolean) &&
       data.changes.some((change) => citationsOf(change).length);
-    const held =
-      active &&
-      (await reviewChoices(actor, data, live)).choices.filter(
-        (choice) =>
-          choice.hold && !successorFields.get(data.id)?.has(choice.id),
-      ).length;
+    const choices = active ? (await reviewChoices(actor, data, live)).choices : [];
+    const resolved = successorFields.get(data.id);
+    const held = choices.filter(({ hold, id }) => hold && !resolved?.has(id)).length;
+    const ready = choices.filter(
+      ({ available, conflict, id }) => available && !conflict && !resolved?.has(id),
+    ).length;
     visible.push({
       id: data.id,
       name: access.every(Boolean) ? data.name : "Review proposal",
       createdAt: data.createdAt,
-      ...(held && { held }),
+      ...(access.every(Boolean) && data.runId && { fromAgent: true }),
+      ...(held > 0 && { held }),
+      ...(ready > 0 && { ready }),
     });
   }
   return {
