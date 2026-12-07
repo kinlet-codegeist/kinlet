@@ -57,6 +57,13 @@ const automatic = {
   automatic: true,
   activitySource: { kind: "jira", title: taskTitle, taskKey: "NOVA-6" },
 };
+const namedMilestone = {
+  id: "launch-milestone",
+  name: "Checkout sign-off",
+  startedAt: "2026-11-25T18:00:00Z",
+  finishedAt: "2026-11-25T18:00:00Z",
+  sourceCount: 2,
+};
 const branch = {
   id: "nova-branch",
   name: "Nova checkout review",
@@ -216,6 +223,9 @@ export const view = {
 };
 export async function requestJira(path: string) {
   if (fixture === "guided-offline") calls.push({ action: "native.jira", payload: { path } });
+  if (fixture === "agents" && path.startsWith("/rest/api/3/search/jql")) {
+    return Response.json({ isLast: true, issues: [{ key: "NOVA-42", fields: { summary: "Confirm refund timing" } }] });
+  }
   if (fixture === "classic-navigation") {
     const issue = {
       id: task.id,
@@ -399,13 +409,23 @@ export async function invoke(
               startedAt: "2026-11-0" + n + "T10:00:00Z",
               finishedAt: "2026-11-0" + n + "T10:00:00Z",
             }))]
-          : tracking ? [milestone, automatic, older] : [],
+          : tracking ? [milestone, automatic, older, namedMilestone] : [],
         next: null,
       };
     case "checkpointSummary":
-      return milestone;
+      return [milestone, automatic, older, namedMilestone].find(({ id }) => id === payload.checkpointId) ?? milestone;
     case "openProjectState":
       return milestone;
+    case "createBranch":
+      return { id: branch.id };
+    case "searchApprovals":
+      return {
+        hits: String(payload.query).includes("retry") ? [{
+          publicationId: "receipt",
+          title: "Checkout retry approval",
+          reason: "Keep the payment retry check.",
+        }] : [],
+      };
     case "coverage":
       return { sources, unavailable: 0 };
     case "compare": {

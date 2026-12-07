@@ -8,6 +8,7 @@ import {
   Clock3,
   Copy,
   FileText,
+  Flag,
   GitBranch,
   History,
   Layers3,
@@ -36,6 +37,7 @@ import type {
   Scope,
 } from "../domain/workspace";
 import { runtime } from "../platform/runtime";
+import { recentTickets } from "../platform/jira-checkpoints";
 import { workspaceRequest } from "../platform/workspace";
 import { LiveWorkspace } from "./LiveWorkspace";
 
@@ -341,6 +343,53 @@ function activityTitle(entry: CheckpointSummary) {
   return source.taskKey ? `${source.title} (${source.taskKey})` : source.title;
 }
 
+function historyKind(entry: CheckpointSummary) {
+  return entry.recordedAt ? "version" : entry.automatic ? "change" : "milestone";
+}
+
+function historyRowTitle(entry: CheckpointSummary) {
+  if (entry.recordedAt) return "Project version";
+  if (!entry.automatic) return entry.name;
+
+  const source = entry.activitySource;
+  if (source?.kind === "jira") {
+    const task = source.taskKey ?? source.title;
+    return task ? task + " changed in Jira" : "Jira task version";
+  }
+  if (source?.kind === "confluence")
+    return source.title ? source.title + " changed in Confluence" : "Confluence page version";
+  return "Saved change";
+}
+
+function HistoryRow({ entry, at }: { entry: CheckpointSummary; at: string }) {
+  const kind = historyKind(entry);
+  const title = historyRowTitle(entry);
+  const Icon = kind === "version" ? Layers3
+    : kind === "milestone" ? Flag
+    : entry.activitySource?.kind === "jira" ? SquareCheck : FileText;
+  const action = kind === "version" ? "View this version" : kind === "change" ? "Compare" : "View milestone";
+  return (
+    <li className="kx-history-row">
+      <span className="kx-timeline-icon"><Icon size={16} aria-hidden="true" /></span>
+      <div className="kx-history-summary kx-overview-meta">
+        <strong className="kx-row-title">{title}</strong>
+        {kind === "version" && (
+          <span>{countLabel(entry.sourceCount, "task or page", "tasks and pages")}</span>
+        )}
+        <time dateTime={at}>{projectTime(at)}</time>
+        {!entry.finishedAt && <Status tone="warning">Save incomplete</Status>}
+      </div>
+      <Link
+        className={"button button-small button-secondary kx-history-action kx-history-action-" + kind}
+        to={recordLink("checkpoint", entry.id)}
+        aria-label={kind === "version" ? action + " from " + projectDate(at) : action + " · " + title}
+      >
+        {action}
+      </Link>
+    </li>
+  );
+}
+
 function HistoryView({
   workspace,
   compact = false,
@@ -356,6 +405,7 @@ function HistoryView({
   const [busy, setBusy] = useState("");
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [approvalReasons, setApprovalReasons] = useState(false);
   const [milestone, setMilestone] = useState(false);
   const [name, setName] = useState("");
   const pending = useRef<{ name: string; id: string } | null>(null);
@@ -405,20 +455,14 @@ function HistoryView({
     });
   }
 
-  const records = history?.checkpoints.filter((entry) => {
-    const kind = entry.recordedAt
-      ? "state"
-      : entry.automatic
-        ? "automatic"
-        : "milestone";
-    return (
-      compact ||
-      ((filter === "all" || kind === filter) &&
-        activityTitle(entry)
-          .toLocaleLowerCase()
-          .includes(query.trim().toLocaleLowerCase()))
-    );
-  });
+  const searchText = query.trim().toLocaleLowerCase();
+  const records = history?.checkpoints.filter((entry) =>
+    compact ||
+    ((filter === "all" || historyKind(entry) === filter) &&
+      [historyRowTitle(entry), activityTitle(entry)].some(
+        (title) => title.toLocaleLowerCase().includes(searchText),
+      )),
+  );
   records?.sort((first, second) => {
     const firstAt = first.recordedAt ?? first.finishedAt ?? first.startedAt;
     const secondAt = second.recordedAt ?? second.finishedAt ?? second.startedAt;
@@ -493,30 +537,32 @@ function HistoryView({
             </div>
           ))}
         {!compact && (
-          <div className="kx-filters">
-            <label>
-              Search history
-              <input
-                type="search"
-                placeholder="Find a task, page or milestone"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-            <label>
-              Show
-              <select
-                aria-label="Filter history"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                <option value="all">All entries</option>
-                <option value="automatic">Source changes</option>
-                <option value="state">Recorded project states</option>
-                <option value="milestone">Manually saved versions</option>
-              </select>
-            </label>
-          </div>
+          <WorkspaceDecisionSearch
+            onOpen={(id) => navigate(recordLink("publication", id))}
+            onBranch={async (id) => navigate(recordLink("branch", id))}
+            historySearch={{
+              query,
+              onQueryChange: setQuery,
+              approvalReasons,
+              onApprovalReasonsChange: setApprovalReasons,
+              showFilter: (
+                <label>
+                  Show
+                  <select
+                    aria-label="Show"
+                    disabled={approvalReasons}
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
+                  >
+                    <option value="all">Everything</option>
+                    <option value="version">Project versions</option>
+                    <option value="change">Changes</option>
+                    <option value="milestone">Milestones</option>
+                  </select>
+                </label>
+              ),
+            }}
+          />
         )}
         {error && (
           <Feedback kind="error">
@@ -529,7 +575,7 @@ function HistoryView({
         {!history && !error && (
           <Feedback kind="loading">Loading recorded changes…</Feedback>
         )}
-        {history && !entries?.length && (
+        {!approvalReasons && history && !entries?.length && (
           <Empty
             title={
               history.checkpoints.length
@@ -542,92 +588,21 @@ function HistoryView({
               : "New Jira and Confluence versions will appear here after tracking starts."}
           </Empty>
         )}
-        {!!groups.size && (
+        {!approvalReasons && !!groups.size && (
           <div className="kx-history-groups">
             {[...groups].map(([day, group]) => (
               <section key={day}>
                 <h3 className="kx-history-date">{day}</h3>
                 <ol className="kx-timeline">
-                  {group.map(({ entry, at }) => {
-                    const kind = entry.recordedAt
-                      ? "Project version"
-                      : entry.automatic
-                        ? entry.activitySource?.kind === "jira"
-                          ? "Jira task version"
-                          : entry.activitySource?.kind === "confluence"
-                            ? "Confluence page version"
-                            : "Source version"
-                        : "Milestone";
-                    const Icon = entry.recordedAt
-                      ? Layers3
-                      : entry.automatic
-                        ? entry.activitySource?.kind === "jira"
-                          ? SquareCheck
-                          : FileText
-                        : History;
-                    return (
-                      <li key={entry.id}>
-                        <div className="kx-timeline-icon">
-                          <Icon size={16} aria-hidden="true" />
-                        </div>
-                        <div className="kx-row-body">
-                          <Link
-                            className="kx-row-title"
-                            to={recordLink("checkpoint", entry.id)}
-                          >
-                            {compact && entry.recordedAt ? "Project version" : activityTitle(entry)}
-                          </Link>
-                          <div className="kx-meta">
-                            <time dateTime={at}>{projectTime(at)}</time>
-                            {!entry.automatic && (
-                              <span>
-                                {countLabel(entry.sourceCount, compact ? "saved item" : "source")}
-                              </span>
-                            )}
-                            {(!compact || !entry.recordedAt || !entry.finishedAt) && (
-                              <Status
-                                tone={
-                                  entry.finishedAt
-                                    ? entry.recordedAt
-                                      ? "info"
-                                      : "neutral"
-                                    : "warning"
-                                }
-                              >
-                                {entry.finishedAt ? kind : "Save incomplete"}
-                              </Status>
-                            )}
-                          </div>
-                        </div>
-                        {!compact && entry.automatic && entry.finishedAt && (
-                          <Button
-                            size="small"
-                            disabled={!!busy}
-                            onClick={() =>
-                              void run(entry.id, async () => {
-                                const result =
-                                  await workspaceRequest<CheckpointSummary>(
-                                    "openProjectState",
-                                    { captureId: entry.id },
-                                  );
-                                navigate(recordLink("checkpoint", result.id));
-                              })
-                            }
-                          >
-                            {busy === entry.id
-                              ? "Opening…"
-                              : "View project at this time"}
-                          </Button>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {group.map(({ entry, at }) => (
+                    <HistoryRow key={entry.id} entry={entry} at={at} />
+                  ))}
                 </ol>
               </section>
             ))}
           </div>
         )}
-        {!compact && history?.next && (
+        {!compact && !approvalReasons && history?.next && (
           <Button
             disabled={!!busy}
             onClick={() =>
@@ -647,15 +622,7 @@ function HistoryView({
           </Button>
         )}
       </Panel>
-      {!compact && (
-        <details className="kx-disclosure">
-          <summary>Find a past project decision</summary>
-          <WorkspaceDecisionSearch
-            onOpen={(id) => navigate(recordLink("publication", id))}
-            onBranch={async (id) => navigate(recordLink("branch", id))}
-          />
-        </details>
-      )}
+
     </>
   );
 }
@@ -1387,6 +1354,16 @@ function ConnectedSection({
 
 function ConnectionPanel({ address }: { address?: string }) {
   const [clipboard, setClipboard] = useState<"copied" | "failed">();
+  const [recentTaskKey, setRecentTaskKey] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    recentTickets(1).then((tickets) => {
+      if (active) setRecentTaskKey(tickets?.find(({ key }) =>
+        typeof key === "string" && key.startsWith(runtime.projectKey + "-"),
+      )?.key);
+    }, () => {});
+    return () => { active = false; };
+  }, []);
   async function copyAddress() {
     if (!address) return;
     try {
@@ -1425,7 +1402,7 @@ function ConnectionPanel({ address }: { address?: string }) {
       </ol>
       <div className="kx-meta">
         <ProviderIcon provider="Rovo" size={22} />
-        <span>Ask Rovo: “What changed since we reviewed NOVA-6?”</span>
+        <span>Ask Rovo: “What changed since we reviewed {recentTaskKey ?? "this task"}?”</span>
       </div>
     </Panel>
   );

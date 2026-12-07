@@ -89,7 +89,7 @@ export async function editablePriorities(ticketKey: string) {
   return options.filter(({ id, name }) => /^\d+$/.test(id) && typeof name === "string");
 }
 
-export async function recentTickets(): Promise<
+export async function recentTickets(limit = 15): Promise<
   Array<{ key: string; fields: { summary: string } }>
 > {
   if (!runtime.projectId || !/^\d+$/.test(runtime.projectId))
@@ -97,7 +97,7 @@ export async function recentTickets(): Promise<
   const query = new URLSearchParams({
     jql: "project = " + runtime.projectId + " ORDER BY updated DESC",
     fields: "summary",
-    maxResults: "15",
+    maxResults: String(limit),
   });
   return (await (await jira("/search/jql?" + query)).json()).issues;
 }

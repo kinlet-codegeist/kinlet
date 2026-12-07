@@ -770,6 +770,7 @@ function CheckpointReview({
   entries: CheckpointSummary[];
   onBranch: (id: string) => Promise<void>;
 }) {
+  const navigate = useNavigate();
   const id = checkpoint?.id;
   const [coverage, setCoverage] = useState<Coverage>();
   const [source, setSource] = useState<SourceRef>();
@@ -779,7 +780,10 @@ function CheckpointReview({
     useState<ProjectStateComparison>();
   const [stateComparisonError, setStateComparisonError] = useState<UiError | string>("");
   const [branch, setBranch] = useState("");
+  const [namingBranch, setNamingBranch] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [openingProject, setOpeningProject] = useState(false);
+  const branchRequest = useRef<{ name: string; requestId: string }>(null);
   const [error, setError] = useState<UiError | string>("");
   const [older, setOlder] = useState<CheckpointSummary[]>([]);
   const [olderCursor, setOlderCursor] = useState<{
@@ -891,47 +895,81 @@ function CheckpointReview({
     : checkpoint.automatic
       ? "Saved source version"
       : checkpoint.name;
+  async function createBranch(event: FormEvent) {
+    event.preventDefault();
+    const name = branch.trim();
+    if (!name || busy) return;
+    if (branchRequest.current?.name !== name)
+      branchRequest.current = { name, requestId: crypto.randomUUID() };
+    setError("");
+    setBusy(true);
+    try {
+      const result = await workspaceRequest<Branch>("createBranch", {
+        checkpointId,
+        name,
+        requestId: branchRequest.current.requestId,
+      });
+      await onBranch(result.id);
+    } catch (err) {
+      setError(projectError(err, "create this branch"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openProjectVersion() {
+    setOpeningProject(true);
+    setError("");
+    try {
+      const result = await workspaceRequest<CheckpointSummary>("openProjectState", {
+        captureId: checkpointId,
+      });
+      navigate(recordLink("checkpoint", result.id));
+    } catch (err) {
+      setError(projectError(err, "open the recorded project version"));
+    } finally {
+      setOpeningProject(false);
+    }
+  }
+
   return (
     <section className="card padded-card workspace-card">
       <h2>{heading}</h2>
       {checkpoint.finishedAt && (
-        <details className="kx-disclosure">
-          <summary>Create branch from this version</summary>
-          <form
-            className="workspace-form"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setError("");
-              setBusy(true);
-              try {
-                const result = await workspaceRequest<Branch>("createBranch", {
-                  checkpointId,
-                  name: branch,
-                  requestId: crypto.randomUUID(),
-                });
-                await onBranch(result.id);
-              } catch (err) {
-                setError(projectError(err, "create this branch"));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
+        namingBranch ? (
+          <form className="workspace-form" onSubmit={createBranch}>
             <label>
               New branch name
               <input
+                autoFocus
                 value={branch}
-                onChange={(e) => setBranch(e.target.value)}
+                onChange={(event) => setBranch(event.target.value)}
                 maxLength={100}
                 required
                 disabled={busy}
               />
             </label>
-            <Button disabled={busy || !branch.trim()} type="submit">
-              Create branch
-            </Button>
+            <div className="kx-actions">
+              <Button variant="primary" disabled={busy || !branch.trim()} type="submit">
+                {busy ? "Creating branch…" : "Create branch from this version"}
+              </Button>
+              <Button variant="ghost" disabled={busy} onClick={() => setNamingBranch(false)}>
+                Cancel
+              </Button>
+            </div>
           </form>
-        </details>
+        ) : (
+          <div className="kx-actions">
+            <Button variant="primary" onClick={() => setNamingBranch(true)}>
+              Create branch from this version
+            </Button>
+            {checkpoint.automatic && (
+              <Button disabled={openingProject} onClick={openProjectVersion}>
+                {openingProject ? "Opening…" : "View project at this time"}
+              </Button>
+            )}
+          </div>
+        )
       )}
       {recordedAt ? (
         <>

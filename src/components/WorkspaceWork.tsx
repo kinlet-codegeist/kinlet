@@ -1919,9 +1919,17 @@ export function WorkspaceRetention() {
 export function WorkspaceDecisionSearch({
   onOpen,
   onBranch,
+  historySearch,
 }: {
   onOpen: (id: string) => void;
   onBranch: (id: string) => Promise<void>;
+  historySearch?: {
+    query: string;
+    onQueryChange: (query: string) => void;
+    approvalReasons: boolean;
+    onApprovalReasonsChange: (enabled: boolean) => void;
+    showFilter: ReactNode;
+  };
 }) {
   type Hit = {
     publicationId: string;
@@ -1929,7 +1937,9 @@ export function WorkspaceDecisionSearch({
     reason: string;
     project?: string;
   };
-  const [query, setQuery] = useState("");
+  const [standaloneQuery, setStandaloneQuery] = useState("");
+  const query = historySearch?.query ?? standaloneQuery;
+  const approvalReasons = historySearch?.approvalReasons ?? true;
   const [sourceProject, setSourceProject] = useState("");
   const [selected, setSelected] = useState<Hit>();
   const [destination, setDestination] = useState("");
@@ -1938,59 +1948,99 @@ export function WorkspaceDecisionSearch({
   const [hits, setHits] = useState<Hit[]>();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
-  return (
-    <details>
-      <summary>Find an approved project decision</summary>
-      <form
-        className="workspace-form"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setBusy(true);
-          setError("");
-          setHits(undefined);
-          setSelected(undefined);
-          try {
-            setHits(
-              (
-                await workspaceRequest<{ hits: Hit[] }>(
-                  sourceProject.trim()
-                    ? "searchOtherDecisions"
-                    : "searchApprovals",
-                  {
-                    query,
-                    sourceProject: sourceProject.trim().toUpperCase(),
-                  },
-                )
-              ).hits,
-            );
-          } catch (err) {
-            setError(projectError(err, "search for decisions"));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label>
-          Source project key (optional)
-          <input
-            value={sourceProject}
-            disabled={busy}
-            placeholder="This project"
-            onChange={(event) => setSourceProject(event.target.value)}
-          />
-        </label>
-        <label>
-          Words from the reviewer’s reason
-          <input
-            value={query}
-            disabled={busy}
-            maxLength={200}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <Button type="submit" disabled={busy || !query.trim()}>
-          Search approvals
-        </Button>
+  function resetResults() {
+    setError("");
+    setHits(undefined);
+    setSelected(undefined);
+  }
+  async function search(event: FormEvent) {
+    event.preventDefault();
+    if (!approvalReasons || !query.trim() || busy) return;
+    setBusy(true);
+    resetResults();
+    try {
+      const project = sourceProject.trim().toUpperCase();
+      const result = await workspaceRequest<{ hits: Hit[] }>(
+        project ? "searchOtherDecisions" : "searchApprovals",
+        { query, sourceProject: project },
+      );
+      setHits(result.hits);
+    } catch (err) {
+      setError(projectError(err, "search for decisions"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const content = (
+    <>
+      <form className="workspace-form" onSubmit={search}>
+        {historySearch && (
+          <div className="kx-filters">
+            <label>
+              Search history
+              <input
+                type="search"
+                placeholder={approvalReasons ? "Find words in approval reasons" : "Find a task, page or milestone"}
+                value={query}
+                maxLength={200}
+                disabled={busy}
+                onChange={(event) => {
+                  historySearch.onQueryChange(event.target.value);
+                  resetResults();
+                }}
+              />
+            </label>
+            {historySearch.showFilter}
+          </div>
+        )}
+        {historySearch && (
+          <label className="workspace-checkbox">
+            <input
+              type="checkbox"
+              checked={approvalReasons}
+              disabled={busy}
+              onChange={(event) => {
+                historySearch.onApprovalReasonsChange(event.target.checked);
+                resetResults();
+              }}
+            />
+            Search approval reasons
+          </label>
+        )}
+        {approvalReasons && (
+          <div className={historySearch ? "kx-filters" : "workspace-form"}>
+            <label>
+              Source project key (optional)
+              <input
+                value={sourceProject}
+                disabled={busy}
+                placeholder="This project"
+                onChange={(event) => {
+                  setSourceProject(event.target.value);
+                  resetResults();
+                }}
+              />
+            </label>
+            {!historySearch && (
+              <label>
+                Words from the reviewer’s reason
+                <input
+                  value={query}
+                  disabled={busy}
+                  maxLength={200}
+                  onChange={(event) => {
+                    setStandaloneQuery(event.target.value);
+                    resetResults();
+                  }}
+                />
+              </label>
+            )}
+            <Button type="submit" disabled={busy || !query.trim()}>
+              {busy && !selected ? "Searching…" : "Search approvals"}
+            </Button>
+          </div>
+        )}
       </form>
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {hits?.length === 0 && (
@@ -2085,6 +2135,12 @@ export function WorkspaceDecisionSearch({
           </Button>
         </form>
       )}
+    </>
+  );
+  return historySearch ? content : (
+    <details>
+      <summary>Find an approved project decision</summary>
+      {content}
     </details>
   );
 }

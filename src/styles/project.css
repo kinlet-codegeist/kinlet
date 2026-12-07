@@ -861,6 +861,25 @@
 .kx-history-groups .kx-timeline > li:first-child {
   border-top: 0;
 }
+.kx-timeline > .kx-history-row {
+  align-items: center;
+}
+.kx-history-summary {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.kx-history-action {
+  flex-shrink: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kx-history-action-version {
+    opacity: 0;
+  }
+  .kx-history-row:hover .kx-history-action-version,
+  .kx-history-row:focus-within .kx-history-action-version {
+    opacity: 1;
+  }
+}
 .kx-source-select {
   display: grid;
   gap: 5px;
