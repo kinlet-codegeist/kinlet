@@ -182,7 +182,7 @@ export function CitationEditor({
       open={expanded || undefined}
     >
       <summary>
-        {expanded ? "Replacement evidence" : "Supporting evidence"}
+        {expanded ? "Replacement requirement" : "Supporting requirements"}
       </summary>
       <p>
         {onlyField
@@ -211,7 +211,7 @@ export function CitationEditor({
         return (
           <div className="workspace-choice" key={index}>
             <p>
-              {saved ? sourceLabel(saved.source, saved.label) : "Saved source"}
+              {saved ? sourceLabel(saved.source, saved.label) : "Saved version"}
             </p>
             <blockquote className="decision-quote">{item.quote}</blockquote>
             {onlyField ? (
@@ -268,7 +268,7 @@ export function CitationEditor({
               )
             }
           />
-          These sources disagree
+          These requirements disagree
         </label>
       )}
       {items.length < 3 && (
@@ -338,7 +338,7 @@ export function CitationEditor({
                 >
                   {!!earlierQuotes?.length && (
                     <section>
-                      <h4>Earlier evidence</h4>
+                      <h4>Earlier requirement</h4>
                       {earlierQuotes.map(({ quote, version }, index) => (
                         <blockquote className="decision-quote" key={index}>
                           {version && <small>v{version}</small>}
@@ -491,7 +491,7 @@ export function TemplateSettings({
             onSaved(saved);
             setStatus("Template saved.");
           } catch (err) {
-            setError(projectError(err, "load this evidence"));
+            setError(projectError(err, "load the review rules"));
           } finally {
             setBusy(false);
           }
@@ -610,7 +610,6 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
   const [busy, setBusy] = useState(false);
   const content = (
     <>
-      {embedded && <h3>Linked tasks and pages</h3>}
       <form
         className="workspace-form"
         onSubmit={async (event) => {
@@ -626,7 +625,7 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
             );
           } catch (err) {
             setError(
-              projectError(err, "check linked tickets"),
+              projectError(err, "find linked tasks"),
             );
           } finally {
             setBusy(false);
@@ -634,7 +633,7 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
         }}
       >
         <label>
-          Starting Jira ticket
+          Jira task
           <input
             required
             value={ticket}
@@ -642,12 +641,12 @@ export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } 
           />
         </label>
         <Button type="submit" disabled={busy || !ticket.trim()}>
-          Check linked work
+          Find linked tasks
         </Button>
       </form>
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {items?.length === 0 && (
-        <p>No visible linked tickets in other projects.</p>
+        <p>No visible linked tasks in other projects.</p>
       )}
       {!!items?.length && (
         <ul className="workspace-records">
@@ -770,7 +769,7 @@ export function BranchReferences({
       )}
       {bitbucket && (
         <section>
-          <h3>Imported Bitbucket context</h3>
+          <h3>Linked pull request</h3>
           <a href={bitbucket.url} target="_blank" rel="noreferrer">
             Open pull request
           </a>
@@ -809,7 +808,7 @@ export function BranchReferences({
               );
             } catch (err) {
               setError(
-                projectError(err, "import the evidence"),
+                projectError(err, "attach the pull request details"),
               );
             } finally {
               setBusy(false);
@@ -817,7 +816,7 @@ export function BranchReferences({
           }}
         >
           <label>
-            Bitbucket evidence file
+            Bitbucket details file
             <input
               type="file"
               accept=".json,application/json"
@@ -836,7 +835,7 @@ export function BranchReferences({
             type="submit"
             disabled={busy || !file || file.size > 16_384 || !confirmed}
           >
-            Import Bitbucket context
+            Attach Bitbucket details
           </Button>
         </form>
       )}
@@ -889,7 +888,7 @@ export function WorkspaceTimeline({
       <summary>{label}</summary>
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {timeline?.unavailable && (
-        <p>The timeline contains sources you can no longer view.</p>
+        <p>Some tasks or pages in this activity are no longer available.</p>
       )}
       {!!timeline?.entries.length && (
         <ol>

@@ -550,7 +550,7 @@ command("workspace.timeline", async (actor, payload) => {
     if (data.proposalId !== proposalId) continue;
     entries.push({
       at: data.approvedAt,
-      title: "Approval recorded",
+      title: "Approved",
       detail: data.reason,
       id: data.id,
       kind: "publication",

@@ -1271,3 +1271,93 @@
 .kx-button-with-hint small {
   color: var(--muted);
 }
+
+.kx-overview-columns {
+  align-items: start;
+}
+.kx-work-kept {
+  align-self: start;
+}
+.kx-overview-tracking {
+  color: var(--text);
+}
+.kx-shell .live-page:has(.kx-approval-dock) {
+  padding-block-end: max(52px, var(--kx-dock-height, 72px));
+}
+.kx-review .kx-approval-dock {
+  --kx-dock-height: 72px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 8px 10px;
+  min-height: 48px;
+  max-height: var(--kx-dock-height);
+  margin: 0;
+}
+.kx-approval-dock textarea {
+  box-sizing: border-box;
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 54px;
+  resize: none;
+}
+.kx-approval-dock .kx-button-with-hint {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.kx-approval-dock .kx-button-with-hint small {
+  line-height: 1.2;
+}
+.kx-visually-hidden {
+  clip-path: inset(50%);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.kx-review-field {
+  scroll-margin-block-end: 72px;
+}
+.kx-publish-success {
+  color: var(--teal);
+}
+.kx-guided-layout[data-coach="draft"] .kx-review,
+.kx-guided-layout[data-coach="approval"] .kx-review-ready,
+.kx-guided-layout[data-coach="publication"] .kx-review-footer,
+.kx-guided-layout[data-coach="held"] .kx-review-attention,
+.kx-guided-layout[data-coach="fix"] .kx-repair-form fieldset,
+.kx-guided-layout[data-coach="done"] .kx-guided-outcome {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: var(--kx-radius);
+}
+.kx-guided-layout[data-coach="draft"] .kx-review-summary {
+  outline: none;
+}
+@media (max-height: 699px) {
+  .kx-review .kx-approval-dock {
+    position: static;
+  }
+}
+@media (max-width: 530px) {
+  .kx-review .kx-approval-dock {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+    position: static;
+  }
+}
+
+.kx-shell.workspace-card strong,
+.kx-shell .workspace-card strong,
+.kx-shell .plan-version strong {
+  font-size: var(--kx-type-body);
+}
+.kx-shell .provider-icon {
+  border-radius: var(--kx-control-radius);
+}
+.kx-shell .live-versions > article {
+  border-radius: var(--kx-radius);
+}

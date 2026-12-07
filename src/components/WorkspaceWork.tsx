@@ -1,7 +1,7 @@
 import { CopyReference, ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Button } from "./ui";
-import { Check, ChevronRight, Copy, Ellipsis, LockKeyhole, RotateCw } from "lucide-react";
+import { Button, PageTitle } from "./ui";
+import { Check, ChevronRight, Copy, Ellipsis, LockKeyhole, Wrench } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Feedback,
@@ -47,6 +47,7 @@ type Preview = {
 type Receipt = {
   id: string;
   proposalId: string;
+  proposalName?: string;
   reason: string;
   approvedAt: string;
   heldAtApproval?: number;
@@ -76,8 +77,8 @@ type RunDetail = {
 const stepLabels = {
   pending: "Ready to publish",
   applied: "Published",
-  already_present: "Already matches",
-  verification_required: "Needs verification",
+  already_present: "Published",
+  verification_required: "Check Jira",
   source_changed: "Needs review",
 };
 
@@ -103,14 +104,14 @@ function holdExplanation(choice: ReviewChoice) {
     case "evidence_changed": {
       const required = choice.citations?.filter(({ required }) => required) ?? [];
       if (required.some(({ status }) => status === "ambiguous"))
-        return "The wording this edit relies on appears more than once in the source.";
+        return "The quote appears more than once in the requirement.";
       const changed = required.find(({ currentQuote }) => currentQuote);
       return changed?.version
-        ? "The sentence this edit relies on changed in " + citationVersion(changed.version) + "."
+        ? "The requirement it quotes changed in " + citationVersion(changed.version) + "."
         : "The wording this edit relies on no longer matches.";
     }
     case "evidence_unavailable":
-      return "A supporting source is unavailable. Restore access, then recheck sources.";
+      return "A requirement is unavailable. Ask the task or page owner for access, then check for changes.";
     case "disputed":
       return "The supporting requirements conflict. Resolve them in a follow-up branch.";
     case "evidence_required":
@@ -123,7 +124,7 @@ function choiceHeading(choice: ReviewChoice) {
     fieldLabel(choice.field, choice.source.kind);
 }
 
-function MoreActions({ label, children }: { label: string; children: ReactNode }) {
+export function MoreActions({ label, children }: { label: string; children: ReactNode }) {
   return (
     <details className="kx-review-more">
       <summary aria-label={label} title={label}>
@@ -137,7 +138,7 @@ function MoreActions({ label, children }: { label: string; children: ReactNode }
 function ReviewProgress({ stage }: { stage: number }) {
   return (
     <ol className="kx-review-progress" aria-label="Review progress">
-      {["Approve", "Publish", "Verified"].map((label, index) => (
+      {["Approve", "Publish", "Published"].map((label, index) => (
         <li key={label} aria-current={index === stage ? "step" : undefined}>
           {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
           {label}
@@ -206,12 +207,12 @@ function FocusedDiff({ choice }: { choice: ReviewChoice }) {
       {addition && (
         <p className="kx-meta">
           {choice.current.trim()
-            ? `Existing ${field} text stays as it is.`
+            ? `The rest of the ${field} doesn't change.`
             : `This ${field} is currently empty.`}
         </p>
       )}
       {!delta.before && !delta.after && (
-        <p className="kx-meta">Compare full versions to see spacing changes.</p>
+        <p className="kx-meta">Show the full text to compare spacing.</p>
       )}
       {(addition ||
         removal ||
@@ -220,18 +221,20 @@ function FocusedDiff({ choice }: { choice: ReviewChoice }) {
         delta.before.length > 1000 ||
         delta.after.length > 1000) && (
         <details className="kx-disclosure">
-          <summary>Compare full versions</summary>
+          <summary>{"Show full " + field}</summary>
           <div className="proposal-passages">
+            {choice.base !== choice.current && (
+              <section>
+                <h4>Saved version</h4>
+                <p className="plan-wording">{choice.base || "Empty"}</p>
+              </section>
+            )}
             <section>
-              <h4>Saved version</h4>
-              <p className="plan-wording">{choice.base || "Empty"}</p>
-            </section>
-            <section>
-              <h4>Current version</h4>
+              <h4>{choice.source.kind === "jira" ? "Now in Jira" : "Now in Confluence"}</h4>
               <p className="plan-wording">{choice.current || "Empty"}</p>
             </section>
             <section>
-              <h4>Proposed</h4>
+              <h4>After approval</h4>
               <p className="plan-wording">{choice.proposed || "Empty"}</p>
             </section>
           </div>
@@ -258,17 +261,12 @@ export function SupportingRequirement({
   const [busy, setBusy] = useState(false);
   const url = !example && cite.source && nativeRecordUrl(cite.source, cite.taskKey);
   const version = cite.version && citationVersion(cite.version);
-  const sameVersion = version && cite.savedVersion === cite.version;
   const current = cite.status === "current";
   const stateText = {
-    current: sameVersion
-      ? "Source unchanged. Still in " + version + "."
-      : "Quoted wording unchanged" + (version ? " in " + version : "") + ".",
-    changed: cite.currentQuote
-      ? "Source changed."
-      : "The original wording no longer appears" + (version ? " in " + version : "") + ".",
+    current: "Quote still matches" + (version ? " " + version : ""),
+    changed: cite.currentQuote ? "" : "The original quote is missing" + (version ? " in " + version : "") + ".",
     ambiguous: "The quoted wording appears more than once.",
-    unavailable: "Source unavailable. Restore access, then recheck sources.",
+    unavailable: "This requirement is unavailable. Ask the task or page owner for access.",
   }[cite.status];
 
   async function load() {
@@ -304,35 +302,37 @@ export function SupportingRequirement({
         <div className={"kx-evidence-excerpts" + (cite.currentQuote ? " kx-evidence-changed" : "")}>
           <blockquote>
             {!current && (
-              <small>{cite.savedVersion ? citationVersion(cite.savedVersion) : "Earlier wording"}</small>
+              <small>{cite.savedVersion ? "Before · " + citationVersion(cite.savedVersion) : "Before"}</small>
             )}
-            {cite.quote}
+            {cite.currentQuote ? <s>{cite.quote}</s> : cite.quote}
           </blockquote>
           {cite.currentQuote && (
             <blockquote>
-              <small>{version ?? "Current wording"}</small>
+              <small>{version ? "Now · " + version : "Now"}</small>
               {cite.currentQuote}
             </blockquote>
           )}
         </div>
       )}
-      <p className={"kx-evidence-status" + (current ? " kx-evidence-current" : "")}>
-        {current && <Check size={15} aria-hidden="true" />}
-        {stateText}
-      </p>
+      {stateText && (
+        <p className={"kx-evidence-status" + (current ? " kx-evidence-current" : "")}>
+          {current && <Check size={15} aria-hidden="true" />}
+          {stateText}
+        </p>
+      )}
       {cite.source && checkpointId && !comparison && (
         <button type="button" className="text-link kx-compare-source" disabled={busy} onClick={() => void load()}>
-          {busy ? "Comparing…" : "Compare source versions"}
+          {busy ? "Comparing…" : "Compare page versions"}
         </button>
       )}
       {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {comparison && (
         comparison.current.status !== "captured" ? (
-          <Feedback>The current source is unavailable or too large to display.</Feedback>
+          <Feedback>The current version is unavailable or too large to display.</Feedback>
         ) : comparison.saved.status === "captured" ? (
           <FieldDifference
-            label="Source text changes"
-            versionsLabel="Read both versions"
+            label="What changed"
+            versionsLabel="Show both"
             before={[comparison.saved.version.title, plainText(comparison.saved.version.body)]
               .filter(Boolean).join("\n\n")}
             after={[comparison.current.version.title, plainText(comparison.current.version.body)]
@@ -342,7 +342,7 @@ export function SupportingRequirement({
           />
         ) : (
           <details className="kx-disclosure" open>
-            <summary>Current source wording</summary>
+            <summary>Current wording</summary>
             <Feedback>The earlier version is unavailable.</Feedback>
             <p className="plan-wording">
               {plainText(comparison.current.version.body) || comparison.current.version.title}
@@ -429,8 +429,6 @@ export function WorkspaceProposalReview({
   const approved =
     preview?.choices.filter((item) => item.available && selected.includes(item.id)) ?? [];
   const hasApprovableEdits = preview?.choices.some(({ available }) => available);
-  const repairs = preview?.choices.filter(({ hold }) => hold === "evidence_changed") ?? [];
-  const primaryRepair = !hasApprovableEdits && repairs.length === 1 ? repairs[0].id : undefined;
   const summary = preview?.choices.reduce(
     (counts, choice) => {
       counts[reviewState(choice)]++;
@@ -463,6 +461,19 @@ export function WorkspaceProposalReview({
       { id: evidenceId + "-evidence-" + (index + 1), number: index + 1 },
     ]),
   );
+  async function startRepair(fieldId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const branch = await request<{ id: string }>("repair", { proposalId: id, fieldId });
+      await onBranch(branch.id);
+    } catch (err) {
+      setError(projectError(err, "start this fix"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function approve(event: FormEvent) {
     event.preventDefault();
     if (readOnly || busy || !approved.length || !reason.trim()) return;
@@ -495,25 +506,21 @@ export function WorkspaceProposalReview({
           <Heading>{preview?.name ?? "Review proposal"}</Heading>
           {!practice && preview?.createdAt && (
             <p className="kx-meta">
-              {preview.agentProposal && <span>Proposed by an agent</span>}
-              {preview.branchName && <span>From branch “{preview.branchName}”</span>}
+              <span>{preview.agentProposal ? "From an agent" : "From a person"}</span>
+              <span aria-hidden="true">·</span>
               <time dateTime={preview.createdAt}>{projectDate(preview.createdAt)}</time>
             </p>
           )}
         </div>
         <div className="kx-review-tools">
-          <button
-            type="button"
-            className="kx-review-icon"
-            aria-label={practice ? "Check for updates" : "Recheck sources"}
-            title={practice ? "Check for updates" : "Recheck sources"}
-            disabled={busy}
-            onClick={() => void load()}
-          >
-            <RotateCw size={17} aria-hidden="true" />
-            {practice && <span>Check for updates</span>}
-          </button>
-          {!practice && !example && <MoreActions label="More proposal actions"><CopyReference reference={id} /></MoreActions>}
+          {practice ? (
+            <Button disabled={busy} onClick={() => void load()}>Check for updates</Button>
+          ) : !example && (
+            <MoreActions label="More proposal actions">
+              <Button variant="ghost" disabled={busy} onClick={() => void load()}>Check for changes</Button>
+              <CopyReference reference={id} />
+            </MoreActions>
+          )}
         </div>
       </header>
       {busy && <Feedback kind="loading">Checking the latest changes…</Feedback>}
@@ -532,11 +539,7 @@ export function WorkspaceProposalReview({
           )}
           {!!summary.conflict && (
             <Status tone="warning">
-              {countLabel(
-                summary.conflict,
-                "edit needs a comparison",
-                "edits need a comparison",
-              )}
+              {summary.conflict} changed in Jira
             </Status>
           )}
           {!!summary.blocked && (
@@ -560,8 +563,8 @@ export function WorkspaceProposalReview({
             </Feedback>
           )}
           {!!preview.repairs?.length && (
-            <section aria-label="Verified repairs">
-              <h3>Verified repairs</h3>
+            <section aria-label="Published fixes">
+              <h3>Published fixes</h3>
               <ul className="kx-list">
                 {preview.repairs.map((repair) => {
                   const field = fieldLabel(repair.field, repair.source.kind);
@@ -600,17 +603,17 @@ export function WorkspaceProposalReview({
             <p>No changes to review in the tasks and pages you can access.</p>
           )}
           {groups.length > 0 && (
-            <section aria-label="Shared evidence">
-              <h3>Shared evidence</h3>
+            <section aria-label="Shared requirements">
+              <h3>Shared requirements</h3>
               {groups.map(([key, { cite, fields }], index) => (
                 <section key={key} id={evidenceLinks.get(key)?.id} tabIndex={-1} className="kx-evidence-group">
-                  <h4>Evidence {index + 1}</h4>
+                  <h4>Requirement {index + 1}</h4>
                   <SupportingRequirement
                     cite={{ ...cite, required: [...fields.values()].some(({ required }) => required) }}
                     checkpointId={preview.checkpointId}
                     readComparison={readComparison}
                   />
-                  <ul className="kx-list" aria-label="Edits citing this evidence">
+                  <ul className="kx-list" aria-label="Edits quoting this requirement">
                     {[...fields].map(([id, { label, required }]) => (
                       <li key={id}>{label} · {required ? "Required" : "Supporting"}</li>
                     ))}
@@ -639,9 +642,14 @@ export function WorkspaceProposalReview({
                       <Status tone={state === "ready" ? "success" : "warning"}>
                         {state === "held" && <LockKeyhole size={12} aria-hidden="true" />}
                         {state === "conflict"
-                          ? field + " changed in " + (choice.source.kind === "jira" ? "Jira" : "Confluence")
+                          ? "Changed in " + (choice.source.kind === "jira" ? "Jira" : "Confluence")
                           : reviewStateLabel[state]}
                       </Status>
+                      {!readOnly && choice.hold === "evidence_changed" && (
+                        <Button disabled={busy} onClick={() => void startRepair(choice.id)}>
+                          <Wrench size={15} aria-hidden="true" /> Fix {field.toLowerCase()}
+                        </Button>
+                      )}
                       {!example && !readOnly && choice.hold !== "evidence_unavailable" &&
                         (choice.hold || choice.conflict || (choice.citations?.length ?? 0) >= 2) && (
                         <MoreActions label={"More actions for " + choiceHeading(choice)}>
@@ -659,7 +667,7 @@ export function WorkspaceProposalReview({
                                 );
                               }}
                             />
-                            Include in a follow-up branch
+                            Send back for a new proposal
                           </label>
                           {!choice.hold && (choice.citations?.length ?? 0) >= 2 && (
                             <button
@@ -677,12 +685,12 @@ export function WorkspaceProposalReview({
                                   });
                                   await load();
                                 } catch (err) {
-                                  setError(projectError(err, "mark the evidence as conflicting"));
+                                  setError(projectError(err, "mark the requirements as conflicting"));
                                   setBusy(false);
                                 }
                               }}
                             >
-                              Mark evidence as conflicting
+                              Mark requirements as conflicting
                             </button>
                           )}
                         </MoreActions>
@@ -695,8 +703,7 @@ export function WorkspaceProposalReview({
                 )}
                 {choice.conflict && (
                   <p className="kx-review-note">
-                    Compare the current {field.toLowerCase()} with the proposed
-                    text before deciding whether to approve this edit.
+                    Someone edited this {field.toLowerCase()} after the proposal. Compare before approving.
                   </p>
                 )}
                 {practice ? (
@@ -740,7 +747,7 @@ export function WorkspaceProposalReview({
                             size="small"
                             onClick={() => document.getElementById(target.id)?.focus()}
                           >
-                            {cite.required ? "Required" : "Supporting"} · Read evidence {target.number}
+                            {(cite.required ? "Required" : "Supporting") + " · Read requirement " + target.number}
                           </Button>
                         );
                       return (
@@ -778,49 +785,30 @@ export function WorkspaceProposalReview({
                     {practice
                       ? "Keep " + field.toLowerCase() + " change"
                       : choice.conflict
-                        ? "Approve despite the change to this " +
-                          field.toLowerCase()
+                        ? "Approve anyway"
                         : "Approve " + field.toLowerCase()}
                   </label>
                 )}
-                {!readOnly && choice.hold === "evidence_changed" && (
-                  <Button
-                    variant={practice ? "ghost" : choice.id === primaryRepair ? "primary" : "secondary"}
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError("");
-                      try {
-                        const branch = await request<{ id: string }>(
-                          "repair",
-                          { proposalId: id, fieldId: choice.id },
-                        );
-                        await onBranch(branch.id);
-                      } catch (err) {
-                        setError(projectError(err, "start this repair"));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    {practice
-                      ? "Write a replacement"
-                      : "Fix " + field.toLowerCase()}
+                {practice && !readOnly && choice.hold === "evidence_changed" && (
+                  <Button variant="ghost" disabled={busy} onClick={() => void startRepair(choice.id)}>
+                    Write a replacement
                   </Button>
                 )}
               </article>
             );
           })}
           {!readOnly && hasApprovableEdits && (
-            <div className={practice ? "kx-approval" : "kx-approval kx-review-footer"}>
+            <>
               {approvalError && <Feedback kind="error"><ErrorNotice error={approvalError} /></Feedback>}
+              <div className={practice ? "kx-approval" : "kx-approval-dock kx-review-footer"}>
               <label>
                 {practice
                   ? "Why does this change make sense?"
-                  : <span>Why are you approving this? <small>Required</small></span>}
+                  : <span className="kx-visually-hidden">Why are you approving this?</span>}
                 <textarea
                   value={reason}
-                  rows={2}
+                  rows={practice ? 2 : 1}
+                  placeholder={practice ? undefined : "Why are you approving this?"}
                   maxLength={600}
                   required
                   disabled={busy}
@@ -828,7 +816,6 @@ export function WorkspaceProposalReview({
                 />
               </label>
               <div className="kx-review-footer-actions">
-                {!practice && <ReviewProgress stage={0} />}
                 <Button
                   type="submit"
                   variant="primary"
@@ -844,7 +831,8 @@ export function WorkspaceProposalReview({
                       : "Approve edits"}
                 </Button>
               </div>
-            </div>
+              </div>
+            </>
           )}
         </form>
       )}
@@ -877,7 +865,7 @@ export function WorkspaceProposalReview({
           }}
         >
           <label>
-            Follow-up branch name
+            New branch name
             <input
               required
               maxLength={100}
@@ -886,7 +874,7 @@ export function WorkspaceProposalReview({
             />
           </label>
           <Button type="submit" disabled={busy || !followName.trim()}>
-            Create follow-up branch
+            Create branch
           </Button>
         </form>
       )}
@@ -922,7 +910,7 @@ function PublishedEvidence({
         ),
       );
     } catch (reason) {
-      setError(projectError(reason, "compare the published evidence"));
+      setError(projectError(reason, "compare the published requirements"));
     } finally {
       setBusy(false);
     }
@@ -938,7 +926,7 @@ function PublishedEvidence({
           ? "Checking evidence…"
           : result
             ? "Check again"
-            : "Check current evidence"}
+            : "Check current requirements"}
       </Button>
       {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {result && (
@@ -969,7 +957,6 @@ function PublishedEvidence({
 
 export function WorkspaceReceipt({
   id,
-  onCheckpoint,
   onReview,
   onBranch,
   onApplied,
@@ -977,7 +964,6 @@ export function WorkspaceReceipt({
 }: {
   id: string;
   practice?: boolean;
-  onCheckpoint: (id: string) => Promise<void>;
   onApplied?: () => void | Promise<void>;
   onReview: (id: string) => void;
   onBranch: (id: string) => Promise<void>;
@@ -1001,7 +987,7 @@ export function WorkspaceReceipt({
     try {
       await work();
     } catch (err) {
-      setError(projectError(err, "complete this publication step"));
+      setError(projectError(err, "complete this step"));
     } finally {
       setBusy(false);
     }
@@ -1075,7 +1061,7 @@ export function WorkspaceReceipt({
       await load();
       await onApplied?.();
     } catch (err) {
-      setPublishError(projectError(err, "finish this publication"));
+      setPublishError(projectError(err, "finish publishing"));
       // The previous request may have written before its response was lost.
       // Re-read the receipt before making the next action available.
       try {
@@ -1092,14 +1078,64 @@ export function WorkspaceReceipt({
     next.status !== "source_changed" && (
       <Button disabled={busy} variant="primary" onClick={() => void publish()}>
         {next.status === "verification_required"
-          ? "Verify and continue"
+          ? "Check Jira and continue"
           : practice
             ? "Publish to Jira"
             : "Publish " + countLabel(pendingCount, "edit") + (example ? " in example" : destination)}
       </Button>
     );
 
+  const canUndo = !practice && !example && verified && published;
+  const undo = canUndo && (
+              <details>
+                <summary>Undo this change</summary>
+                <p>
+                  Creates a proposal that puts the old text back. It needs approval like any edit.
+                </p>
+                <form
+                  className="workspace-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const name = reversalName.trim();
+                    if (reversalRequest.current?.name !== name)
+                      reversalRequest.current = {
+                        name,
+                        id: crypto.randomUUID(),
+                      };
+                    const requestId = reversalRequest.current.id;
+                    void perform(async () => {
+                      const branch = await request<{ id: string }>(
+                        "reversePublication",
+                        { publicationId: id, name, requestId },
+                      );
+                      await onBranch(branch.id);
+                    });
+                  }}
+                >
+                  <label>
+                    Name
+                    <input
+                      required
+                      maxLength={100}
+                      value={reversalName}
+                      onChange={(event) => setReversalName(event.target.value)}
+                    />
+                  </label>
+                  <Button type="submit" disabled={busy || !reversalName.trim()}>
+                    Create undo proposal
+                  </Button>
+                </form>
+              </details>
+  );
+
   return (
+    <>
+      {!practice && !example && (
+        <PageTitle
+          title={receipt?.proposalName ? "Publish · " + receipt.proposalName : "Publish"}
+          actions={canUndo ? <MoreActions label="More publish actions">{undo}</MoreActions> : undefined}
+        />
+      )}
     <section className="card padded-card workspace-card kx-receipt">
       <div className="live-heading">
         <h2>
@@ -1108,26 +1144,22 @@ export function WorkspaceReceipt({
               ? "Change saved to Jira"
               : "Apply your approved change"
             : verified
-              ? published
-                ? "Published and verified"
-                : "Already up to date"
+              ? "Published"
               : held
                 ? published
                   ? "Some edits were published"
-                  : "Publication paused for review"
+                  : "Paused for review"
                 : next?.status === "verification_required"
-                  ? "Check the publication result"
+                  ? "Check what reached Jira"
                   : receipt
                     ? "Ready to publish"
-                    : "Publication"}
+                    : "Publish"}
         </h2>
         {!verified && (
-          <Button disabled={busy} onClick={() => void perform(load)}>
-            Refresh status
-          </Button>
+          <Button disabled={busy} onClick={() => void perform(load)}>Check status</Button>
         )}
       </div>
-      {busy && <p role="status">Checking publication…</p>}
+      {busy && <p role="status">Checking what reached Jira…</p>}
       {error && (
         <p role="alert" className="live-error">
           <ErrorNotice error={error} />
@@ -1140,47 +1172,24 @@ export function WorkspaceReceipt({
         <>
           {!practice && (
             <>
-              <div className="kx-meta">
-                <Status
-                  tone={
-                    verified
-                      ? "success"
-                      : held || next?.status === "verification_required"
-                        ? "warning"
-                        : "info"
-                  }
-                >
-                  {verified
-                    ? "Verified"
-                    : held
-                      ? "Review required"
-                      : next?.status === "verification_required"
-                        ? "Verification required"
-                        : "Approved"}
-                </Status>
-                <span>
-                  Approved{" "}
-                  <time dateTime={receipt.approvedAt}>
-                    {projectDate(receipt.approvedAt)}
-                  </time>
-                </span>
-              </div>
-              {next?.status === "pending" && (
-                <Feedback>
-                  {pendingCount === 1
-                    ? "This edit is approved and ready to publish."
-                    : "These edits are approved and ready to publish."}
-                </Feedback>
-              )}
+              <p className="kx-meta">
+                Approved <time dateTime={receipt.approvedAt}>{projectDate(receipt.approvedAt)}</time>
+              </p>
+              {verified && receipt.steps.flatMap((step) => step.verifiedChanges?.map(({ field }) => (
+                <p key={step.index + ":" + field} className="kx-publish-success">
+                  {(step.taskKey ?? step.label) + " " + fieldLabel(field, step.source?.kind ?? "jira").toLowerCase() +
+                    (step.status === "already_present" ? " already matches in " : " updated in ") +
+                    (step.source?.kind === "confluence" ? "Confluence." : "Jira.")}
+                </p>
+              )) ?? [])}
               {next?.status === "verification_required" && (
                 <Feedback>
-                  An earlier attempt may have succeeded. Verify what was saved
-                  before continuing.
+                  Kinlet can't tell whether the last publish reached Jira. Check Jira, then continue.
                 </Feedback>
               )}
               {!receipt.canContinue && !!next && (
                 <Feedback>
-                  The person who approved these edits can continue publication.
+                  The person who approved these edits can finish publishing them.
                 </Feedback>
               )}
             </>
@@ -1202,7 +1211,7 @@ export function WorkspaceReceipt({
           {heldAtApproval > 0 && (
             <Feedback>
               {countLabel(heldAtApproval, "edit was", "edits were")} on hold
-              when approval was recorded.
+              when you approved these edits.
             </Feedback>
           )}
           {showReviewNearSummary && (
@@ -1262,7 +1271,7 @@ export function WorkspaceReceipt({
                       </NativeRecordLink>
                     )}
                   </div>
-                  <Status
+                  {!verified && <Status
                     tone={
                       applied
                         ? "success"
@@ -1272,7 +1281,7 @@ export function WorkspaceReceipt({
                     }
                   >
                     {stepLabels[step.status]}
-                  </Status>
+                  </Status>}
                 </li>
               );
             })}
@@ -1286,15 +1295,9 @@ export function WorkspaceReceipt({
             <div className="kx-review-footer">
               {publishError && <Feedback kind="error"><ErrorNotice error={publishError} /></Feedback>}
               <div className="kx-review-footer-actions">
-                <ReviewProgress stage={verified ? 2 : 1} />
+                {!verified && <ReviewProgress stage={1} />}
                 <div className="kx-actions">
                   {publishAction}
-                  {verified && (
-                    <Button variant="primary" disabled>
-                      {published ? "Published" : "Verified"}
-                      <Check size={16} aria-hidden="true" />
-                    </Button>
-                  )}
                   {!showReviewNearSummary && reviewAction}
                 </div>
               </div>
@@ -1314,76 +1317,12 @@ export function WorkspaceReceipt({
                     );
                   })}
                   {[...verifiedLinks.values()].some(({ kind }) => kind === "jira") && (
-                    <p className="kx-meta">In Jira, select Activity → History.</p>
+                    <p className="kx-meta">See it in Jira under Activity → History.</p>
                   )}
                 </div>
               )}
             </div>
           )}
-          {!practice && !example && verified && (
-            <details className="kx-disclosure">
-              <summary>Save a project version</summary>
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void perform(async () => {
-                    await request("capturePublished", {
-                      publicationId: id,
-                    });
-                    await onCheckpoint(id);
-                  })
-                }
-              >
-                Save publication result
-              </Button>
-            </details>
-          )}
-          {!practice && !example &&
-            !next &&
-            !held &&
-            receipt.steps.some(({ status }) => status === "applied") && (
-              <details>
-                <summary>Prepare a reversal proposal</summary>
-                <p>
-                  Start a draft to undo the verified change. It goes through
-                  review before any update is published.
-                </p>
-                <form
-                  className="workspace-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const name = reversalName.trim();
-                    if (reversalRequest.current?.name !== name)
-                      reversalRequest.current = {
-                        name,
-                        id: crypto.randomUUID(),
-                      };
-                    const requestId = reversalRequest.current.id;
-                    void perform(async () => {
-                      const branch = await request<{ id: string }>(
-                        "reversePublication",
-                        { publicationId: id, name, requestId },
-                      );
-                      await onBranch(branch.id);
-                    });
-                  }}
-                >
-                  <label>
-                    Reversal branch name
-                    <input
-                      required
-                      maxLength={100}
-                      value={reversalName}
-                      onChange={(event) => setReversalName(event.target.value)}
-                    />
-                  </label>
-                  <Button type="submit" disabled={busy || !reversalName.trim()}>
-                    Create reversal draft
-                  </Button>
-                </form>
-              </details>
-            )}
           <WorkspaceTimeline
             proposalId={receipt.proposalId}
             label={practice ? "See review history" : "Activity"}
@@ -1391,12 +1330,13 @@ export function WorkspaceReceipt({
         </>
       )}
     </section>
+    </>
   );
 }
 
 const eventLabels = {
   user_message: "User message",
-  agent_message: "Codex message",
+  agent_message: "Agent message",
   turn_started: "Turn started",
   turn_completed: "Turn completed",
   tool_completed: "Tool completed",
@@ -1439,33 +1379,12 @@ export function WorkspaceSession({ id }: { id: string }) {
   return (
     <section className="card padded-card workspace-card">
       <div className="kx-panel-header">
-        <h2>{detail?.run.objective ?? "Codex task"}</h2>
+        <h2>{detail?.run.objective ?? "Agent task"}</h2>
         {detail?.visible && (
           <MoreActions label="More agent task actions">
             <CopyReference reference={"projectId: " + runtime.projectId + "\nrunId: " + id} />
-          </MoreActions>
-        )}
-      </div>
-      {detail?.visible && (
-        <AgentInstructions runId={id} objective={detail.run.objective ?? ""} />
-      )}
-      {error && (
-        <p role="alert" className="live-error">
-          <ErrorNotice error={error} />
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-
-      {busy && <p role="status">Reading session…</p>}
-      {detail && !detail.visible && (
-        <p>
-          This account can see the run reference. Source access is required to
-          view the session.
-        </p>
-      )}
-      {detail?.visible && detail.own && (
-        <details className="kx-disclosure">
-          <summary>Advanced options</summary>
+            {detail.own && (
+              <>
           <Button
             size="small"
             disabled={busy}
@@ -1520,14 +1439,14 @@ export function WorkspaceSession({ id }: { id: string }) {
                   ...pack,
                   sources,
                 });
-                setNotice("Context downloaded.");
+                setNotice("Task data downloaded.");
               })
             }
           >
-            Download context (JSON)
+            Download task data
           </Button>
           <label className="workspace-form">
-            Upload a Codex session export
+            Attach agent session
             <input
               type="file"
               accept=".json"
@@ -1540,7 +1459,7 @@ export function WorkspaceSession({ id }: { id: string }) {
                   void perform(async () => {
                     if (file.size > 96 * 1024)
                       throw new Error(
-                        "Choose a session export under 96 KB.",
+                        "Choose a session file under 96 KB.",
                       );
                     const value = JSON.parse(
                       await file.text(),
@@ -1551,7 +1470,7 @@ export function WorkspaceSession({ id }: { id: string }) {
                       !Array.isArray(value.events)
                     )
                       throw new Error(
-                        "Choose a Kinlet export for this run.",
+                        "Choose a Kinlet session file for this task.",
                       );
                     if (
                       !value.events.every(
@@ -1564,7 +1483,7 @@ export function WorkspaceSession({ id }: { id: string }) {
                       )
                     )
                       throw new Error(
-                        "The export contains an unsupported session event.",
+                        "The file contains an unsupported session event.",
                       );
                     setExcluded([]);
                     setSession(value);
@@ -1596,7 +1515,27 @@ export function WorkspaceSession({ id }: { id: string }) {
               Share selected session events
             </Button>
           )}
-        </details>
+              </>
+            )}
+          </MoreActions>
+        )}
+      </div>
+      {detail?.visible && (
+        <AgentInstructions runId={id} objective={detail.run.objective ?? ""} />
+      )}
+      {error && (
+        <p role="alert" className="live-error">
+          <ErrorNotice error={error} />
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+
+      {busy && <p role="status">Reading session…</p>}
+      {detail && !detail.visible && (
+        <p>
+          This account can see the task reference. Access to its tasks and pages is required to
+          view the session.
+        </p>
       )}
       {detail?.visible && (
         <details className="kx-disclosure">
@@ -1684,7 +1623,7 @@ export function WorkspaceSession({ id }: { id: string }) {
         detail.canRemove &&
         (remove ? (
           <div className="live-heading-actions">
-            <p>Remove the shared session export from Kinlet?</p>
+            <p>Remove the shared session from Kinlet?</p>
             <Button disabled={busy} onClick={() => setRemove(false)}>
               Cancel
             </Button>
@@ -1696,25 +1635,25 @@ export function WorkspaceSession({ id }: { id: string }) {
                   await workspaceRequest("removeSession", { runId: id });
                   setRemove(false);
                   await load();
-                  setNotice("Shared session export removed.");
+                  setNotice("Shared session removed.");
                 })
               }
             >
-              Remove session export
+              Remove shared session
             </Button>
           </div>
         ) : (
           <Button disabled={busy} onClick={() => setRemove(true)}>
-            Remove shared export…
+            Remove shared session…
           </Button>
         ))}
       {visibleEvents && (
         <>
           <h3>
-            {session ? "Preview before sharing" : "Recorded session events"}
+            {session ? "Preview before sharing" : "Shared session events"}
           </h3>
           <p className="muted">
-            File and tool events show what Codex reported during the run.
+            File and tool events show what the agent reported during the task.
           </p>
           <ol>
             {visibleEvents.map((item, i) => (
@@ -1776,23 +1715,8 @@ export function AgentInstructions({
   const text = codexInstructions(runId, objective);
   return (
     <div className="kx-callout kx-agent-handoff">
-      <h3>Open the task in Codex</h3>
-      {onOpenKinlet ? (
-        <p>
-          Connect Atlassian MCP in Codex and paste these instructions into a
-          task. When Codex submits the proposal,{" "}
-          <button type="button" className="text-link" onClick={onOpenKinlet}>
-            open Kinlet
-          </button>{" "}
-          and look in Reviews.
-        </p>
-      ) : (
-        <p>
-          Connect Atlassian MCP in Codex, paste these instructions into a task,
-          and look for the submitted proposal in{" "}
-          <Link className="text-link" to="/jira?view=project-reviews">Reviews</Link>.
-        </p>
-      )}
+      <h3>Give this task to your agent</h3>
+      <p>Paste these instructions into Codex or Claude Code. Its proposal appears in Reviews.</p>
       <div className="kx-actions">
         <Button
           variant="primary"
@@ -1811,11 +1735,13 @@ export function AgentInstructions({
           ) : (
             <Copy size={16} aria-hidden="true" />
           )}
-          {copied ? "Copied" : "Copy Codex instructions"}
+          {copied ? "Copied" : "Copy agent instructions"}
         </Button>
-        <Link className="text-link" to="/jira?view=agents">
-          Connection guidance
-        </Link>
+        {onOpenKinlet ? (
+          <button type="button" className="text-link" onClick={onOpenKinlet}>Open Kinlet reviews</button>
+        ) : (
+          <Link className="text-link" to="/jira?view=agents&connect=1">How to connect an agent</Link>
+        )}
       </div>
       {copied && (
         <span className="kx-meta" role="status">
@@ -1823,15 +1749,14 @@ export function AgentInstructions({
         </span>
       )}
       {clipboardFailed && <Feedback>Copy the instructions below.</Feedback>}
-      <details className="kx-disclosure" open={clipboardFailed || undefined}>
-        <summary>Show instructions</summary>
+      {clipboardFailed && (
         <textarea
-          aria-label="Codex instructions"
+          aria-label="Agent instructions"
           rows={7}
           readOnly
           value={text}
         />
-      </details>
+      )}
     </div>
   );
 }
@@ -1871,12 +1796,12 @@ export function WorkspaceRetention({ canManage = true }: { canManage?: boolean }
           await workspaceRequest("saveRetention", {
             days: days === "keep" ? null : Number(days),
           });
-          setNotice("Session retention saved.");
+          setNotice("Session settings saved.");
         });
       }}
     >
       <label>
-        Shared Codex session retention
+        Keep shared agent sessions for
         <select
           value={days ?? ""}
           disabled={busy || !canManage || days === undefined}
@@ -1892,13 +1817,12 @@ export function WorkspaceRetention({ canManage = true }: { canManage?: boolean }
         </select>
       </label>
       <p>
-        Expired session exports disappear from run details. A project
-        administrator can remove the stored exports.
+        Older sessions are hidden from agent tasks. Admins can delete them.
       </p>
       {canManage && (
         <div className="live-heading-actions">
           <Button type="submit" disabled={busy || days === undefined}>
-            Save retention
+            Save
           </Button>
           <Button
             disabled={busy || days === undefined || days === "keep"}
@@ -1913,7 +1837,7 @@ export function WorkspaceRetention({ canManage = true }: { canManage?: boolean }
               })
             }
           >
-            Remove expired session exports
+            Delete expired sessions
           </Button>
         </div>
       )}

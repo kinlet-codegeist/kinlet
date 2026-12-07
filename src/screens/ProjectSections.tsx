@@ -1,6 +1,6 @@
 import type { ExampleWorkKept } from "../data/guided-checkout";
 import type { Failure } from "../domain/workspace-errors";
-import { ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
+import { CopyReference, ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -466,17 +466,17 @@ function HistoryView({
                 disabled={!!busy || !name.trim()}
                 disabledReason={!busy ? "Name the milestone." : undefined}
               >
-                {busy === "milestone" ? "Saving…" : "Save project state"}
+                {busy === "milestone" ? "Saving…" : "Save milestone"}
               </Button>
             </form>
           ) : (
             <div className="kx-callout">
               <p>
-                Named milestones use a selected set of sources. Choose those
-                sources in Settings first.
+                Named milestones use chosen tasks and pages. Choose those
+                in Settings first.
               </p>
               <Link className="text-link" to={routes.settings}>
-                Choose milestone sources
+                Choose tasks and pages
               </Link>
             </div>
           ))}
@@ -517,14 +517,14 @@ function HistoryView({
           </Feedback>
         )}
         {!history && !error && (
-          <Feedback kind="loading">Loading recorded changes…</Feedback>
+          <Feedback kind="loading">Loading recent changes…</Feedback>
         )}
         {!approvalReasons && history && !entries?.length && (
           <Empty
             title={
               history.checkpoints.length
                 ? "No matching entries on this page"
-                : "No recorded changes yet"
+                : "No saved changes yet"
             }
           >
             {history.checkpoints.length
@@ -603,7 +603,10 @@ export function useReviewAttention(reviewPage: string | null, enabled = true) {
         if (active) setData(result);
       },
       (error) => {
-        if (active) setFailure(projectError(error, "check recent proposals and publications"));
+        if (active) {
+          const issue = projectError(error, "load reviews");
+          setFailure({ ...issue, message: "Couldn't load reviews." });
+        }
       },
     );
     return () => {
@@ -657,46 +660,55 @@ function NeedsYourDecision({
 }: {
   attention: ReviewAttentionState;
 }) {
+  const decisions = new Map(proposals.map((proposal) => [proposal.id, {
+    proposal, receipt: undefined as WorkspaceSummary["publications"][number] | undefined,
+  }]));
+  for (const receipt of publications) {
+    const key = receipt.proposalId ?? receipt.id;
+    const current = decisions.get(key);
+    if (current?.receipt && !receipt.steps?.includes("verification_required")) continue;
+    const known = data?.proposals.find(({ id }) => id === key);
+    decisions.set(key, {
+      proposal: current?.proposal ?? known ?? {
+        id: key, name: "Approved edits", createdAt: receipt.approvedAt,
+      },
+      receipt,
+    });
+  }
+
   return (
     <Panel title="Needs your decision">
       {failure ? (
         <Feedback kind="error">
-          <ErrorNotice error={failure} />{" "}
-          <Button size="small" onClick={refresh}>Try again</Button>
+          <span>{failure.message}</span> <Button size="small" onClick={refresh}>Try again</Button>{" "}
+          {failure.reference && <CopyReference reference={failure.reference} />}
         </Feedback>
       ) : !data ? (
-        <Feedback kind="loading">Checking proposals and publications…</Feedback>
-      ) : !proposals.length && !publications.length ? (
+        <Feedback kind="loading">Checking reviews…</Feedback>
+      ) : !decisions.size ? (
         <p className="kx-meta">No decisions waiting in recent reviews.</p>
       ) : (
-        <ul className="kx-list kx-decision-list" aria-label="Decisions">
-          {proposals.map((entry) => (
-            <ProjectRow key={entry.id} to={recordLink("proposal", entry.id)} action="Review" label={"Review " + entry.name}>
-              <div className="kx-row-body">
-                <strong className="kx-row-title">{entry.name}</strong>
-                <p className="kx-overview-meta">
-                  {entry.ready ? <span>{entry.ready} ready for review</span> : null}
-                  {entry.held ? <span>{entry.held} on hold</span> : null}
-                  {!entry.ready && !entry.held && <span>Awaiting approval</span>}
-                  {entry.fromAgent && <span>Agent proposal</span>}
-                  <RelativeProjectTime at={entry.createdAt} />
-                </p>
-              </div>
-            </ProjectRow>
-          ))}
-          {publications.map((entry) => {
-            const name = data.proposals.find(({ id }) => id === entry.proposalId)?.name ?? "Publication";
-            const verify = entry.steps?.includes("verification_required");
-            const changed = entry.steps?.includes("source_changed");
-            const action = verify ? "Verify" : changed ? "Review" : "Publish";
+        <ul className="kx-list" aria-label="Decisions">
+          {[...decisions.values()].map(({ proposal, receipt }) => {
+            const check = receipt?.steps?.includes("verification_required");
+            const publish = receipt?.steps?.includes("pending");
+            const action = check ? "Check Jira" : publish ? "Publish" : "Review";
+            const to = receipt ? recordLink("publication", receipt.id) : recordLink("proposal", proposal.id);
+            const held = proposal.held ?? 0;
+            const ready = proposal.ready ?? 0;
             return (
-              <ProjectRow key={entry.id} to={recordLink("publication", entry.id)} action={action} label={action + " " + name}>
+              <ProjectRow key={proposal.id} to={to} action={action} label={action + " " + proposal.name}>
                 <div className="kx-row-body">
-                  <strong className="kx-row-title">{name}</strong>
+                  <strong className="kx-row-title">{proposal.name}</strong>
                   <p className="kx-overview-meta">
-                    <span>{verify ? "Publication needs verification" : changed
-                      ? "Changes need another review" : "Approved, not published yet"}</span>
-                    <RelativeProjectTime at={entry.approvedAt} />
+                    <span>{proposal.fromAgent ? "From an agent" : "From a person"}</span>
+                    <RelativeProjectTime at={proposal.createdAt} />
+                    {(!receipt && (ready > 0 || held === 0)) &&
+                      <Status tone="success">{ready ? ready + " ready for review" : "Ready for review"}</Status>}
+                    {!!held && <Status tone="warning">On hold</Status>}
+                    {receipt && <Status tone={publish ? "info" : "warning"}>
+                      {check ? "Check Jira" : publish ? "Ready to publish" : "Needs another review"}
+                    </Status>}
                   </p>
                 </div>
               </ProjectRow>
@@ -726,8 +738,7 @@ function ReviewList({
       at: proposal.createdAt,
       to: recordLink("proposal", proposal.id),
       action: "Review",
-      status: proposal.held ? countLabel(proposal.held, "edit on hold", "edits on hold")
-        : proposal.ready ? "Ready for review" : "Awaiting approval",
+      status: proposal.held ? "On hold" : "Ready for review",
       ready: proposal.held ? proposal.ready : undefined,
       warning: !!proposal.held,
     })),
@@ -738,11 +749,11 @@ function ReviewList({
       return {
         id: receipt.id,
         proposal,
-        name: proposal?.name ?? "Publication",
+        name: proposal?.name ?? "Approved edits",
         at: proposal?.createdAt ?? receipt.approvedAt,
         to: recordLink("publication", receipt.id),
-        action: ready || verify ? "Publish" : "Review",
-        status: verify ? "Needs verification" : ready ? "Approved to publish" : "Needs another review",
+        action: verify ? "Check Jira" : ready ? "Publish" : "Review",
+        status: verify ? "Check Jira" : ready ? "Ready to publish" : "Needs another review",
         warning: verify || !ready,
       };
     }),
@@ -754,11 +765,11 @@ function ReviewList({
     return {
       id: receipt.id,
       proposal,
-      name: proposal?.name ?? "Publication",
+      name: proposal?.name ?? "Approved edits",
       at: proposal?.createdAt ?? receipt.approvedAt,
       to: recordLink("publication", receipt.id),
       action: "Review",
-      status: receipt.steps?.includes("applied") ? "Published" : "Verified",
+      status: "Published",
       warning: false,
     };
   });
@@ -788,8 +799,8 @@ function ReviewList({
       <div id={tabId + "-results"} role="tabpanel" aria-labelledby={tabId + "-" + active} tabIndex={0}>
         {active === "review" && attention.failure ? (
           <Feedback kind="error">
-            <ErrorNotice error={attention.failure} />{" "}
-            <Button size="small" onClick={attention.refresh}>Try again</Button>
+            <span>{attention.failure.message}</span> <Button size="small" onClick={attention.refresh}>Try again</Button>{" "}
+            {attention.failure.reference && <CopyReference reference={attention.failure.reference} />}
           </Feedback>
         ) : active === "review" && !attention.data ? (
           <Feedback kind="loading">Checking proposals…</Feedback>
@@ -800,10 +811,10 @@ function ReviewList({
                 <div className="kx-row-body">
                   <strong className="kx-row-title">{row.name}</strong>
                   <p className="kx-overview-meta">
-                    {row.proposal?.branchId && <span>{row.proposal.runId ? "Agent" : "Person"}</span>}
+                    {row.proposal?.branchId && <span>{row.proposal.runId ? "From an agent" : "From a person"}</span>}
                     <RelativeProjectTime at={row.at} />
-                    {"ready" in row && typeof row.ready === "number" && row.ready > 0 && <Status tone="info">{row.ready} ready for review</Status>}
-                    <Status tone={row.warning ? "warning" : active === "published" ? "success" : "info"}>
+                    {"ready" in row && typeof row.ready === "number" && row.ready > 0 && <Status tone="success">{row.ready} ready for review</Status>}
+                    <Status tone={row.warning ? "warning" : active === "published" || row.status === "Ready for review" ? "success" : "info"}>
                       {row.status}
                     </Status>
                   </p>
@@ -812,7 +823,7 @@ function ReviewList({
             ))}
           </ul>
         ) : active === "published" ? (
-          <p className="kx-meta">No verified publications yet.</p>
+          <p className="kx-meta">No published edits yet.</p>
         ) : workspace.proposals.length ? (
           <p className="kx-meta">No proposals waiting in recent reviews.</p>
         ) : (
@@ -834,11 +845,11 @@ function HelpView() {
         <ActionLink primary to="/jira?example=guided">Try the 2-minute example</ActionLink>
       </Panel>
       <Panel title="Practice in Jira">
-        <p>Review changes on two practice tasks created after you confirm.</p>
+        <p>Kinlet adds two practice tasks to this project, after you confirm, and walks you through one review.</p>
         <ActionLink to="/jira?view=practice">Practice with real Jira tasks</ActionLink>
       </Panel>
       <Panel title="Agent setup">
-        <p>Find the connection address and setup steps.</p>
+        <p>Connect Codex or Claude Code to this project.</p>
         <ActionLink to={routes.agents}>Connect an agent</ActionLink>
       </Panel>
       <footer>
@@ -861,7 +872,7 @@ function ClassicTicketTools() {
   ] as const;
   return (
     <details
-      className="kx-disclosure"
+      className="kx-disclosure kx-classic-tools"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary aria-label="Classic ticket tools">
@@ -869,6 +880,7 @@ function ClassicTicketTools() {
         <span className="kx-classic-description">Earlier ticket-by-ticket tools. Kept for teams that already use them.</span>
       </summary>
       <ul className="kx-list">
+        <li><Link className="text-link" to="/jira?example=checkout">Checkout example</Link></li>
         {links.map(([view, label]) => (
           <li key={view}>
             <Link className="kx-row-title" to={"/jira?view=" + view}>
@@ -972,7 +984,7 @@ function NewAgentTask({
           </label>
           <Button type="submit" variant="primary" disabled={busy || !branch || !objective.trim()}
             disabledReason={!busy ? !branch ? "Choose a branch." : "Describe the task." : undefined}>
-            {busy ? "Preparing…" : "Copy instructions for Codex"}
+            {busy ? "Preparing…" : "Copy agent instructions"}
           </Button>
           {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
           {clipboardTask && (
@@ -984,7 +996,7 @@ function NewAgentTask({
               to copy them.
             </Feedback>
           )}
-          {copied && <Feedback kind="success">Instructions copied. Paste them into Codex.</Feedback>}
+          {copied && <Feedback kind="success">Instructions copied. Paste them into your agent.</Feedback>}
         </form>
       ) : (
         <Empty title="Create a branch first" action={<ActionLink primary to={routes.history}>Open History</ActionLink>}>
@@ -1048,7 +1060,7 @@ function TrackingSummary({ status, initial, settingsLink = false }: {
           (pageCount ? " and " + countLabel(pageCount, "Confluence page") : "")
         : "Tracking on"}</span>
       {status?.enabled && status.lastSuccessfulSync && (
-        <span>checked <RelativeProjectTime at={status.lastSuccessfulSync} /></span>
+        <span>last checked <RelativeProjectTime at={status.lastSuccessfulSync} /></span>
       )}
       {settingsLink && <Link className="text-link" to={routes.settings} aria-label="Tracking settings">Settings</Link>}
     </p>
@@ -1131,21 +1143,19 @@ function ProjectOverview({
             </Feedback>
           </Panel>
         ) : workKept && hasReviews ? (
-          <Panel title="Work kept">
-            <p className="kx-work-kept-count">
-              {countLabel(workKept.reviewed, "edit reviewed", "edits reviewed")}
-            </p>
-            <p>
-              {countLabel(workKept.published, "edit published", "edits published")} · {countLabel(workKept.fixed, "held edit fixed and published", "held edits fixed and published")}
-            </p>
-            <p className="kx-meta">Recent reviews you can access.</p>
+          <Panel title="Work kept" className="kx-work-kept">
+            <dl className="kx-metrics">
+              <div><dt>{workKept.reviewed === 1 ? "Edit reviewed" : "Edits reviewed"}</dt><dd>{workKept.reviewed}</dd></div>
+              <div><dt>{workKept.published === 1 ? "Edit published" : "Edits published"}</dt><dd>{workKept.published}</dd></div>
+              <div><dt>{workKept.fixed === 1 ? "Held edit fixed" : "Held edits fixed"}</dt><dd>{workKept.fixed}</dd></div>
+            </dl>
           </Panel>
         ) : example}
         {status || tracking.error ? (
           <HistoryView compact scan={status?.lastSuccessfulSync} />
         ) : (
           <Panel title="Recent changes">
-            <Feedback kind="loading">Loading recorded changes…</Feedback>
+            <Feedback kind="loading">Loading recent changes…</Feedback>
           </Panel>
         )}
       </div>
@@ -1181,7 +1191,7 @@ function ConnectedSection({
       <>
         <PageTitle
           title="History"
-          description="Open a recorded point in time, compare sources, or name a milestone."
+          description="Every saved version of your Jira tasks and Confluence pages."
         />
         <HistoryView workspace={workspace} />
       </>
@@ -1191,8 +1201,8 @@ function ConnectedSection({
     return (
       <>
         <PageTitle title="Branches"
-          description="Draft changes from a saved version before sending them for review."
-          actions={<ActionLink primary to={routes.history + "&pick=version"}>New branch</ActionLink>}
+          description="Draft edits from a saved version, then send them for review."
+          actions={<ActionLink primary to={routes.history + "&pick=version"} arrow={false}>New branch</ActionLink>}
         />
         <Panel>
           {workspace.branches.length ? (
@@ -1201,15 +1211,15 @@ function ConnectedSection({
                 const base = workspace.checkpoints.find(({ id }) => id === branch.checkpointId);
                 const at = base?.recordedAt ?? base?.finishedAt ?? base?.startedAt;
                 const proposed = workspace.proposals.some(({ branchId }) => branchId === branch.id);
-                const status = branch.repair ? fieldLabel(branch.repair.field, branch.repair.source.kind) + " fix"
+                const status = branch.repair ? "Fixing " + fieldLabel(branch.repair.field, branch.repair.source.kind).toLowerCase()
                   : proposed ? "In review" : "Draft";
                 return (
                   <ProjectRow key={branch.id} to={recordLink("branch", branch.id)} action="Open" label={"Open " + branch.name}>
                     <div className="kx-row-body">
                       <strong className="kx-row-title">{branch.name}</strong>
                       <p className="kx-overview-meta">
-                        {at ? <span>From version <time dateTime={at}>{projectDate(at)}</time></span>
-                          : <span>From a saved version</span>}
+                        {at ? <span>Started from the <time dateTime={at}>{projectDate(at)}</time> version</span>
+                          : <span>Starting version date unavailable</span>}
                         <Status tone={branch.repair ? "warning" : proposed ? "info" : "neutral"}>{status}</Status>
                       </p>
                     </div>
@@ -1229,7 +1239,7 @@ function ConnectedSection({
       <>
         <PageTitle
           title="Agents"
-          description="Give an agent a saved version of your project. It proposes edits for you to approve."
+          description="Give an agent a saved version of your project to propose edits for review."
         />
         <ConnectionPanel address={workspace.mcpAddress} />
         <NewAgentTask branches={workspace.branches} onPrepared={retry} />
@@ -1267,17 +1277,14 @@ function ConnectedSection({
       <>
         <PageTitle
           title="Reviews"
-          description="Review proposed edits, revise held changes, and verify what was published."
+          description="Approve agent edits, fix held ones, and check what reached Jira."
         />
         <ReviewList workspace={workspace} attention={attention} />
       </>
     );
   return (
     <>
-      <PageTitle
-        title="Settings"
-        description="Manage tracking, project sources, and how your team uses Kinlet."
-      />
+      <PageTitle title="Settings" />
       {!workspace.canManage && <Feedback>A project admin can change these settings.</Feedback>}
       <Tracking canManage={workspace.canManage} />
       <LiveWorkspace settingsOnly />
@@ -1287,6 +1294,11 @@ function ConnectedSection({
 }
 
 function ConnectionPanel({ address }: { address?: string }) {
+  const [params] = useSearchParams();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (params.get("connect") === "1") panel.current?.focus();
+  }, [params]);
   const [clipboard, setClipboard] = useState<"copied" | "failed">();
   const [recentTaskKey, setRecentTaskKey] = useState<string>();
   useEffect(() => {
@@ -1309,7 +1321,8 @@ function ConnectionPanel({ address }: { address?: string }) {
   }
 
   return (
-    <Panel title="Connect an agent">
+    <div ref={panel} tabIndex={-1}>
+    <Panel title="Connect an agent" className="kx-connect-agent">
       <p>Tested with Codex and Claude Code.</p>
       <ol className="kx-agent-setup">
         <li>
@@ -1339,5 +1352,6 @@ function ConnectionPanel({ address }: { address?: string }) {
         <span>Ask Rovo: “What changed since we reviewed {recentTaskKey ?? "this task"}?”</span>
       </div>
     </Panel>
+    </div>
   );
 }

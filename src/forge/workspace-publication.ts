@@ -567,6 +567,7 @@ command("workspace.publication", async (actor, payload) => {
   return {
     id: data.id,
     proposalId: data.proposalId,
+    ...(reasonVisible && proposal && { proposalName: proposal.data.name }),
     reason: reasonVisible ? data.reason : "Review reason unavailable.",
     ...(reasonVisible && data.heldAtApproval && {
       heldAtApproval: data.heldAtApproval,

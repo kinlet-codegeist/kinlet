@@ -284,7 +284,7 @@ export async function invoke(
         canManage: fixture !== "member",
         mcpAddress,
         scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
-        checkpoints: isEmpty ? [] : [milestone, older],
+        checkpoints: isEmpty ? [] : [milestone, older, ...(payload.includeBranchVersions ? [repairCheckpoint] : [])],
         branches: isEmpty ? [] : [branch, repairBranch],
         runs: isEmpty ? [] : [
           ...preparedRun ? [preparedRun] : [],
@@ -595,6 +595,7 @@ export async function invoke(
       if (payload.publicationId === "repair-receipt")
         return {
           id: "repair-receipt",
+          proposalName: "Fix: title for NOVA-6",
           proposalId: "repair-proposal",
           reason: "The guest checkout rule was verified.",
           approvedAt: at,
@@ -613,6 +614,7 @@ export async function invoke(
         };
       return {
         id: "receipt",
+        proposalName,
         reason: "The retry rule still applies.",
         approvedAt: at,
         canContinue: true,
@@ -670,7 +672,7 @@ export async function invoke(
         entries: [
           {
             at,
-            title: "Approval recorded",
+            title: "Approved",
             detail: "The retry rule still applies.",
           },
         ],

@@ -11,6 +11,8 @@ import {
   WorkspaceRetention,
   WorkspaceDecisionSearch,
   WorkspaceSession,
+  codexInstructions,
+  MoreActions,
 } from "../components/WorkspaceWork";
 import { FieldDifference } from "../components/CheckpointComparison";
 import { Button, Notice, PageTitle } from "../components/ui";
@@ -246,13 +248,12 @@ export function LiveWorkspace({
 
     return (
       <>
-        {opened.kind === "publication" && <PageTitle title="Publication" />}
         {opened.kind === "proposal" ? (
           <WorkspaceProposalReview
             standalone
             key={opened.id}
             id={opened.id}
-            onBranch={async (id) => openRecord("branch", id)}
+            onBranch={async (id) => navigate(recordLink("branch", id) + "&from=review")}
             onApproved={async (id) => openRecord("publication", id)}
           />
         ) : (
@@ -262,7 +263,6 @@ export function LiveWorkspace({
             onApplied={onReviewChanged}
             onBranch={async (id) => openRecord("branch", id)}
             onReview={(id) => openRecord("proposal", id)}
-            onCheckpoint={async (id) => openRecord("checkpoint", id)}
           />
         )}
       </>
@@ -284,7 +284,6 @@ export function LiveWorkspace({
     );
     return (
       <>
-        <PageTitle title="History" />
         {error && (
           <p role="alert" className="live-error">
             <ErrorNotice error={error} />
@@ -341,10 +340,6 @@ export function LiveWorkspace({
               await load();
               setOpened({ kind: "branch", id });
             }}
-            onCheckpoint={async (id) => {
-              await load();
-              setOpened({ kind: "checkpoint", id });
-            }}
           />
         </details>
       )}
@@ -389,7 +384,7 @@ export function LiveWorkspace({
               <Button
                 disabled={!!busy}
                 onClick={() =>
-                  void perform("Finding project sources…", async () => {
+                  void perform("Finding tasks and pages…", async () => {
                     const result =
                       await workspaceRequest<DiscoveredSources>("discover");
                     setDiscovered(result);
@@ -430,7 +425,7 @@ export function LiveWorkspace({
                   <p>Confirm the pages that belong to this project.</p>
                   {workspace.scope && (
                     <p>
-                      Existing sources outside these suggestions remain
+                      Previously selected tasks and pages remain
                       selected. Edit the selection manually to remove them.
                     </p>
                   )}
@@ -495,8 +490,8 @@ export function LiveWorkspace({
                             await workspaceRequest("capture", {
                               requestId: initialCapture.current,
                               name: workspace.checkpoints.length
-                                ? "Sources updated"
-                                : "Initial project state",
+                                ? "Updated milestone selection"
+                                : "First project version",
                             });
                             initialCapture.current = crypto.randomUUID();
                             setDiscovered(undefined);
@@ -560,29 +555,30 @@ export function LiveWorkspace({
         <>
           {!workspace.canManage && (
             <Panel title="Tasks and pages">
-              <p>Named milestones use the tasks and pages selected for this project.</p>
-              <p className="kx-meta">{workspace.scope
-                ? "Milestone sources are configured."
-                : "Milestone sources are waiting for setup."}</p>
+              <p>{workspace.scope
+                ? "Named milestones include your project's chosen tasks and pages."
+                : "No tasks or pages chosen for milestones yet."}</p>
             </Panel>
           )}
           <Panel title="Agents">
-            <p>Open Agents for the connection address and setup steps.</p>
+            <p>Set up agents on the Agents page.</p>
             <ActionLink to="/jira?view=agents">Connect an agent</ActionLink>
           </Panel>
           <Panel title="Review rules">
-            <p>Choose which edits need evidence and who can approve them.</p>
+            <p>Choose which edits need a supporting quote and who can approve them.</p>
             <TemplateSettings templates={templates} canManage={workspace.canManage} embedded
               onSaved={(saved) => setTemplates((items) => items.map((item) => item.id === saved.id ? saved : item))} />
           </Panel>
-          <Panel title="Linked projects">
-            <p>See Jira tasks in other projects that link to work here.</p>
-            <CrossProjectImpact embedded />
-          </Panel>
-          <Panel title="Agent session storage">
-            <p>Set how long shared agent sessions stay available.</p>
-            <WorkspaceRetention canManage={workspace.canManage} />
-          </Panel>
+          <details className="kx-panel kx-disclosure">
+            <summary>Advanced</summary>
+            <Panel title="Linked projects">
+              <p>Find tasks in other projects that link to a task here.</p>
+              <CrossProjectImpact embedded />
+            </Panel>
+            <Panel title="Agent session history">
+              <WorkspaceRetention canManage={workspace.canManage} />
+            </Panel>
+          </details>
         </>
       )}
       {!settingsOnly && workspace && !workspace.scope && !workspace.canManage && (
@@ -753,10 +749,6 @@ export function LiveWorkspace({
             setOpened({ kind: "branch", id });
           }}
           onReview={(id) => setOpened({ kind: "proposal", id })}
-          onCheckpoint={async (id) => {
-            await load();
-            setOpened({ kind: "checkpoint", id });
-          }}
         />
       )}
       {opened?.kind === "session" && (
@@ -880,7 +872,7 @@ function CheckpointReview({
         if (active) setComparison(value);
       },
       (err) => {
-        if (active) setError(projectError(err, "compare source versions"));
+        if (active) setError(projectError(err, "compare versions"));
       },
     );
     return () => {
@@ -924,7 +916,7 @@ function CheckpointReview({
   const heading = savedSource
     ? sourceLabel(savedSource.source, savedSource.label)
     : checkpoint.automatic
-      ? "Saved source version"
+      ? "Saved version"
       : checkpoint.name;
   async function createBranch(event: FormEvent) {
     event.preventDefault();
@@ -957,17 +949,48 @@ function CheckpointReview({
       });
       navigate(recordLink("checkpoint", result.id));
     } catch (err) {
-      setError(projectError(err, "open the recorded project version"));
+      setError(projectError(err, "open this project version"));
     } finally {
       setOpeningProject(false);
     }
   }
 
+  const savedAt = recordedAt ?? checkpoint.finishedAt ?? checkpoint.startedAt;
+  const title = recordedAt ? "Project version · " + projectDate(recordedAt) : heading;
   return (
+    <>
+      <PageTitle title={title} actions={checkpoint.finishedAt && (
+        <>
+          {!namingBranch && (
+            <Button variant="primary" onClick={() => setNamingBranch(true)}>
+              Create branch from this version
+            </Button>
+          )}
+          <MoreActions label="More version actions">
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                downloadJson(
+                  "kinlet-checkpoint-" + checkpointId.slice(0, 8) + ".json",
+                  await workspaceRequest("exportCheckpoint", { checkpointId }),
+                );
+              } catch (err) {
+                setError(projectError(err, "download this version"));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Download as JSON
+          </Button>
+          </MoreActions>
+        </>
+      )} />
     <section className="card padded-card workspace-card">
-      <h2>{heading}</h2>
-      {checkpoint.finishedAt && (
-        namingBranch ? (
+      {namingBranch && checkpoint.finishedAt && (
           <form className="workspace-form" onSubmit={createBranch}>
             <label>
               New branch name
@@ -989,39 +1012,14 @@ function CheckpointReview({
               </Button>
             </div>
           </form>
-        ) : (
-          <div className="kx-actions">
-            <Button variant="primary" onClick={() => setNamingBranch(true)}>
-              Create branch from this version
-            </Button>
-            {checkpoint.automatic && (
-              <Button disabled={openingProject} onClick={openProjectVersion}>
-                {openingProject ? "Opening…" : "View project at this time"}
-              </Button>
-            )}
-          </div>
-        )
       )}
-      {recordedAt ? (
-        <>
-          <p>
-            Recorded {projectDate(recordedAt)}. Each source shows its last saved
-            version at that time.
-          </p>
-          <p>This view includes recorded sources that you can access.</p>
-          {checkpoint.limited && (
-            <p>
-              This view includes the 40 most recently captured sources at that
-              time.
-            </p>
-          )}
-        </>
-      ) : (
-        <p>
-          {checkpoint.finishedAt ? "Saved " : "Saving since "}
-          {projectDate(checkpoint.finishedAt ?? checkpoint.startedAt)}
-        </p>
+      {checkpoint.finishedAt && checkpoint.automatic && (
+        <Button disabled={openingProject} onClick={openProjectVersion}>
+          {openingProject ? "Opening…" : "View project at this time"}
+        </Button>
       )}
+      {!recordedAt && <p>{checkpoint.finishedAt ? "Saved " : "Saving since "}{projectDate(savedAt)}</p>}
+      {checkpoint.limited && <p>Showing the 40 most recently saved tasks and pages at that time.</p>}
       {error && (
         <p role="alert" className="live-error">
           <ErrorNotice error={error} />
@@ -1054,11 +1052,12 @@ function CheckpointReview({
                 ).length,
                 "Confluence page",
               )}
+              <span aria-hidden="true"> · </span>as saved on {projectDate(savedAt)}
             </p>
           )}
           {coverage.unavailable > 0 && (
             <p>
-              {countLabel(coverage.unavailable, "source is", "sources are")}{" "}
+              {countLabel(coverage.unavailable, "task or page is", "tasks or pages are")}{" "}
               unavailable to this account.
             </p>
           )}
@@ -1073,7 +1072,7 @@ function CheckpointReview({
       )}
       {source && (
         <>
-          <label className="live-select">
+          <label className="kx-source-select">
             Compare with
             <select
               value={target}
@@ -1082,7 +1081,7 @@ function CheckpointReview({
                 setTarget(e.target.value);
               }}
             >
-              <option value="">Current Jira or Confluence</option>
+              <option value="">Now in Jira</option>
               {candidates
                 .filter(
                   (entry) =>
@@ -1092,7 +1091,7 @@ function CheckpointReview({
                 )
                 .map((entry) => (
                   <option key={entry.id} value={entry.id}>
-                    {entry.name} ·{" "}
+                    Version ·{" "}
                     {projectDate(
                       entry.recordedAt ?? entry.finishedAt ?? entry.startedAt,
                     )}
@@ -1113,8 +1112,7 @@ function CheckpointReview({
               (entry) => entry.id !== id && entry.recordedAt,
             ) && (
               <p>
-                To compare project states, open a second time from recorded
-                history.
+                Save another version to compare project changes.
               </p>
             )}
           {comparingStates && (
@@ -1171,28 +1169,28 @@ function CheckpointReview({
                             {entry.status === "changed"
                               ? "Changed"
                               : entry.status === "only_before"
-                                ? "Only in this state"
-                                : "Only in compared state"}
+                                ? "Only in this version"
+                                : "Only in the other version"}
                           </small>
                         </li>
                       ))}
                   </ul>
                 </>
               ) : (
-                <p role="status">Comparing project states…</p>
+                <p role="status">Comparing versions…</p>
               )}
             </div>
           )}
           {comparison ? (
             <SavedVersionComparison
               comparison={comparison}
-              earlierLabel={recordedAt ? "This project state" : "Saved version"}
+              earlierLabel="This version"
               laterLabel={
                 target
                   ? comparingStates
-                    ? "Compared project state"
-                    : "Compared version"
-                  : "Current version"
+                    ? "Other version"
+                    : "Other version"
+                  : source.kind === "jira" ? "Now in Jira" : "Now in Confluence"
               }
             />
           ) : (
@@ -1200,31 +1198,8 @@ function CheckpointReview({
           )}
         </>
       )}
-      {checkpoint.finishedAt && (
-        <details className="kx-disclosure">
-          <summary>Export options</summary>
-          <Button
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError("");
-              try {
-                downloadJson(
-                  "kinlet-checkpoint-" + checkpointId.slice(0, 8) + ".json",
-                  await workspaceRequest("exportCheckpoint", { checkpointId }),
-                );
-              } catch (err) {
-                setError(projectError(err, "download the saved sources"));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Download saved sources (JSON)
-          </Button>
-        </details>
-      )}
     </section>
+    </>
   );
 }
 
@@ -1326,10 +1301,10 @@ function SavedVersionComparison({
           ))}
         </>
       ) : (
-        <p>No differences in the text, status or priority.</p>
+        <p>No differences.</p>
       )}
       <details className="kx-disclosure">
-        <summary>Read both versions</summary>
+        <summary>Show both</summary>
         {versions}
       </details>
     </div>
@@ -1490,7 +1465,7 @@ function BranchEditor({
         }
       },
       (err) => {
-        if (active) setError(projectError(err, "compare this source"));
+        if (active) setError(projectError(err, "compare this version"));
       },
     );
     return () => {
@@ -1584,9 +1559,13 @@ function BranchEditor({
             : { name: proposalName.trim() || draft.branch.name.slice(0, 100) }),
         },
       );
+      if (kind === "session") {
+        // The task page also offers Copy and a fallback if clipboard access fails.
+        await navigator.clipboard?.writeText(codexInstructions(result.id, taskObjective)).catch(() => {});
+      }
       await onOpen(kind, result.id);
     } catch (err) {
-      setError(projectError(err, kind === "session" ? "prepare the Codex task" : "submit the proposal"));
+      setError(projectError(err, kind === "session" ? "prepare the agent task" : "submit the proposal"));
     } finally {
       setBusy(false);
     }
@@ -1597,11 +1576,11 @@ function BranchEditor({
             className="workspace-form"
             onSubmit={(event) => void openWork(event, "session")}
           >
-            <h2>{repair ? "Prepare a repair task" : "Prepare a Codex task"}</h2>
+            <h2>{repair ? "Prepare a repair task" : "Prepare an agent task"}</h2>
             {coverage && (
               <details className="kx-disclosure">
                 <summary>
-                  Saved sources ·{" "}
+                  Saved tasks and pages ·{" "}
                   {countLabel(
                     coverage.sources.filter(
                       (entry) => entry.status === "captured",
@@ -1623,13 +1602,13 @@ function BranchEditor({
                 </ul>
                 {!!coverage.unavailable && (
                   <p className="kx-meta">
-                    Some sources are unavailable to this account.
+                    Some tasks and pages are unavailable to this account.
                   </p>
                 )}
               </details>
             )}
             <label>
-              What should Codex do?
+              What should the agent do?
               <textarea
                 maxLength={1000}
                 value={taskObjective}
@@ -1689,7 +1668,7 @@ function BranchEditor({
               disabled={busy || !taskObjective.trim()}
               disabledReason={!busy ? "Describe the task." : undefined}
             >
-              {busy ? "Preparing…" : "Prepare Codex instructions"}
+              {busy ? "Preparing…" : "Copy agent instructions"}
             </Button>
           </form>
   );
@@ -1707,7 +1686,6 @@ function BranchEditor({
             ({ source }) => sourceKey(source) === sourceKey(repair.source),
           )}
           evidence={draft.repairEvidence}
-          canManage={canManage}
           direct={direct}
           onSubmit={(id) => onOpen("proposal", id)}
           onReload={async () => {
@@ -1724,7 +1702,7 @@ function BranchEditor({
             <ArrowLeft size={16} aria-hidden="true" /> Back to fix
           </Link>
         )}
-        <PageTitle title="Prepare a Codex task" />
+        <PageTitle title="Prepare an agent task" />
         <section className="card padded-card workspace-card">
           {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
           {agentForm}
@@ -1784,7 +1762,7 @@ function BranchEditor({
         {notice && <Feedback kind="success">{notice}</Feedback>}
         {!draft && !error && (
           <Feedback kind="loading">
-            Loading saved drafts and source access…
+            Loading drafts and checking access…
           </Feedback>
         )}
         {draft && (
@@ -1807,7 +1785,7 @@ function BranchEditor({
                 setAgentMode(true);
               }}
             >
-              Prepare Codex task
+              Prepare agent task
             </button>
           </div>
         )}
@@ -1865,7 +1843,7 @@ function BranchEditor({
             )}
             {comparison && (
               <details className="kx-disclosure">
-                <summary>Compare saved and current source</summary>
+                <summary>Compare saved and current versions</summary>
                 <div className="live-versions">
                   <Version
                     heading="Starting state"

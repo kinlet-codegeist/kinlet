@@ -46,7 +46,7 @@ export function GuidedReview({
     >
       <div className="kx-example-banner">
         <p>
-          <strong>Example</strong> · Sample data in your browser. Nothing is
+          <strong>Example</strong><span aria-hidden="true"> · </span>Sample data in your browser. Nothing is
           saved to Jira.
         </p>
         <Link className="text-link" to="/jira?view=help">
@@ -136,7 +136,6 @@ export function GuidedReview({
               <WorkspaceReceipt
                 id={guidedCheckout.receiptId}
                 onReview={() => setStage("approval")}
-                onCheckpoint={async () => {}}
                 onBranch={async () => {}}
                 onApplied={() => {
                   if (sample.workKept().kept) setStage("held");
@@ -148,7 +147,6 @@ export function GuidedReview({
             <RepairEditor
               key={repairReload}
               {...sample.repairDetails()}
-              canManage={false}
               direct
               onBack={() => setStage("held")}
               onSubmit={async () => {

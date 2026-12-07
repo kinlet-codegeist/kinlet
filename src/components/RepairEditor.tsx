@@ -25,7 +25,6 @@ import {
   recordLink,
   sourceLabel,
 } from "./ProjectUI";
-import { BranchReferences } from "./WorkspaceEvidence";
 import { Button, PageTitle } from "./ui";
 
 type SourceComparison = { saved: Observation; current: Observation };
@@ -63,7 +62,6 @@ export function RepairEditor({
   targetError,
   previous,
   evidence,
-  canManage,
   direct,
   onSubmit,
   onReload,
@@ -76,7 +74,6 @@ export function RepairEditor({
   targetError?: UiError | string;
   previous?: DraftChange;
   evidence?: RepairEvidence;
-  canManage: boolean;
   direct: boolean;
   onSubmit: (id: string) => Promise<void>;
   onReload: () => Promise<void>;
@@ -295,24 +292,17 @@ export function RepairEditor({
       <PageTitle
         title={"Fix " + field + (targetLabel ? " · " + targetLabel : "")}
         description={
-          "Only the " +
-          field +
-          " can change. Other edits and approvals stay as they are."
-        }
-        actions={
-          !example && (
-            <BranchReferences branch={branch} canManage={canManage} compact />
-          )
+          "The rule this " + field + " was based on changed. Pick the rule it should follow now, then write the new " + field + "."
         }
       />
       {inaccessible ? (
         <Feedback kind="error">
-          Restore access to the task and its supporting sources, then reopen the
+          Restore access to the task and its requirements, then reopen the
           fix.
         </Feedback>
       ) : targetError ? (
         <Feedback kind="error">
-          <ErrorNotice error={targetError} />{" "}
+          <ErrorNotice error={typeof targetError === "string" ? targetError : { ...targetError, message: targetError.message.replace(/ Try again\.$/, "") }} />{" "}
           <button
             type="button"
             className="text-link"
@@ -346,7 +336,7 @@ export function RepairEditor({
             )}
             {sourceError && (
               <Feedback kind="error">
-                <ErrorNotice error={sourceError} />{" "}
+                <ErrorNotice error={{ ...sourceError, message: sourceError.message.replace(/ Try again\.$/, "") }} />{" "}
                 <button
                   type="button"
                   className="text-link"
@@ -385,13 +375,13 @@ export function RepairEditor({
                 </p>
                 {comparison?.current.status === "captured" && !sameVersion && (
                   <p className="kx-repair-note">
-                    This source changed again. Kinlet will recheck the quote
+                    This requirement changed again. Kinlet will recheck the quote
                     before approval.
                   </p>
                 )}
                 {comparison?.current.status !== "captured" && (
                   <p className="kx-repair-note">
-                    The current source could not be checked.
+                    The current version could not be checked.
                   </p>
                 )}
                 <div className="kx-repair-options">
@@ -525,13 +515,14 @@ export function RepairEditor({
           <div className="kx-repair-actions">
             {!example && (
               <Link className="text-link" to={agentUrl}>
-                Let Codex fix it instead{" "}
+                Let an agent fix it instead{" "}
                 <ArrowRight size={16} aria-hidden="true" />
               </Link>
             )}
             <Button
               type="submit"
               variant="primary"
+              disabledReason={busy ? undefined : !matchingQuote ? "Choose a matching quote." : "Complete the edit."}
               disabled={
                 busy ||
                 !matchingQuote ||

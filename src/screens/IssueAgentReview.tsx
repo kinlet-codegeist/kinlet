@@ -7,6 +7,7 @@ import { Feedback } from "../components/ProjectUI";
 import { Button } from "../components/ui";
 import {
   AgentInstructions,
+  codexInstructions,
 } from "../components/WorkspaceWork";
 
 export function IssueAgentReview({ issueId }: { issueId: string }) {
@@ -67,9 +68,10 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
           requestId: requestId.current,
         },
       );
+      await navigator.clipboard?.writeText(codexInstructions(id, objective.trim())).catch(() => {});
       setRun({ id, objective: objective.trim() });
     } catch (reason) {
-      setError(projectError(reason, "prepare Codex instructions"));
+      setError(projectError(reason, "prepare agent instructions"));
     } finally {
       preparing.current = false;
       setBusy(false);
@@ -94,7 +96,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
   }
 
   return (
-    <main className="card padded-card workspace-card">
+    <main className="kx-shell card padded-card workspace-card">
       <h2>{run ? "Agent review ready" : "Prepare agent review"}</h2>
       {error && (
         <Feedback kind="error">
@@ -104,7 +106,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
               size="small"
               onClick={() => setReload((value) => value + 1)}
             >
-              Reload context
+              Find requirements again
             </Button>
           )}
         </Feedback>
@@ -125,10 +127,10 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
             onSubmit={(event) => void prepare(event)}
           >
             <p>
-              <strong>{context.task.key}</strong> · {context.task.title}
+              <strong>{context.task.key + " · " + context.task.title}</strong>
             </p>
             <label>
-              What should Codex review?
+              What should the agent review?
               <textarea
                 required
                 maxLength={1000}
@@ -156,7 +158,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
                         );
                       }}
                     />
-                    {page.title} · Linked from this Jira task
+                    {page.title + " · Linked from this Jira task"}
                   </label>
                 ))}
               </fieldset>
@@ -172,8 +174,9 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
               type="submit"
               variant="primary"
               disabled={busy || !objective.trim()}
+              disabledReason={busy ? undefined : "Describe the task."}
             >
-              {busy ? "Preparing…" : "Prepare Codex instructions"}
+              {busy ? "Preparing…" : "Copy agent instructions"}
             </Button>
           </form>
         )

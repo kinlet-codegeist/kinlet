@@ -33,10 +33,8 @@ function savedRun(key: string): DemoRun | undefined {
 
 export function LiveCheckoutDemo({
   onBranch,
-  onCheckpoint,
 }: {
   onBranch: (id: string) => Promise<void>;
-  onCheckpoint: (id: string) => Promise<void>;
 }) {
   const key = [
     "kinlet.checkout-demo",
@@ -64,8 +62,8 @@ export function LiveCheckoutDemo({
         ).href
       : undefined;
   const createLabel = useConfluence
-    ? "Create a practice ticket and page"
-    : "Create two practice tickets";
+    ? "Create a practice task and page"
+    : "Create two practice tasks";
 
   async function refresh(id = requestId) {
     const next = await workspaceRequest<DemoStatus>("checkoutDemoStatus", {
@@ -147,17 +145,17 @@ export function LiveCheckoutDemo({
               <div>
                 <h3>Checkout rules</h3>
                 <p>
-                  {useConfluence ? "A Confluence page" : "A second Jira ticket"}{" "}
+                  {useConfluence ? "A Confluence page" : "A second Jira task"}{" "}
                   with the rule that shoppers must sign in before paying.
                 </p>
               </div>
             </div>
           </div>
           <p className="muted">
-            Kinlet adds {useConfluence ? "the practice task" : "both tickets"}{" "}
+            Kinlet adds {useConfluence ? "the practice task" : "both tasks"}{" "}
             to this Jira project
             {runtime.projectKey && <> ({runtime.projectKey})</>}. Your existing
-            tickets stay as they are.
+            tasks are unchanged.
           </p>
           <div className="checkout-practice-actions">
             <Button type="submit" variant="primary" disabled={busy}>
@@ -200,7 +198,7 @@ export function LiveCheckoutDemo({
           {run && !busy && (
             <p className="muted">
               If Jira asked for access, return here after allowing it. Continue
-              setup to check for tickets from this run.
+              setup to check for tasks in this practice session.
             </p>
           )}
         </form>
@@ -319,7 +317,6 @@ export function LiveCheckoutDemo({
               practice
               onApplied={refresh}
               onBranch={onBranch}
-              onCheckpoint={onCheckpoint}
               onReview={(id) => setOpened({ kind: "proposal", id })}
             />
           )}

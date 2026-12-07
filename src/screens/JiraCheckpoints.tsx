@@ -93,7 +93,7 @@ export function JiraCheckpoints() {
   const example = showGuide || showExample || showPractice;
   const workspaceSection =
     record === "branch"
-      ? params.get("action") === "agent" ? "agents" : "project-branches"
+      ? params.get("action") === "agent" ? "agents" : params.get("from") === "review" ? "project-reviews" : "project-branches"
       : record === "checkpoint"
         ? "history"
         : record === "session"
@@ -187,9 +187,6 @@ export function JiraCheckpoints() {
             <LiveCheckoutDemo
               onBranch={async (id) =>
                 setParams({ view: "workspace", record: "branch", id })
-              }
-              onCheckpoint={async (id) =>
-                setParams({ view: "workspace", record: "checkpoint", id })
               }
             />
         ) : showAttention ? (

@@ -221,6 +221,7 @@ export function createGuidedCheckout() {
       case "publication":
         return {
           id: receiptId,
+          proposalName,
           proposalId,
           reason,
           approvedAt: date,
