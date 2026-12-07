@@ -13,7 +13,7 @@ const screens = [
   ["?fixture=overview-attention#/jira", "Ready to publish"],
   ["?fixture=overview-error#/jira", "Couldn't load reviews."],
   ["?fixture=guided-offline#/jira?example=guided", "Step 1 of 4"],
-  ["?fixture=overview-attention#/jira?view=project-reviews", "To review (3)"],
+  ["?fixture=overview-attention#/jira?view=project-reviews", "To review (2)"],
   [proposal, "1 on hold"],
   ["?fixture=target-conflict" + proposal, "Changed in Jira"],
   ["?fixture=shared-evidence" + proposal, "Shared requirements"],

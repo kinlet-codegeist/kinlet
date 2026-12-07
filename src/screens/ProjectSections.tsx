@@ -289,9 +289,10 @@ function historyRowTitle(entry: CheckpointSummary) {
   return "Saved change";
 }
 
-function HistoryRow({ entry, at }: {
+function HistoryRow({ entry, at, compact }: {
   entry: CheckpointSummary;
   at: string;
+  compact: boolean;
 }) {
   const kind = historyKind(entry);
   const title = historyRowTitle(entry);
@@ -309,11 +310,16 @@ function HistoryRow({ entry, at }: {
     >
       <span className="kx-timeline-icon"><Icon size={16} aria-hidden="true" /></span>
       <div className="kx-history-summary kx-overview-meta">
-        <strong className="kx-row-title">{title}</strong>
+        {compact ? (
+          <div className="kx-recent-title">
+            <strong className="kx-row-title" title={title}>{title}</strong>
+            <time dateTime={at}>{projectTime(at)}</time>
+          </div>
+        ) : <strong className="kx-row-title">{title}</strong>}
         {kind === "version" && (
           <span>{countLabel(entry.sourceCount, "task or page", "tasks and pages")}</span>
         )}
-        <time dateTime={at}>{projectTime(at)}</time>
+        {!compact && <time dateTime={at}>{projectTime(at)}</time>}
         {!entry.finishedAt && <Status tone="warning">Save incomplete</Status>}
       </div>
     </ProjectRow>
@@ -526,7 +532,7 @@ function HistoryView({
                 <h3 className="kx-history-date">{day}</h3>
                 <ol className="kx-timeline">
                   {group.map(({ entry, at }) => (
-                    <HistoryRow key={entry.id} entry={entry} at={at} />
+                    <HistoryRow key={entry.id} entry={entry} at={at} compact={compact} />
                   ))}
                 </ol>
               </section>
@@ -600,24 +606,66 @@ export function useReviewAttention(reviewPage: string | null, enabled = true) {
       active = false;
     };
   }, [request, reviewPage, enabled]);
-  const approved = new Set(
-    data?.publications.map(({ proposalId }) => proposalId),
-  );
-  const proposals =
-    data?.proposals.filter(({ id, held }) => held || !approved.has(id)) ?? [];
-  const publications =
-    data?.publications.filter(({ steps }) =>
-      steps?.some(
-        (status) => status !== "applied" && status !== "already_present",
-      ),
-    ) ?? [];
   return {
     data,
     failure,
-    proposals,
-    publications,
+    decisions: pendingDecisions(data),
     refresh: () => retry((value) => value + 1),
   };
+}
+
+type DecisionRow = {
+  id: string;
+  name: string;
+  at: string;
+  fromAgent?: boolean;
+  to: string;
+  action: string;
+  statuses: Array<{ text: string; tone: "info" | "success" | "warning" }>;
+};
+
+function pendingDecisions(data: ReviewAttention | undefined): DecisionRow[] {
+  if (!data) return [];
+  const reviewed = new Set(data.publications.map(({ proposalId }) => proposalId));
+  const proposals = new Map(data.proposals.map((proposal) => [proposal.id, proposal]));
+  const receipts = new Map<string, WorkspaceSummary["publications"][number]>();
+  // The server returns the newest receipts first. Prioritize checking a
+  // possibly completed write, then an edit that can still be published.
+  const priority = (steps: PublicationStep["status"][] | undefined) =>
+    steps?.includes("verification_required") ? 2 : steps?.includes("pending") ? 1 : 0;
+  for (const receipt of data.publications) {
+    if (!receipt.steps?.some((status) => status !== "applied" && status !== "already_present")) continue;
+    const key = receipt.proposalId ?? receipt.id;
+    const current = receipts.get(key);
+    if (!current || priority(receipt.steps) > priority(current.steps)) receipts.set(key, receipt);
+  }
+
+  const ids = new Set([
+    ...data.proposals.filter(({ id, held }) => held || !reviewed.has(id)).map(({ id }) => id),
+    ...receipts.keys(),
+  ]);
+  return [...ids].map((id) => {
+    const proposal = proposals.get(id);
+    const receipt = receipts.get(id);
+    const states: DecisionRow["statuses"] = [];
+    if (!receipt && (proposal?.ready || !proposal?.held))
+      states.push({ text: proposal?.ready ? proposal.ready + " ready for review" : "Ready for review", tone: "success" });
+    if (proposal?.held) states.push({ text: "On hold", tone: "warning" });
+    const next = priority(receipt?.steps);
+    if (receipt) states.push({
+      text: next === 2 ? "Check Jira" : next === 1 ? "Ready to publish" : "Needs another review",
+      tone: next === 1 ? "info" : "warning",
+    });
+    return {
+      id,
+      name: proposal?.name ?? "Approved edits",
+      at: proposal?.createdAt ?? receipt!.approvedAt,
+      fromAgent: proposal && Boolean(proposal.fromAgent),
+      to: receipt ? recordLink("publication", receipt.id) : recordLink("proposal", id),
+      action: next === 2 ? "Check Jira" : next === 1 ? "Publish" : "Review",
+      statuses: states,
+    };
+  });
 }
 
 type ReviewAttentionState = ReturnType<typeof useReviewAttention>;
@@ -642,27 +690,30 @@ function RelativeProjectTime({ at }: { at: string }) {
   );
 }
 
+function DecisionList({ rows, label }: { rows: DecisionRow[]; label?: string }) {
+  return (
+    <ul className="kx-list" aria-label={label}>
+      {rows.map(({ id, name, at, fromAgent, to, action, statuses }) => (
+        <ProjectRow key={id} to={to} action={action} label={action + " " + name}>
+          <div className="kx-row-body">
+            <strong className="kx-row-title">{name}</strong>
+            <p className="kx-overview-meta">
+              {fromAgent !== undefined && <span>{fromAgent ? "From an agent" : "From a person"}</span>}
+              <RelativeProjectTime at={at} />
+              {statuses.map(({ text, tone }) => <Status key={text} tone={tone}>{text}</Status>)}
+            </p>
+          </div>
+        </ProjectRow>
+      ))}
+    </ul>
+  );
+}
+
 function NeedsYourDecision({
-  attention: { data, failure, proposals, publications, refresh },
+  attention: { data, failure, decisions, refresh },
 }: {
   attention: ReviewAttentionState;
 }) {
-  const decisions = new Map(proposals.map((proposal) => [proposal.id, {
-    proposal, receipt: undefined as WorkspaceSummary["publications"][number] | undefined,
-  }]));
-  for (const receipt of publications) {
-    const key = receipt.proposalId ?? receipt.id;
-    const current = decisions.get(key);
-    if (current?.receipt && !receipt.steps?.includes("verification_required")) continue;
-    const known = data?.proposals.find(({ id }) => id === key);
-    decisions.set(key, {
-      proposal: current?.proposal ?? known ?? {
-        id: key, name: "Approved edits", createdAt: receipt.approvedAt,
-      },
-      receipt,
-    });
-  }
-
   return (
     <Panel title="Needs your decision">
       {failure ? (
@@ -672,36 +723,10 @@ function NeedsYourDecision({
         </Feedback>
       ) : !data ? (
         <Feedback kind="loading">Checking reviews…</Feedback>
-      ) : !decisions.size ? (
-        <p className="kx-meta">No decisions waiting in recent reviews.</p>
+      ) : decisions.length ? (
+        <DecisionList rows={decisions} label="Decisions" />
       ) : (
-        <ul className="kx-list" aria-label="Decisions">
-          {[...decisions.values()].map(({ proposal, receipt }) => {
-            const check = receipt?.steps?.includes("verification_required");
-            const publish = receipt?.steps?.includes("pending");
-            const action = check ? "Check Jira" : publish ? "Publish" : "Review";
-            const to = receipt ? recordLink("publication", receipt.id) : recordLink("proposal", proposal.id);
-            const held = proposal.held ?? 0;
-            const ready = proposal.ready ?? 0;
-            return (
-              <ProjectRow key={proposal.id} to={to} action={action} label={action + " " + proposal.name}>
-                <div className="kx-row-body">
-                  <strong className="kx-row-title">{proposal.name}</strong>
-                  <p className="kx-overview-meta">
-                    <span>{proposal.fromAgent ? "From an agent" : "From a person"}</span>
-                    <RelativeProjectTime at={proposal.createdAt} />
-                    {(!receipt && (ready > 0 || held === 0)) &&
-                      <Status tone="success">{ready ? ready + " ready for review" : "Ready for review"}</Status>}
-                    {!!held && <Status tone="warning">On hold</Status>}
-                    {receipt && <Status tone={publish ? "info" : "warning"}>
-                      {check ? "Check Jira" : publish ? "Ready to publish" : "Needs another review"}
-                    </Status>}
-                  </p>
-                </div>
-              </ProjectRow>
-            );
-          })}
-        </ul>
+        <p className="kx-meta">No decisions waiting in recent reviews.</p>
       )}
     </Panel>
   );
@@ -717,50 +742,21 @@ function ReviewList({
   const [active, setActive] = useState<"review" | "published">("review");
   const tabId = useId();
   const proposals = new Map(workspace.proposals.map((proposal) => [proposal.id, proposal]));
-  const queue = [
-    ...attention.proposals.map((proposal) => ({
-      id: proposal.id,
-      proposal: proposals.get(proposal.id),
-      name: proposal.name,
-      at: proposal.createdAt,
-      to: recordLink("proposal", proposal.id),
-      action: "Review",
-      status: proposal.held ? "On hold" : "Ready for review",
-      ready: proposal.held ? proposal.ready : undefined,
-      warning: !!proposal.held,
-    })),
-    ...attention.publications.map((receipt) => {
-      const proposal = proposals.get(receipt.proposalId ?? "");
-      const verify = receipt.steps?.includes("verification_required");
-      const ready = receipt.steps?.includes("pending");
-      return {
-        id: receipt.id,
-        proposal,
-        name: proposal?.name ?? "Approved edits",
-        at: proposal?.createdAt ?? receipt.approvedAt,
-        to: recordLink("publication", receipt.id),
-        action: verify ? "Check Jira" : ready ? "Publish" : "Review",
-        status: verify ? "Check Jira" : ready ? "Ready to publish" : "Needs another review",
-        warning: verify || !ready,
-      };
-    }),
-  ];
-  const published = workspace.publications.filter(({ steps }) =>
+  const published: DecisionRow[] = workspace.publications.filter(({ steps }) =>
     steps?.length && steps.every((step) => step === "applied" || step === "already_present"),
   ).map((receipt) => {
     const proposal = proposals.get(receipt.proposalId ?? "");
     return {
       id: receipt.id,
-      proposal,
+      fromAgent: proposal?.branchId ? Boolean(proposal.runId) : undefined,
       name: proposal?.name ?? "Approved edits",
       at: proposal?.createdAt ?? receipt.approvedAt,
       to: recordLink("publication", receipt.id),
       action: "Review",
-      status: "Published",
-      warning: false,
+      statuses: [{ text: "Published", tone: "success" }],
     };
   });
-  const rows = active === "review" ? queue : published;
+  const rows = active === "review" ? attention.decisions : published;
 
   return (
     <div className="kx-panel">
@@ -779,7 +775,7 @@ function ReviewList({
               document.getElementById(tabId + "-" + next)?.focus();
             }}
           >
-            {tab === "review" ? "To review" + (attention.data && !attention.failure ? " (" + queue.length + ")" : "") : "Published"}
+            {tab === "review" ? "To review" + (attention.data && !attention.failure ? " (" + attention.decisions.length + ")" : "") : "Published"}
           </Button>
         ))}
       </div>
@@ -792,23 +788,7 @@ function ReviewList({
         ) : active === "review" && !attention.data ? (
           <Feedback kind="loading">Checking proposals…</Feedback>
         ) : rows.length ? (
-          <ul className="kx-list kx-decision-list">
-            {rows.map((row) => (
-              <ProjectRow key={row.id} to={row.to} action={row.action} label={row.action + " " + row.name}>
-                <div className="kx-row-body">
-                  <strong className="kx-row-title">{row.name}</strong>
-                  <p className="kx-overview-meta">
-                    {row.proposal?.branchId && <span>{row.proposal.runId ? "From an agent" : "From a person"}</span>}
-                    <RelativeProjectTime at={row.at} />
-                    {"ready" in row && typeof row.ready === "number" && row.ready > 0 && <Status tone="success">{row.ready} ready for review</Status>}
-                    <Status tone={row.warning ? "warning" : active === "published" || row.status === "Ready for review" ? "success" : "info"}>
-                      {row.status}
-                    </Status>
-                  </p>
-                </div>
-              </ProjectRow>
-            ))}
-          </ul>
+          <DecisionList rows={rows} />
         ) : active === "published" ? (
           <p className="kx-meta">No published edits yet.</p>
         ) : workspace.proposals.length ? (
@@ -1114,7 +1094,7 @@ function ProjectOverview({
   const hasReviews = !!(data?.publications.length || attention.data?.publications.length);
   const newProject = !error && data && status && !status.enabled &&
     !attention.failure && attention.data &&
-    !data.proposals.length && !attention.proposals.length && !hasReviews;
+    !data.proposals.length && !attention.decisions.length && !hasReviews;
   const workKept = data?.workKept;
   const canManage = data?.canManage ?? false;
   const example = !error && data && !hasReviews && exampleWorkKept && (
@@ -1125,7 +1105,7 @@ function ProjectOverview({
     </Panel>
   );
 
-  const loading = !hasReviews && !data?.proposals.length && !attention.proposals.length &&
+  const loading = !hasReviews && !data?.proposals.length && !attention.decisions.length &&
     !status?.enabled && !error && !tracking.error && !attention.failure &&
     (!data || !status || !attention.data);
   if (loading)
@@ -1235,7 +1215,7 @@ function ConnectedSection({
       <>
         <PageTitle
           title="Agents"
-          description="Give an agent a saved version of your project to propose edits for review."
+          description="Agents propose edits to your Jira tasks. Nothing reaches Jira until you approve it."
         />
         <ConnectionPanel address={workspace.mcpAddress} />
         <NewAgentTask workspace={workspace} onPrepared={retry} />

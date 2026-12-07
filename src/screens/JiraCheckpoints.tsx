@@ -111,7 +111,7 @@ export function JiraCheckpoints() {
   );
   const reviewCount = showGuide || showExample || attention.failure
     ? 0
-    : attention.proposals.length + attention.publications.length;
+    : attention.decisions.length;
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [selected, view, showExample, showGuide, exampleInbox, recordId, params.get("action")]);

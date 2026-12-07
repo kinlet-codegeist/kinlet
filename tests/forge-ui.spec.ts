@@ -718,6 +718,7 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   const agents = "#/jira?view=agents";
   const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.goto(forge + "/?fixture=agents&env=production" + agents);
+  await expect(page.getByText("Agents propose edits to your Jira tasks. Nothing reaches Jira until you approve it.", { exact: true })).toBeVisible();
   await expect(page.getByText("Tested with Codex and Claude Code.", { exact: true })).toBeVisible();
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed NOVA-42?”")).toBeVisible();
   await page.getByRole("button", { name: "Copy", exact: true }).click();
@@ -768,15 +769,18 @@ test("Agents explains how to start tracking and creates nothing when tracking is
 test("Reviews separates open decisions from verified publications", async ({ page }) => {
   await page.goto(forge + "/?fixture=overview-attention#/jira?view=project-reviews");
   const content = page.locator("#kinlet-content");
-  const open = content.getByRole("tab", { name: "To review (3)", exact: true });
+  const open = content.getByRole("tab", { name: "To review (2)", exact: true });
   const published = content.getByRole("tab", { name: "Published", exact: true });
   await expect(open).toHaveAttribute("aria-selected", "true");
   const rows = content.getByRole("tabpanel");
-  await expect(rows.getByRole("link")).toHaveCount(3);
+  await expect(rows.getByRole("link")).toHaveCount(2);
   await expect(rows.getByText("From an agent", { exact: true }).first()).toBeVisible();
   await expect(rows.getByText("From a person", { exact: true })).toBeVisible();
-  await expect(rows.getByText("On hold", { exact: true })).toBeVisible();
-  await expect(rows.getByRole("link", { name: /^Publish / })).toHaveAttribute("href", /record=publication&id=receipt$/);
+  const checkout = rows.getByRole("link", { name: "Publish Nova checkout — eligibility and payment retry" });
+  await expect(rows.getByText("Nova checkout — eligibility and payment retry", { exact: true })).toHaveCount(1);
+  await expect(checkout.getByText("On hold", { exact: true })).toBeVisible();
+  await expect(checkout.getByText("Ready to publish", { exact: true })).toBeVisible();
+  await expect(checkout).toHaveAttribute("href", /record=publication&id=receipt$/);
   await open.focus();
   await page.keyboard.press("ArrowRight");
   await expect(published).toBeFocused();
@@ -839,7 +843,7 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   await expect(decisions.getByRole("link")).toHaveCount(2);
   await expect(page.getByText("Completed catalog proposal")).toHaveCount(0);
   const tabs = page.getByRole("navigation", { name: "Project navigation" });
-  await expect(tabs.getByRole("link", { name: "Reviews (3)", exact: true })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Reviews (2)", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open reviews", exact: true })).toHaveCount(0);
   const workKept = page.locator(".kx-panel").filter({
     has: page.getByRole("heading", { name: "Work kept", exact: true }),
@@ -856,6 +860,15 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   expect(pendingBox.width).toBeGreaterThan(workBox.width + recentBox.width);
   expect(pendingBox.y + pendingBox.height).toBeLessThan(workBox.y);
   expect(Math.abs(workBox.y - recentBox.y)).toBeLessThan(1);
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const sameLine = await recent.locator(".kx-history-row").evaluateAll((rows) => rows.every((row) => {
+      const title = row.querySelector(".kx-row-title")?.getBoundingClientRect();
+      const time = row.querySelector("time")?.getBoundingClientRect();
+      return title && time && Math.abs(title.top - time.top) < 2;
+    }));
+    expect(sameLine).toBe(true);
+  }
 
   await publish.click();
   await page.getByRole("button", { name: "Publish 1 edit to Jira" }).click();

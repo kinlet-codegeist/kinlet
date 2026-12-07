@@ -2657,3 +2657,38 @@ it("uses the latest complete automatic version and withholds restricted agent ta
   expect(restricted.runs[0]).not.toHaveProperty("objective");
   expect((await send("load")).runs[0]).not.toHaveProperty("objective");
 });
+
+it("loads older agent-task versions in a single project-scoped query", async () => {
+  const actor = await authorizeProject("99", "reviewer");
+  const other = await authorizeProject("98", "reviewer");
+  const oldIds = [crypto.randomUUID(), crypto.randomUUID()];
+  const otherId = crypto.randomUUID();
+  const at = "2026-11-26T22:00:00.000Z";
+  const version = { name: "Checkout review", author: actor.id, startedAt: at, finishedAt: at, sources: [ticket] };
+  for (const id of oldIds) {
+    await actor.store.insert("checkpoint", id, { id, ...version });
+    fixture.db!.prepare("UPDATE kinlet_workspace SET ordered_at = ? WHERE id = ?")
+      .run("2026-01-01T00:00:00.000Z", id);
+  }
+  await other.store.insert("checkpoint", otherId, { id: otherId, ...version });
+  for (let i = 0; i < 25; i++) {
+    const id = crypto.randomUUID();
+    await actor.store.insert("checkpoint", id, { id, ...version });
+  }
+  const before = fixture.sqlRequests;
+  await send("load", { includeAgentTasks: true });
+  const baseline = fixture.sqlRequests - before;
+
+  const expected = [...oldIds, oldIds[0], otherId];
+  const tasks = await Promise.all(expected.map(async (checkpointId, index) => {
+    const id = crypto.randomUUID();
+    const objective = "Review checkout " + index;
+    await actor.store.insert("run", id, { id, checkpointId, objective, createdAt: at });
+    return { id, objective };
+  }));
+  const after = fixture.sqlRequests;
+  const result = await send("load", { includeAgentTasks: true });
+  expect(fixture.sqlRequests - after).toBe(baseline + 1);
+  expect(result.runs).toEqual(expect.arrayContaining(tasks.slice(0, 3).map((task) => expect.objectContaining(task))));
+  expect(result.runs.find(({ id }: { id: string }) => id === tasks[3].id)).not.toHaveProperty("objective");
+});

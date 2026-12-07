@@ -456,11 +456,17 @@ command("workspace.load", async (actor, payload) => {
   if (includeAgentTasks) {
     // Only the Agents page needs these summaries. Reuse the permission reads
     // already made for proposals and check task text before returning it.
-    latestAutomaticVersion = await store.latestAutomaticCheckpoint();
-    const knownBases = new Map(checkpoints.map(({ id, data }) => [id, data]));
+    const knownBases = new Map([...checkpoints, ...olderCheckpoints].map(({ id, data }) => [id, data]));
+    const missingBaseIds = [...new Set(runs.map(({ data }) => data.checkpointId))]
+      .filter((id) => !knownBases.has(id));
+    const [latestVersion, missingBases] = await Promise.all([
+      store.latestAutomaticCheckpoint(),
+      store.checkpointsById(missingBaseIds),
+    ]);
+    latestAutomaticVersion = latestVersion;
+    for (const { id, data } of missingBases) knownBases.set(id, data);
     await forEachBatch(runs, async ({ data }) => {
-      const base = knownBases.get(data.checkpointId) ??
-        (await store.get<Checkpoint>("checkpoint", data.checkpointId))?.data;
+      const base = knownBases.get(data.checkpointId);
       if (!base) return;
       const required = data.sources ?? base.sources;
       if (required.length && (await Promise.all(required.map(read))).every(Boolean))
