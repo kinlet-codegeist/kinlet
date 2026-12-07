@@ -725,7 +725,7 @@ test("Agents copies the installed endpoint and prepares a task from the selected
   const agents = "#/jira?view=agents";
   const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.goto(forge + "/?fixture=agents&env=production" + agents);
-  await expect(page.getByText("Tested with Codex.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tested with Codex and Claude Code.", { exact: true })).toBeVisible();
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed NOVA-42?”")).toBeVisible();
   await page.getByRole("button", { name: "Copy", exact: true }).click();
   await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/8b985948-8740-4b43-8bc1-ab1da77f5516");
@@ -991,7 +991,7 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: "Recorded project state" },
     { url: "#/jira?view=project-branches", ready: "Branches" },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
-    { url: "#/jira?view=agents", ready: "Tested with Codex." },
+    { url: "#/jira?view=agents", ready: "Tested with Codex and Claude Code." },
     { url: "#/jira?view=agents&task=new", ready: "New agent task" },
     { url: "#/jira?view=workspace&record=session&id=nova-run", ready: "Copy Codex instructions", advanced: true },
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },

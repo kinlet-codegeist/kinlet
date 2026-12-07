@@ -1333,7 +1333,7 @@ function ConnectionPanel({ address }: { address?: string }) {
 
   return (
     <Panel title="Connect an agent">
-      <p>Tested with Codex.</p>
+      <p>Tested with Codex and Claude Code.</p>
       <ol className="kx-agent-setup">
         <li>
           Ask a site admin to open Atlassian Administration → Apps → Sites → your site

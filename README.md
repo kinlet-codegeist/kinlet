@@ -12,6 +12,8 @@ Kinlet helps teams review agent-proposed Jira edits when requirements change. If
 
 ## Try the same review with Codex
 
+Tested with Codex and Claude Code.
+
 1. Use a Jira test project connected to Confluence. In Confluence, publish a requirements page in the project’s matching space with these sentences in separate paragraphs.
 
    > Only signed-in shoppers can look up their orders.
