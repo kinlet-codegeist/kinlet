@@ -1,6 +1,10 @@
 export type WordingChange = { before: string[]; after: string[] };
 export type WordingDiff = { groups: WordingChange[]; fullText: boolean };
 
+export function normalizeQuote(text: string) {
+  return text.normalize("NFC").trim().replace(/\s+/gu, " ");
+}
+
 export function sentences(text: string): string[] {
   const lines = text.split(/\r?\n/);
   if (typeof Intl.Segmenter !== "function")

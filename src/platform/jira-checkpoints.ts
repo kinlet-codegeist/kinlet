@@ -80,6 +80,15 @@ async function jira(path: string, init?: RequestInit) {
   );
 }
 
+export async function editablePriorities(ticketKey: string) {
+  const key = parseTicketReference(ticketKey);
+  const response = await jira("/issue/" + pathId(key) + "/editmeta");
+  const data = await response.json();
+  const options: Array<{ id: string; name: string }> =
+    data.fields?.priority?.allowedValues ?? [];
+  return options.filter(({ id, name }) => /^\d+$/.test(id) && typeof name === "string");
+}
+
 export async function recentTickets(): Promise<
   Array<{ key: string; fields: { summary: string } }>
 > {

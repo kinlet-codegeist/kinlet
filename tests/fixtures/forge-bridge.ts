@@ -84,6 +84,7 @@ let synced = !isEmpty && fixture !== "syncing";
 let checks = 0;
 let revision = 1;
 let repairDraft: DraftChange = { source: task, title: oldTitle };
+let repairProposalName = "Nova checkout title repair";
 let chosen: string[] = [];
 let stepStatus: PublicationStep["status"] =
   fixture === "verified"
@@ -417,6 +418,7 @@ export async function invoke(
           repairEvidence: {
             source: policy,
             earlierQuotes: [{ quote: signIn, version: "6" }],
+            suggestedQuote: guest,
           },
         }),
         changes:
@@ -444,7 +446,10 @@ export async function invoke(
       }
       return { revision: ++revision };
     case "revision":
-      return { revision: payload.revision, changes: [] };
+      return {
+        revision: payload.revision,
+        changes: payload.branchId === "repair" ? [repairDraft] : [],
+      };
     case "openRun":
       return { id: run.id };
     case "run":
@@ -466,7 +471,7 @@ export async function invoke(
         agentProposal: true,
         name:
           payload.proposalId === "repair-proposal"
-            ? "Nova checkout title repair"
+            ? repairProposalName
             : proposalName,
         choices:
           payload.proposalId === "repair-proposal"
@@ -585,9 +590,22 @@ export async function invoke(
     case "repair":
       return { id: repairBranch.id };
     case "submitProposal":
+      if (
+        fixture === "repair-submit-interrupted" &&
+        calls.filter(({ action }) => action === "submitProposal").length === 1
+      )
+        return { kinletFailure: { reference: "KINLET-A1B2C3D4" } };
+      repairProposalName = String(payload.name);
       return { id: "repair-proposal" };
     case "timeline":
       return {
+        ...(fixture === "fix-activity" && {
+          repairDrafts: [{
+            branchId: repairBranch.id,
+            name: repairBranch.name,
+            revisions: [{ revision, createdAt: at }],
+          }],
+        }),
         entries: [
           {
             at,

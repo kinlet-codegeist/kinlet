@@ -1,3 +1,6 @@
+import { ArrowLeft } from "lucide-react";
+import { RepairEditor } from "../components/RepairEditor";
+import { WorkspaceDraftHistory } from "../components/WorkspaceDraftHistory";
 import { UserFacingError } from "../domain/workspace-errors";
 import { ErrorNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -209,6 +212,7 @@ export function LiveWorkspace({
       templates={templates}
       canManage={workspace?.canManage ?? false}
       startWithAgent={searchParams.get("action") === "agent"}
+      direct={directBranch}
       onOpen={async (kind, id) => {
         if (directBranch) {
           navigate(
@@ -1302,28 +1306,24 @@ function BranchEditor({
   templates,
   canManage,
   startWithAgent,
+  direct,
 }: {
   branchId: string;
   templates: ReviewTemplate[];
   canManage: boolean;
   startWithAgent: boolean;
+  direct: boolean;
   onOpen: (
     kind: "proposal" | "session" | "branch",
     id: string,
   ) => Promise<void>;
 }) {
   const [agentMode, setAgentMode] = useState(startWithAgent);
-  const [forkName, setForkName] = useState("");
-  const [older, setOlder] = useState<{
-    revision: number;
-    createdAt: string;
-    changes: DraftChange[];
-  }>();
   const [priorityId, setPriorityId] = useState("");
   const [proposalName, setProposalName] = useState("");
-  const [objective, setObjective] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [focusSource, setFocusSource] = useState("");
+  const [objective, setObjective] = useState<string>();
+  const [instructions, setInstructions] = useState<string>();
+  const [focusSource, setFocusSource] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [pendingSource, setPendingSource] = useState<SourceRef>();
   const [templateId, setTemplateId] = useState("");
@@ -1342,24 +1342,19 @@ function BranchEditor({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<UiError | string>("");
   const repair = draft?.branch.repair;
-  const repairField = repair
-    ? fieldLabel(repair.field, repair.source.kind)
-    : undefined;
+  const repairField = repair && fieldLabel(repair.field, repair.source.kind).toLowerCase();
+  const target = comparison?.saved.status === "captured" ? comparison.saved.version : undefined;
+  const repairTarget = repair && target && (repair.source.kind === "jira" ? target.key : target.title);
+  const taskObjective = objective ?? (repairField
+    ? "Fix only the " + repairField + (repairTarget ? " for " + repairTarget : "") +
+      " using the updated requirement."
+    : "");
+  const taskInstructions = instructions ?? (repair
+    ? "Cite the exact wording saved for this fix and send the corrected field for review."
+    : "");
+  const taskSource = focusSource ?? (draft?.repairEvidence ? sourceKey(draft.repairEvidence.source) : "");
   const submissionHintId = useId();
-  const savedRepair = repair
-    ? draft?.changes.find(
-        (change) => sourceKey(change.source) === sourceKey(repair.source),
-      )
-    : undefined;
-  const repairEvidence = repair
-    ? (dirty ? citations : savedRepair?.citations)?.[repair.field]
-    : undefined;
-  const submissionHint =
-    repair && !repairEvidence?.some(({ required }) => required)
-      ? "Add a quote under Replacement evidence, then save the draft."
-      : dirty || (repair && (draft?.branch.revision ?? 0) < 2)
-        ? "Save your changes before submitting this proposal."
-        : "";
+  const submissionHint = dirty ? "Save your changes before submitting this proposal." : "";
   async function refresh() {
     const [record, savedDecision] = await Promise.all([
       workspaceRequest<DraftWorkspace>("branch", { branchId }),
@@ -1447,12 +1442,8 @@ function BranchEditor({
       body,
       ...(priorityId && priorityId !== base.priority?.id && { priorityId }),
     };
-    if (repair ? repair.field !== "title" : title === base.title)
-      delete change.title;
-    if (repair ? repair.field !== "body" : body === plainText(base.body))
-      delete change.body;
-    if (repair?.field === "priority") change.priorityId = priorityId;
-    else if (repair) delete change.priorityId;
+    if (title === base.title) delete change.title;
+    if (body === plainText(base.body)) delete change.body;
     if (restoring && comparison.current.status === "captured") {
       const live = comparison.current.version;
       change.title = live.title === base.title ? undefined : base.title;
@@ -1499,11 +1490,11 @@ function BranchEditor({
     setBusy(true);
     setError("");
     const focus = coverage?.sources.find(
-      (item) => sourceKey(item.source) === focusSource,
+      (item) => sourceKey(item.source) === taskSource,
     );
     const contextDirections = [
       focus ? "Start with this saved source: " + focus.label : "",
-      instructions.trim(),
+      taskInstructions.trim(),
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -1520,7 +1511,7 @@ function BranchEditor({
           requestId: crypto.randomUUID(),
           ...(templateId && { templateId }),
           ...(kind === "session"
-            ? { objective, instructions: contextDirections }
+            ? { objective: taskObjective, instructions: contextDirections }
             : { name: proposalName.trim() || draft.branch.name.slice(0, 100) }),
         },
       );
@@ -1532,14 +1523,155 @@ function BranchEditor({
     }
   }
 
+  const agentForm = draft && (
+          <form
+            className="workspace-form"
+            onSubmit={(event) => void openWork(event, "session")}
+          >
+            <h2>{repair ? "Prepare a repair task" : "Prepare a Codex task"}</h2>
+            {coverage && (
+              <details className="kx-disclosure">
+                <summary>
+                  Saved sources ·{" "}
+                  {countLabel(
+                    coverage.sources.filter(
+                      (entry) => entry.status === "captured",
+                    ).length,
+                    "readable item",
+                  )}
+                </summary>
+                <ul className="kx-list">
+                  {coverage.sources.map((entry) => (
+                    <li key={sourceKey(entry.source)}>
+                      {sourceLabel(entry.source, entry.label)}{" "}
+                      <Status>
+                        {entry.status === "captured"
+                          ? "Included"
+                          : "Unavailable"}
+                      </Status>
+                    </li>
+                  ))}
+                </ul>
+                {!!coverage.unavailable && (
+                  <p className="kx-meta">
+                    Some sources are unavailable to this account.
+                  </p>
+                )}
+              </details>
+            )}
+            <label>
+              What should Codex do?
+              <textarea
+                maxLength={1000}
+                value={taskObjective}
+                required
+                rows={3}
+                disabled={busy}
+                placeholder={
+                  repair
+                    ? "Revise the held field using the current requirement."
+                    : "Draft acceptance checks for payment retry."
+                }
+                onChange={(event) => setObjective(event.target.value)}
+              />
+            </label>
+            {coverage?.sources.some((item) => item.status === "captured") && (
+              <label>
+                Start with (optional)
+                <select
+                  value={taskSource}
+                  onChange={(event) => setFocusSource(event.target.value)}
+                >
+                  <option value="">No preferred item</option>
+                  {coverage.sources
+                    .filter((item) => item.status === "captured")
+                    .map((item) => (
+                      <option
+                        key={sourceKey(item.source)}
+                        value={sourceKey(item.source)}
+                      >
+                        {sourceLabel(item.source, item.label)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            <details className="kx-disclosure">
+              <summary>Additional instructions</summary>
+              <label>
+                Instructions
+                <textarea
+                  maxLength={taskSource ? 3550 : 4000}
+                  value={taskInstructions}
+                  rows={3}
+                  disabled={busy}
+                  onChange={(event) => setInstructions(event.target.value)}
+                />
+              </label>
+            </details>
+            {decision && (
+              <p className="muted">
+                Includes related decisions you can access.
+              </p>
+            )}
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || !taskObjective.trim()}
+            >
+              {busy ? "Preparing…" : "Prepare Codex instructions"}
+            </Button>
+          </form>
+  );
+  if (repair && draft && coverage) {
+    if (!startWithAgent) {
+      return (
+        <RepairEditor
+          key={draft.branch.revision}
+          branch={{ ...draft.branch, repair }}
+          checkpointId={draft.base.id}
+          coverage={coverage}
+          target={comparison}
+          targetError={error}
+          previous={draft.changes.find(
+            ({ source }) => sourceKey(source) === sourceKey(repair.source),
+          )}
+          evidence={draft.repairEvidence}
+          canManage={canManage}
+          direct={direct}
+          onSubmit={(id) => onOpen("proposal", id)}
+          onReload={async () => {
+            setError("");
+            await refresh();
+          }}
+        />
+      );
+    }
+    return (
+      <>
+        {direct && (
+          <Link className="text-link kx-back" to={recordLink("branch", branchId)}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to fix
+          </Link>
+        )}
+        <PageTitle title="Prepare a Codex task" />
+        <section className="card padded-card workspace-card">
+          {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
+          {agentForm}
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
+      {direct && (
+        <Link className="text-link kx-back" to={startWithAgent ? "/jira?view=agents" : "/jira?view=project-branches"}>
+          <ArrowLeft size={16} aria-hidden="true" /> Back to {startWithAgent ? "Agents" : "Branches"}
+        </Link>
+      )}
       <PageTitle
-        title={
-          repair
-            ? "Revise " + repairField?.toLowerCase()
-            : (draft?.branch.name ?? "Branch")
-        }
+        title={draft?.branch.name ?? "Branch"}
         description={
           draft ? (
             <>
@@ -1548,9 +1680,7 @@ function BranchEditor({
                 className="text-link"
                 to={recordLink("checkpoint", draft.base.id)}
               >
-                {repair
-                  ? projectDate(draft.base.finishedAt ?? draft.base.startedAt)
-                  : draft.base.name}
+                {draft.base.name}
               </Link>{" "}
               ·{" "}
               {draft.branch.revision
@@ -1587,18 +1717,6 @@ function BranchEditor({
             Loading saved drafts and source access…
           </Feedback>
         )}
-        {repair && (
-          <div className="kx-callout kx-callout-warning">
-            <Status tone="warning">Restricted repair</Status>
-            <h2>Only the {repairField?.toLowerCase()} can change</h2>
-            <Link
-              className="text-link"
-              to={recordLink("proposal", repair.proposalId)}
-            >
-              Open the original proposal
-            </Link>
-          </div>
-        )}
         {draft && (
           <div className="kx-segment" aria-label="Branch actions">
             <button
@@ -1606,7 +1724,7 @@ function BranchEditor({
               aria-pressed={!agentMode}
               onClick={() => setAgentMode(false)}
             >
-              {repair ? "Repair manually" : "Edit draft"}
+              Edit draft
             </button>
             <button
               type="button"
@@ -1619,7 +1737,7 @@ function BranchEditor({
                 setAgentMode(true);
               }}
             >
-              {repair ? "Give repair to Codex" : "Prepare Codex task"}
+              Prepare Codex task
             </button>
           </div>
         )}
@@ -1641,7 +1759,7 @@ function BranchEditor({
         )}
         {!agentMode && (
           <>
-            {coverage && !repair && (
+            {coverage && (
               <SourcePicker
                 coverage={coverage}
                 source={source}
@@ -1692,7 +1810,6 @@ function BranchEditor({
             )}
             {comparison?.saved.status === "captured" && (
               <form className="workspace-form" onSubmit={(e) => void save(e)}>
-                {(!repair || repair.field === "title") && (
                   <label>
                     Proposed title
                     <input
@@ -1703,11 +1820,9 @@ function BranchEditor({
                         setTitle(e.target.value);
                         setDirty(true);
                       }}
-                      disabled={busy || (!!repair && repair.field !== "title")}
+                      disabled={busy}
                     />
                   </label>
-                )}
-                {(!repair || repair.field === "body") && (
                   <label>
                     Proposed {fieldLabel("body", source?.kind).toLowerCase()}
                     <textarea
@@ -1717,16 +1832,11 @@ function BranchEditor({
                         setBody(e.target.value);
                         setDirty(true);
                       }}
-                      disabled={busy || (!!repair && repair.field !== "body")}
+                      disabled={busy}
                     />
                   </label>
-                )}
-                {source?.kind === "jira" &&
-                  (!repair || repair.field === "priority") && (
-                    <details
-                      className="kx-disclosure"
-                      open={repair?.field === "priority" || undefined}
-                    >
+                {source?.kind === "jira" && (
+                    <details className="kx-disclosure">
                       <summary>Jira priority</summary>
                       <label>
                         Priority ID
@@ -1738,9 +1848,7 @@ function BranchEditor({
                             setPriorityId(e.target.value);
                             setDirty(true);
                           }}
-                          disabled={
-                            busy || (!!repair && repair.field !== "priority")
-                          }
+                          disabled={busy}
                         />
                       </label>
                     </details>
@@ -1749,9 +1857,6 @@ function BranchEditor({
                   <CitationEditor
                     key={source ? sourceKey(source) : branchId}
                     checkpointId={draft.base.id}
-                    onlyField={repair?.field}
-                    repairEvidence={draft.repairEvidence}
-                    expanded={!!repair}
                     coverage={coverage}
                     citations={citations}
                     onChange={(value) => {
@@ -1774,8 +1879,7 @@ function BranchEditor({
                 </Button>
               </form>
             )}
-            {!repair &&
-              comparison?.saved.status === "captured" &&
+            {comparison?.saved.status === "captured" &&
               comparison.current.status === "captured" && (
                 <details className="kx-disclosure">
                   <summary>Restore a saved version</summary>
@@ -1819,106 +1923,7 @@ function BranchEditor({
             </p>
           )
         )}
-        {draft && agentMode && (
-          <form
-            className="workspace-form"
-            onSubmit={(event) => void openWork(event, "session")}
-          >
-            <h2>{repair ? "Prepare a repair task" : "Prepare a Codex task"}</h2>
-            {coverage && (
-              <details className="kx-disclosure">
-                <summary>
-                  Saved sources ·{" "}
-                  {countLabel(
-                    coverage.sources.filter(
-                      (entry) => entry.status === "captured",
-                    ).length,
-                    "readable item",
-                  )}
-                </summary>
-                <ul className="kx-list">
-                  {coverage.sources.map((entry) => (
-                    <li key={sourceKey(entry.source)}>
-                      {sourceLabel(entry.source, entry.label)}{" "}
-                      <Status>
-                        {entry.status === "captured"
-                          ? "Included"
-                          : "Unavailable"}
-                      </Status>
-                    </li>
-                  ))}
-                </ul>
-                {!!coverage.unavailable && (
-                  <p className="kx-meta">
-                    Some sources are unavailable to this account.
-                  </p>
-                )}
-              </details>
-            )}
-            <label>
-              What should Codex do?
-              <textarea
-                maxLength={1000}
-                value={objective}
-                required
-                rows={3}
-                disabled={busy}
-                placeholder={
-                  repair
-                    ? "Revise the held field using the current requirement."
-                    : "Draft acceptance checks for payment retry."
-                }
-                onChange={(event) => setObjective(event.target.value)}
-              />
-            </label>
-            {coverage?.sources.some((item) => item.status === "captured") && (
-              <label>
-                Start with (optional)
-                <select
-                  value={focusSource}
-                  onChange={(event) => setFocusSource(event.target.value)}
-                >
-                  <option value="">No preferred item</option>
-                  {coverage.sources
-                    .filter((item) => item.status === "captured")
-                    .map((item) => (
-                      <option
-                        key={sourceKey(item.source)}
-                        value={sourceKey(item.source)}
-                      >
-                        {sourceLabel(item.source, item.label)}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-            <details className="kx-disclosure">
-              <summary>Additional instructions</summary>
-              <label>
-                Instructions
-                <textarea
-                  maxLength={focusSource ? 3550 : 4000}
-                  value={instructions}
-                  rows={3}
-                  disabled={busy}
-                  onChange={(event) => setInstructions(event.target.value)}
-                />
-              </label>
-            </details>
-            {decision && (
-              <p className="muted">
-                Includes related decisions you can access.
-              </p>
-            )}
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={busy || !objective.trim()}
-            >
-              {busy ? "Preparing…" : "Prepare Codex instructions"}
-            </Button>
-          </form>
-        )}
+        {agentMode && agentForm}
         {!agentMode && !!draft?.changes.length && (
           <form
             className="workspace-form kx-submit-draft"
@@ -1957,111 +1962,13 @@ function BranchEditor({
             canManage={canManage}
           />
         )}
-        {!!draft?.revisions.length && (
-          <details>
-            <summary>Draft history</summary>
-            <ol>
-              {draft.revisions.map((revision) => (
-                <li key={revision.revision}>
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError("");
-                      setOlder(undefined);
-                      try {
-                        const saved = await workspaceRequest<{
-                          revision: number;
-                          changes: DraftChange[];
-                        }>("revision", {
-                          branchId,
-                          revision: revision.revision,
-                        });
-                        setOlder({ ...saved, createdAt: revision.createdAt });
-                      } catch (err) {
-                        setError(projectError(err, "open this saved draft"));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    View draft saved {projectDate(revision.createdAt)}
-                  </Button>
-                </li>
-              ))}
-            </ol>
-            {older && (
-              <article>
-                <h3>Draft saved {projectDate(older.createdAt)}</h3>
-                <form
-                  className="workspace-form"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    setBusy(true);
-                    setError("");
-                    try {
-                      const fork = await workspaceRequest<{ id: string }>(
-                        "forkRevision",
-                        {
-                          branchId,
-                          revision: older.revision,
-                          name: forkName,
-                          requestId: crypto.randomUUID(),
-                        },
-                      );
-                      await onOpen("branch", fork.id);
-                    } catch (err) {
-                      setError(projectError(err, "create a branch from this draft"));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  <label>
-                    New branch name
-                    <input
-                      value={forkName}
-                      required
-                      maxLength={100}
-                      disabled={busy}
-                      onChange={(event) => setForkName(event.target.value)}
-                    />
-                  </label>
-                  <Button type="submit" disabled={busy || !forkName.trim()}>
-                    Create branch from this draft
-                  </Button>
-                </form>
-                {older.changes.length ? (
-                  older.changes.map((change) => (
-                    <div
-                      className="workspace-choice"
-                      key={sourceKey(change.source)}
-                    >
-                      <strong>
-                        {coverage?.sources.find(
-                          (item) =>
-                            sourceKey(item.source) === sourceKey(change.source),
-                        )?.label ?? "Source"}
-                      </strong>
-                      {change.title && <p>{change.title}</p>}
-                      {change.body !== undefined && (
-                        <p className="plan-wording">
-                          {change.body || "Clear wording"}
-                        </p>
-                      )}
-                      {change.priorityId && (
-                        <p>Priority ID {change.priorityId}</p>
-                      )}
-                    </div>
-                  ))
-                ) : (
-                  <p>No visible draft changes.</p>
-                )}
-              </article>
-            )}
-          </details>
+        {draft && (
+          <WorkspaceDraftHistory
+            branchId={branchId}
+            revisions={draft.revisions}
+            sources={coverage?.sources}
+            onFork={(id) => onOpen("branch", id)}
+          />
         )}
       </section>
     </>

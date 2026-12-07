@@ -45,6 +45,7 @@ import {
 } from "./workspace-sources";
 import {
   canSeeDraft,
+  changedCitationExcerpts,
   checkCitations,
   sourceAccess,
   validateDraftEvidence,
@@ -696,13 +697,14 @@ async function repairEvidenceContext(
   // Use the repair's saved versions so a later source edit cannot change
   // which requirement we suggest. observation also checks current access.
   const reads = new Map<string, Promise<Observation>>();
-  const findings = await checkCitations(citations, async (source) => {
+  const readRepairVersion = async (source: SourceRef) => {
     const key = sourceKey(source);
     const saved = reads.get(key) ?? observation(actor, base, source);
     reads.set(key, saved);
     const result = await saved;
     return result.status === "captured" ? result.version : undefined;
-  });
+  };
+  const findings = await checkCitations(citations, readRepairVersion);
   if (findings.some(({ status }) => status === "unavailable")) return;
   const changed = citations.filter(
     (_, index) => findings[index].status !== "current",
@@ -713,9 +715,19 @@ async function repairEvidenceContext(
     changed.some(({ source }) => sourceKey(source) !== sourceKey(suggested))
   )
     return;
+  const changedFindings = findings.filter(({ status }) => status !== "current");
+  const originalBase = changedFindings.length === 1 &&
+    changedFindings[0].status === "changed" &&
+    original &&
+    await actor.store.get<Checkpoint>("checkpoint", original.data.checkpointId);
+  const excerpt = originalBase && await changedCitationExcerpts(
+    (source) => observation(actor, originalBase.data, source),
+    readRepairVersion,
+  )(changedFindings[0]);
   return {
     source: suggested,
     earlierQuotes: changed.map(({ quote, version }) => ({ quote, version })),
+    ...(excerpt && excerpt.currentQuote && { suggestedQuote: excerpt.currentQuote }),
   };
 }
 

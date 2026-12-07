@@ -1,5 +1,5 @@
 import sql, { migrationRunner, type UpdateQueryResponse } from "@forge/sql";
-import type { SourceRef, WorkspacePublication } from "../domain/workspace";
+import type { Branch, SourceRef, WorkspacePublication } from "../domain/workspace";
 
 export type WorkspaceRow<T> = {
   id: string;
@@ -247,6 +247,18 @@ export function projectStore(project: string) {
       return new Map(
         rows.map(({ group_id, revision }) => [group_id, revision]),
       );
+    },
+    async repairBranches(proposalId: string) {
+      const { rows } = await sql
+        .prepare<SqlRow>(
+          `SELECT id, group_id, seq, payload FROM kinlet_workspace
+           WHERE project_id = ? AND kind = 'branch'
+             AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.repair.proposalId')) = ?
+           ORDER BY ordered_at DESC, id DESC LIMIT 25`,
+        )
+        .bindParams(project, proposalId)
+        .execute();
+      return rows.map(decode<Branch>);
     },
     async revisionList(kind: string, group: string) {
       const { rows } = await sql

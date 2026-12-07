@@ -583,5 +583,25 @@ command("workspace.timeline", async (actor, payload) => {
       at: new Date().toISOString(),
       title: "Evidence needs review",
     });
-  return { entries: entries.sort((a, b) => a.at.localeCompare(b.at)) };
+  const repairBranches = await actor.store.repairBranches(
+    branch.repair?.proposalId ?? proposalId,
+  );
+  const repairDrafts = (
+    await Promise.all(repairBranches.map(async ({ data }) => {
+      if (!data.repair || !(await read(data.repair.source))) return;
+      const revisions = await actor.store.revisionList("revision", data.id);
+      return {
+        branchId: data.id,
+        name: data.name,
+        revisions: revisions.map(({ seq, ordered_at }) => ({
+          revision: seq,
+          createdAt: ordered_at,
+        })),
+      };
+    }))
+  ).filter((draft) => draft !== undefined);
+  return {
+    entries: entries.sort((a, b) => a.at.localeCompare(b.at)),
+    ...(repairDrafts.length && { repairDrafts }),
+  };
 });

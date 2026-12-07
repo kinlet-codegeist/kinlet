@@ -118,6 +118,7 @@ test("held evidence is inline and the selected edit is approved, published and v
   await expect(page.getByText("From branch “Nova checkout review”")).toBeVisible();
   const excerpts = title.locator("blockquote");
   await expect(excerpts).toHaveCount(2);
+  await expect(excerpts.first()).toHaveCSS("padding-left", "12px");
   await expect(excerpts.first()).toContainText("Shoppers must sign in before checkout.");
   await expect(excerpts.last()).toContainText("Shoppers may check out as guests.");
   await expect(excerpts.locator("small")).toHaveText(["v6", "v7"]);
@@ -154,6 +155,7 @@ test("held evidence is inline and the selected edit is approved, published and v
       exact: true,
     }),
   ).toBeVisible();
+  await expect(page.getByText("NOVA-6 · Description", { exact: true })).toBeVisible();
   const heldAtApproval = page.getByText(
     "1 edit was on hold when approval was recorded.",
     { exact: true },
@@ -177,6 +179,7 @@ test("held evidence is inline and the selected edit is approved, published and v
     .getByRole("link", { name: "Open in Jira" });
   await expect(nativeLink).toHaveAttribute("href", /\/browse\/NOVA-6$/);
   await expect(nativeLink).toHaveClass(/text-link/);
+  await expect(page.getByText("NOVA-6 · Description", { exact: true })).toBeVisible();
   await expect(footer.locator('[aria-current="step"]')).toHaveText("Verified");
   await expect(footer.getByRole("button", { name: "Published", exact: true })).toBeDisabled();
   await expect(footer.getByText("In Jira, select Activity → History.")).toBeVisible();
@@ -200,7 +203,7 @@ test("held evidence is inline and the selected edit is approved, published and v
   await returnToReview.click();
   await page.getByRole("button", { name: "Fix title" }).click();
   await expect(
-    page.getByRole("heading", { name: "Only the title can change" }),
+    page.getByRole("heading", { name: "Fix title · NOVA-6" }),
   ).toBeVisible();
   expect(
     (await calls(page)).filter(({ action }) => action === "publishNext"),
@@ -268,67 +271,67 @@ test("reviewers can compare a changed source even when the quote still matches",
   ).toHaveLength(1);
 });
 
-test("repair is limited to the cited field and can open a Codex task", async ({
+test("fixing one field uses two steps and can hand off to a prefilled Codex task", async ({
   page,
 }) => {
   await page.goto(forge + "/" + proposal);
   await page.getByRole("button", { name: "Fix title" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Only the title can change" }),
-  ).toBeVisible();
-  await page
-    .getByLabel("Proposed title")
-    .fill("Verify a guest can retry a failed payment");
-  await expect(page.getByLabel("Proposed description")).toHaveCount(0);
-  const evidence = page.getByLabel("Evidence from");
-  await expect(evidence).not.toContainText("3866949");
-  await expect(evidence).toHaveValue("confluence:3866949");
-  const earlier = page.getByRole("heading", { name: "Earlier evidence" });
-  await expect(earlier).toBeVisible();
-  await expect(
-    earlier.locator("..").getByText("Shoppers must sign in before checkout."),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Requirement for this repair · v7" }),
-  ).toBeVisible();
-  const quote = page.getByRole("button", {
-    name: "Quote: Shoppers may check out as guests.",
-    exact: true,
-  });
-  await quote.click();
-  await expect(page.getByLabel("Exact quote")).toHaveValue(
-    "Shoppers may check out as guests.",
+  const content = page.locator("#kinlet-content");
+  await expect(content.getByRole("heading", { name: "Fix title · NOVA-6" })).toBeVisible();
+  await expect(content.getByRole("link", { name: "Back to review", exact: true })).toHaveAttribute(
+    "href", proposal,
   );
-  await page.getByRole("button", { name: "Add evidence" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Required for approval" }),
-  ).toHaveCount(0);
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(
-    page.getByText("Draft saved.", { exact: true }),
-  ).toBeVisible();
-  const change = (await calls(page)).find(
-    (entry) => entry.action === "saveDraft",
-  )?.payload.change;
-  expect(change).toMatchObject({
+  await expect(content.getByText("Only the title can change.", { exact: false })).toBeVisible();
+  await expect(content.locator("legend")).toHaveText([
+    /Pick the rule this title should follow/,
+    /Write the new title/,
+  ]);
+  const replacement = content.getByRole("radio", { name: /Shoppers may check out as guests/ });
+  await expect(replacement).toBeChecked();
+  await expect(content.getByRole("radio")).toHaveCount(4);
+  await expect(content.getByText("Changed in v7")).toBeVisible();
+  await expect(content.getByLabel("Quote a sentence exactly as it appears")).toBeHidden();
+  await expect(content.getByLabel("New description")).toHaveCount(0);
+  await expect(content.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+  await expect(content.getByRole("button", { name: "Refresh branch" })).toHaveCount(0);
+  await expect(content.getByLabel("Proposal title")).toHaveCount(0);
+  await expect(content.getByLabel("Review template")).toHaveCount(0);
+  await expect(content.getByText("Draft history", { exact: true })).toHaveCount(0);
+  await expect(content.locator(".button-primary")).toHaveCount(1);
+  await expect(content.locator('summary[aria-label="More actions"]')).toBeVisible();
+
+  await content.getByLabel("New title").fill("Verify a guest can retry a failed payment");
+  await content.getByRole("button", { name: "Send for review" }).click();
+  await expect(content.getByRole("heading", { name: "Fix: title for NOVA-6" })).toBeVisible();
+  const requests = (await calls(page)).filter(({ action }) =>
+    action === "saveDraft" || action === "submitProposal",
+  );
+  expect(requests.map(({ action }) => action)).toEqual(["saveDraft", "submitProposal"]);
+  expect(requests[0].payload.change).toEqual({
+    source: { kind: "jira", id: "10411" },
     title: "Verify a guest can retry a failed payment",
     citations: {
-      title: [{ quote: "Shoppers may check out as guests.", required: true }],
+      title: [{ source: { kind: "confluence", id: "3866949" }, quote: "Shoppers may check out as guests.", required: true }],
     },
   });
-  expect(change).not.toHaveProperty("body");
-  await page.getByRole("button", { name: "Give repair to Codex" }).click();
-  await page
-    .getByRole("textbox", { name: "What should Codex do?" })
-    .fill("Use the new guest-checkout requirement.");
-  await page
-    .getByRole("button", { name: "Prepare Codex instructions" })
-    .click();
+  expect(requests[1].payload).toMatchObject({
+    branchId: "repair", expectedRevision: 2, name: "Fix: title for NOVA-6",
+  });
+
+  await page.getByRole("link", { name: "Back to Reviews", exact: true }).click();
+  await page.getByRole("link", { name: "Nova checkout — eligibility and payment retry" }).click();
+  await page.getByRole("button", { name: "Fix title" }).click();
+  await page.getByRole("link", { name: "Let Codex fix it instead" }).click();
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("textbox", { name: "What should Codex do?" })).toHaveValue(
+    "Fix only the title for NOVA-6 using the updated requirement.",
+  );
+  await expect(page.getByLabel("Start with (optional)")).toHaveValue("confluence:3866949");
+  await page.getByRole("button", { name: "Prepare Codex instructions" }).click();
   await page.getByText("Show instructions", { exact: true }).click();
   await expect(page.getByLabel("Codex instructions")).toHaveValue(
     /Do not edit Jira or Confluence directly/,
   );
-  await expect(page.getByText("Run ID", { exact: true })).toBeHidden();
 });
 
 test("the original proposal links to the verified repair and leaves other edits reviewable", async ({
@@ -359,58 +362,38 @@ test("the original proposal links to the verified repair and leaves other edits 
   ).toBe(false);
 });
 
-test("a repair needs saved replacement evidence before it can be submitted", async ({
+test("a fix requires exact evidence and retries a failed submission without saving again", async ({
   page,
 }) => {
-  await page.goto(forge + "/" + repair);
-  const title = page.getByLabel("Proposed title");
-  const submit = page.getByRole("button", { name: "Submit proposal" });
-  const save = page.getByRole("button", { name: "Save draft", exact: true });
-  const missingQuote =
-    "Add a quote under Replacement evidence, then save the draft.";
+  await page.goto(forge + "/?fixture=repair-submit-interrupted" + repair);
+  const submit = page.getByRole("button", { name: "Send for review" });
+  await page.getByLabel("New title").fill("Verify guest checkout");
+  await page.getByText("Quote something else…", { exact: true }).click();
+  const quote = page.getByLabel("Quote a sentence exactly as it appears");
+  await quote.fill("A quote that does not occur in the saved version.");
+  await expect(submit).toBeDisabled();
+  expect((await calls(page)).some(({ action }) => action === "saveDraft")).toBe(false);
 
-  await title.fill("Verify guest checkout");
-  await expect(submit).toBeDisabled();
-  await expect(submit).toHaveAccessibleDescription(missingQuote);
-  await save.click();
-  await expect(page.getByText("Draft saved.")).toBeVisible();
-  await expect(submit).toBeDisabled();
-  await page.getByLabel("Proposal title").press("Enter");
-  expect((await calls(page)).map(({ action }) => action)).not.toContain(
-    "submitProposal",
-  );
-
-  await page.getByLabel("Evidence from").selectOption("confluence:3866949");
-  await page.getByLabel("Exact quote").fill("Shoppers may check out as guests.");
-  await page.getByRole("button", { name: "Add evidence" }).click();
-  await expect(submit).toBeDisabled();
-  await expect(submit).toHaveAccessibleDescription(
-    "Save your changes before submitting this proposal.",
-  );
-  await save.click();
-  await expect(page.getByText("Draft saved.")).toBeVisible();
-  await expect(submit).toBeEnabled();
-
-  await page.getByRole("button", { name: "Remove evidence" }).click();
-  await expect(submit).toBeDisabled();
-  await expect(submit).toHaveAccessibleDescription(missingQuote);
-  await save.click();
-  await expect(page.getByText("Draft saved.")).toBeVisible();
-  await expect(submit).toBeDisabled();
-
-  await page.getByLabel("Evidence from").selectOption("confluence:3866949");
-  await page.getByLabel("Exact quote").fill("Shoppers may check out as guests.");
-  await page.getByRole("button", { name: "Add evidence" }).click();
-  await save.click();
-  await expect(submit).toBeEnabled();
+  await quote.fill("Every payment retry must reuse the original order.");
   await submit.click();
-  await expect
-    .poll(async () =>
-      (await calls(page)).find(({ action }) => action === "submitProposal"),
-    )
-    .toMatchObject({
-      payload: { branchId: "repair", expectedRevision: 5 },
-    });
+  await expect(page.getByRole("alert")).toContainText("Kinlet couldn't send this fix for review. Try again.");
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Fix: title for NOVA-6" })).toBeVisible();
+  const requests = (await calls(page)).filter(({ action }) =>
+    action === "saveDraft" || action === "submitProposal",
+  );
+  expect(requests.map(({ action }) => action)).toEqual([
+    "saveDraft", "submitProposal", "submitProposal",
+  ]);
+  expect(requests[1].payload).toEqual(requests[2].payload);
+});
+
+test("saved fix drafts are accessible from the original review's Activity", async ({ page }) => {
+  await page.goto(forge + "/?fixture=fix-activity" + proposal);
+  await page.getByText("Activity", { exact: true }).click();
+  await page.getByText("Saved fixes · Revise held title", { exact: true }).click();
+  await page.getByRole("button", { name: /View draft saved/ }).click();
+  await expect(page.getByRole("button", { name: "Create branch from this draft" })).toBeVisible();
 });
 
 test("publication processes the approved batch using a verified step for each write", async ({
@@ -511,7 +494,7 @@ test("both themes fit desktop widths with keyboard access to each section", asyn
       }
       await page.goto(forge + "/?theme=" + theme + repair);
       await expect(
-        page.getByRole("heading", { name: "Only the title can change" }),
+        page.getByRole("heading", { name: "Fix title · NOVA-6" }),
       ).toBeVisible();
       const foreground = await page
         .locator(".kx-shell")
@@ -788,7 +771,7 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "?fixture=shared-evidence" + proposal, ready: "3 on hold" },
     { url: "?fixture=empty-description" + proposal, ready: "This description is currently empty." },
     { url: "?fixture=repair-verified" + proposal, ready: "Verified repairs" },
-    { url: repair, ready: "Only the title can change" },
+    { url: repair, ready: "Fix title · NOVA-6" },
     { url: "#/jira?view=workspace&record=publication&id=receipt", ready: "Publish 1 edit to Jira" },
     { url: "?fixture=verify#/jira?view=workspace&record=publication&id=receipt", ready: "Verify and continue" },
     { url: "?fixture=verified#/jira?view=workspace&record=publication&id=receipt", ready: "Published and verified" },
@@ -944,7 +927,7 @@ test("project detail routes put one Back link before the page heading", async ({
   for (const [route, section, href] of [
     [proposal, "Reviews", "#/jira?view=project-reviews"],
     ["#/jira?view=workspace&record=publication&id=receipt", "Reviews", "#/jira?view=project-reviews"],
-    [repair, "Branches", "#/jira?view=project-branches"],
+    [repair, "review", "#/jira?view=workspace&record=proposal&id=proposal"],
     ["#/jira?view=workspace&record=session&id=nova-run", "Agents", "#/jira?view=agents"],
     ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", "History", "#/jira?view=history"],
     ["#/jira?example=guided", "Help", "#/jira?view=help"],

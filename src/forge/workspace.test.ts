@@ -1585,9 +1585,13 @@ describe("shared project workspace", () => {
     const expectedRepairEvidence = {
       source: page,
       earlierQuotes: [{ quote: "Sign-in is required.", version: "1" }],
+      suggestedQuote: "Sign-in is optional.",
     };
     expect(await send("branch", { branchId: repair.id })).toMatchObject({
       repairEvidence: expectedRepairEvidence,
+    });
+    expect(await send("timeline", { proposalId })).toMatchObject({
+      repairDrafts: [{ branchId: repair.id, revisions: [{ revision: 1 }] }],
     });
     pageVersion++;
     pageBody = adf("Sign-in is required. Retry the same order.");

@@ -90,7 +90,7 @@ export function JiraCheckpoints() {
   const example = showGuide || showExample || showPractice;
   const workspaceSection =
     record === "branch"
-      ? "project-branches"
+      ? params.get("action") === "agent" ? "agents" : "project-branches"
       : record === "checkpoint"
         ? "history"
         : record === "session"
@@ -100,7 +100,8 @@ export function JiraCheckpoints() {
             : "settings";
   const active =
     projectSection ?? (example ? "help" : showWorkspace ? workspaceSection : classic ? "settings" : "overview");
-  const detail = !projectSection && (example || showWorkspace || classic);
+  const directBranch = showWorkspace && record === "branch" && !!recordId;
+  const detail = !projectSection && !directBranch && (example || showWorkspace || classic);
   const attention = useReviewAttention(
     active === "project-reviews" ? recordId ?? active :
     active === "overview" ? active : null,
@@ -110,7 +111,7 @@ export function JiraCheckpoints() {
     : attention.proposals.length + attention.publications.length;
   useEffect(() => {
     window.scrollTo({ top: 0 });
-  }, [selected, view, showExample, showGuide, recordId]);
+  }, [selected, view, showExample, showGuide, recordId, params.get("action")]);
   return (
     <main className="live-shell kx-shell">
       <a
@@ -201,7 +202,7 @@ export function JiraCheckpoints() {
           </>
         ) : showWorkspace ? (
           <LiveWorkspace
-            key={record + ":" + recordId}
+            key={record + ":" + recordId + ":" + (params.get("action") ?? "")}
             deepLink={{ kind: record, id: recordId }}
             onReviewChanged={attention.refresh}
           />

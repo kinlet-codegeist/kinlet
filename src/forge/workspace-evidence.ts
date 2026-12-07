@@ -12,7 +12,7 @@ import {
   type SourceRef,
   type SourceVersion,
 } from "../domain/workspace";
-import { compareWording, sentences, type WordingChange } from "../domain/plan-diff";
+import { compareWording, normalizeQuote as normalize, sentences, type WordingChange } from "../domain/plan-diff";
 import { plainText } from "../platform/atlassian-text";
 import type { Actor } from "./workspace-resolver";
 import {
@@ -21,8 +21,6 @@ import {
   fitsWorkspace,
 } from "./workspace-sources";
 
-const normalize = (text: string) =>
-  text.normalize("NFC").trim().replace(/\s+/gu, " ");
 const citationLimit = 3;
 const maxQuote = 600;
 

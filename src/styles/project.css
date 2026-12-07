@@ -660,7 +660,6 @@
   gap: 6px;
 }
 .kx-evidence-changed blockquote {
-  padding: 5px 8px;
   border-inline-start: 2px solid var(--amber);
 }
 .kx-evidence-source .text-link,
@@ -732,8 +731,9 @@
 }
 .kx-evidence blockquote {
   margin: 0;
-  padding: 0;
+  padding: 8px 12px;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .kx-evidence blockquote small {
   display: block;
@@ -882,5 +882,93 @@
   }
   .kx-evidence-passages .kx-list > li {
     align-items: flex-start;
+  }
+}
+
+.kx-repair-form {
+  gap: 18px;
+  max-width: 820px;
+}
+.kx-repair-form fieldset {
+  min-inline-size: 0;
+  display: grid;
+  gap: 12px;
+  padding: 12px clamp(14px, 2.5vw, 23px) 18px;
+}
+.kx-repair-form legend {
+  padding-inline: 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.kx-repair-form legend span {
+  display: inline-grid;
+  place-content: center;
+  inline-size: 25px;
+  block-size: 25px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.kx-repair-form .kx-repair-options {
+  display: grid;
+  gap: 6px;
+}
+.kx-repair-form .kx-repair-options label {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 8px 10px;
+  gap: 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.kx-repair-options label:has(:checked) {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.kx-repair-form .kx-repair-options input[type="radio"] {
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 2px 0;
+}
+.kx-repair-change {
+  color: var(--amber);
+  background: var(--amber-soft);
+  border-radius: 4px;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+.kx-repair-note,
+.kx-repair-form .kx-meta,
+.kx-repair-actions .text-link {
+  font-size: 13px;
+}
+.kx-repair-other,
+.kx-repair-other .kx-disclosure {
+  padding: 0;
+}
+.kx-repair-other > :not(summary) {
+  margin-block: 8px;
+}
+.kx-repair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.kx-repair-more > div {
+  max-block-size: min(65vh, 26rem);
+  overflow: auto;
+}
+@media (max-width: 530px) {
+  .kx-repair-form .kx-repair-options label {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .kx-repair-change {
+    grid-column: 2;
+    justify-self: start;
   }
 }

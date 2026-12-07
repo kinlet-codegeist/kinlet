@@ -56,6 +56,7 @@ type Receipt = {
     label: string;
     status: PublicationStep["status"];
     field?: ReviewChoice["field"];
+    fields?: ReviewChoice["field"][];
     fieldCount?: number;
     source?: SourceRef;
     taskKey?: string;
@@ -1204,15 +1205,14 @@ export function WorkspaceReceipt({
                 step.source && nativeRecordUrl(step.source, step.taskKey);
               const applied =
                 step.status === "applied" || step.status === "already_present";
+              const fields = step.fields ?? (step.field ? [step.field] : []);
+              const heading = [step.taskKey ?? step.label, ...fields.map((field) =>
+                fieldLabel(field, step.source?.kind),
+              )].join(" · ");
               return (
                 <li key={step.index}>
                   <div className="kx-row-body">
-                    <strong>{step.label}</strong>
-                    {step.field && !step.verifiedChanges?.length && (
-                      <p className="kx-meta">
-                        {fieldLabel(step.field, step.source?.kind)}
-                      </p>
-                    )}
+                    <strong>{heading}</strong>
                     {!!step.verifiedChanges?.length && (
                       <details
                         className="kx-disclosure kx-receipt-change"
@@ -1226,9 +1226,9 @@ export function WorkspaceReceipt({
                         </summary>
                         {step.verifiedChanges.map(({ field, value }) => (
                           <div key={field}>
-                            <strong>
-                              {fieldLabel(field, step.source?.kind)}
-                            </strong>
+                            {fields.length !== 1 && (
+                              <strong>{fieldLabel(field, step.source?.kind)}</strong>
+                            )}
                             <p className="plan-wording">{value || "Cleared"}</p>
                           </div>
                         ))}

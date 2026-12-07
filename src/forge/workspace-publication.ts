@@ -594,6 +594,7 @@ command("workspace.publication", async (actor, payload) => {
             status: step.status,
             ...(data.fieldApproval && { field: step.fields[0] }),
             fieldCount: step.fields.length,
+            fields: step.fields,
             ...(complete(step) && {
               ...(step.citations?.length && { hasEvidence: true }),
               verifiedChanges: step.fields.flatMap((field) => {

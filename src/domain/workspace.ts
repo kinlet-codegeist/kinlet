@@ -145,6 +145,7 @@ export type RepairScope = {
 export type RepairEvidence = {
   source: SourceRef;
   earlierQuotes: Array<Pick<Citation, "quote" | "version">>;
+  suggestedQuote?: string;
 };
 
 export type Branch = {

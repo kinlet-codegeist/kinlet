@@ -1,5 +1,7 @@
 import { ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useEffect, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { WorkspaceDraftHistory, type SavedDraftDate } from "./WorkspaceDraftHistory";
 import { Link } from "react-router-dom";
 import {
   reviewFields,
@@ -673,9 +675,11 @@ type ReusedDecision = {
 export function BranchReferences({
   branch,
   canManage,
+  compact = false,
 }: {
   branch: Branch;
   canManage: boolean;
+  compact?: boolean;
 }) {
   const [origin, setOrigin] = useState<ReusedDecision | null>();
   const [bitbucket, setBitbucket] = useState<BitbucketEvidence | null>();
@@ -685,6 +689,7 @@ export function BranchReferences({
   const [busy, setBusy] = useState(false);
   return (
     <details
+      className={compact ? "kx-review-more kx-repair-more" : undefined}
       onToggle={(event) => {
         if (!event.currentTarget.open || bitbucket !== undefined) return;
         void Promise.all([
@@ -708,14 +713,21 @@ export function BranchReferences({
         );
       }}
     >
-      <summary>Decision and pull request references</summary>
+      <summary
+        aria-label={compact ? "More actions" : undefined}
+        title={compact ? "More actions" : undefined}
+      >
+        {compact ? <Ellipsis size={18} aria-hidden="true" /> : "Decision and pull request references"}
+      </summary>
+      <div>
+      {compact && <h3>Link a pull request or decision</h3>}
       {branch.origin && origin === null && (
         <p>The original decision is unavailable.</p>
       )}
       {origin && (
         <details>
           <summary>
-            Open original receipt · {origin.publicationId.slice(0, 8)}
+            Open original receipt
           </summary>
           <h3>{origin.name}</h3>
           <p>{origin.reason}</p>
@@ -811,6 +823,7 @@ export function BranchReferences({
         </form>
       )}
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
+      </div>
     </details>
   );
 }
@@ -832,6 +845,7 @@ export function WorkspaceTimeline({
 }) {
   const [timeline, setTimeline] = useState<{
     entries: TimelineEntry[];
+    repairDrafts?: Array<{ branchId: string; name: string; revisions: SavedDraftDate[] }>;
     unavailable?: boolean;
   }>();
   const [error, setError] = useState<UiError | string>("");
@@ -892,6 +906,14 @@ export function WorkspaceTimeline({
           ))}
         </ol>
       )}
+      {timeline?.repairDrafts?.map((draft) => (
+        <WorkspaceDraftHistory
+          key={draft.branchId}
+          branchId={draft.branchId}
+          revisions={draft.revisions}
+          title={"Saved fixes · " + draft.name}
+        />
+      ))}
     </details>
   );
 }
