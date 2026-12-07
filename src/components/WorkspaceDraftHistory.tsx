@@ -30,7 +30,6 @@ export function WorkspaceDraftHistory({
   const [opened, setOpened] = useState<
     SavedDraftDate & { changes: DraftChange[] }
   >();
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError>();
   if (!revisions.length) return null;
@@ -57,20 +56,20 @@ export function WorkspaceDraftHistory({
 
   async function fork(event: FormEvent) {
     event.preventDefault();
-    if (!opened || !name.trim() || busy) return;
+    if (!opened || busy) return;
     setBusy(true);
     setError(undefined);
     try {
       const branch = await workspaceRequest<{ id: string }>("forkRevision", {
         branchId,
         revision: opened.revision,
-        name,
+        name: "Draft from " + projectDate(opened.createdAt),
         requestId: crypto.randomUUID(),
       });
       if (onFork) await onFork(branch.id);
       else navigate(recordLink("branch", branch.id));
     } catch (reason) {
-      setError(projectError(reason, "create a branch from this draft"));
+      setError(projectError(reason, "create another draft from this version"));
     } finally {
       setBusy(false);
     }
@@ -105,18 +104,8 @@ export function WorkspaceDraftHistory({
             className="workspace-form"
             onSubmit={(event) => void fork(event)}
           >
-            <label>
-              New branch name
-              <input
-                value={name}
-                required
-                maxLength={100}
-                disabled={busy}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <Button type="submit" disabled={busy || !name.trim()}>
-              Create branch from this draft
+            <Button type="submit" disabled={busy}>
+              Create another draft from this version
             </Button>
           </form>
           {opened.changes.length ? (

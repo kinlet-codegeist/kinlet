@@ -122,13 +122,13 @@ export function Empty({
   action,
 }: {
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
   action?: ReactNode;
 }) {
   return (
     <div className="kx-empty">
       <h3>{title}</h3>
-      <p>{children}</p>
+      {children && <p>{children}</p>}
       {action}
     </div>
   );
@@ -200,6 +200,7 @@ export function NativeRecordLink({
 const dateFormats = {
   dateTime: { dateStyle: "medium", timeStyle: "short" },
   day: { dateStyle: "long" },
+  short: { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
   time: { timeStyle: "short" },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -226,6 +227,7 @@ function formatProjectDate(at: string, style: keyof typeof dateFormats) {
 }
 
 export const projectDate = (at: string) => formatProjectDate(at, "dateTime");
+export const projectShortDate = (at: string) => formatProjectDate(at, "short");
 export const projectDay = (at: string) => formatProjectDate(at, "day");
 export const projectTime = (at: string) => formatProjectDate(at, "time");
 

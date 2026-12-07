@@ -195,6 +195,17 @@ export function projectStore(project: string) {
             : null,
       };
     },
+    async latestAutomaticCheckpoint() {
+      const { rows } = await sql.prepare<SqlRow>(
+        `SELECT id, group_id, seq, payload FROM kinlet_workspace
+         WHERE project_id = ? AND kind = 'checkpoint'
+           AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.name')) IN ('Automatic Jira capture', 'Automatic Confluence capture')
+           AND JSON_LENGTH(JSON_EXTRACT(payload, '$.sources')) = 1
+           AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.finishedAt')) IS NOT NULL
+         ORDER BY JSON_UNQUOTE(JSON_EXTRACT(payload, '$.finishedAt')) DESC, id DESC LIMIT 1`,
+      ).bindParams(project).execute();
+      return rows[0] ? decode<Checkpoint>(rows[0]).data : undefined;
+    },
     async recordedSourceCheckpoints(at: string) {
       // Select the latest completed observation per source, including legacy
       // automatic captures. Only IDs travel back from SQL.

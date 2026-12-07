@@ -8,6 +8,7 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:15173",
     viewport: { width: 1440, height: 1000 },
+    colorScheme: process.env.KINLET_TEST_THEME === "dark" ? "dark" : "light",
     headless: true,
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,

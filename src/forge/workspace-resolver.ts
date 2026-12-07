@@ -450,6 +450,23 @@ command("workspace.load", async (actor, payload) => {
       }
     }
   }
+  const includeAgentTasks = payload.includeAgentTasks === true;
+  let latestAutomaticVersion: Checkpoint | undefined;
+  const objectives = new Map<string, string>();
+  if (includeAgentTasks) {
+    // Only the Agents page needs these summaries. Reuse the permission reads
+    // already made for proposals and check task text before returning it.
+    latestAutomaticVersion = await store.latestAutomaticCheckpoint();
+    const knownBases = new Map(checkpoints.map(({ id, data }) => [id, data]));
+    await forEachBatch(runs, async ({ data }) => {
+      const base = knownBases.get(data.checkpointId) ??
+        (await store.get<Checkpoint>("checkpoint", data.checkpointId))?.data;
+      if (!base) return;
+      const required = data.sources ?? base.sources;
+      if (required.length && (await Promise.all(required.map(read))).every(Boolean))
+        objectives.set(data.id, data.objective);
+    });
+  }
   const appId = getAppContext().appAri?.appId;
   return {
     canManage: actor.canManage,
@@ -463,10 +480,12 @@ command("workspace.load", async (actor, payload) => {
       ...data,
       revision: heads.get(data.id) ?? data.revision,
     })),
+    ...(latestAutomaticVersion && { latestAutomaticVersion: checkpointSummary(latestAutomaticVersion) }),
     runs: runs.map(({ data }) => ({
       id: data.id,
       branchId: data.branchId,
       createdAt: data.createdAt,
+      ...(objectives.has(data.id) && { objective: objectives.get(data.id) }),
     })),
     proposals: visibleProposals.map((proposal, index) => {
       if (!proposal.runId) return proposal;

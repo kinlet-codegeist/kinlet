@@ -27,7 +27,7 @@ test("onboarding enables tracking and only shows observed coverage after the fir
   await expect(page.getByRole("link", { name: "Try the 2-minute example" }))
     .toHaveAttribute("href", "#/jira?example=guided");
   await expect(page.locator(".kx-onboarding-steps li")).toHaveText([
-    "Save a version", "Branch from it", "Agent proposes cited edits", "Approve field by field",
+    "Agent proposes edits", "Each edit quotes a requirement", "Changed requirement → edit held", "You approve the rest",
   ]);
   await expect(page.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent changes" })).toHaveCount(0);
@@ -76,7 +76,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
 
-test("History filters uniform rows, compares versions, and branches from a project version", async ({ page }) => {
+test("History filters uniform rows, compares versions, and prepares an agent task from a project version", async ({ page }) => {
   await page.goto(forge + "/#/jira?view=history");
   const content = page.locator("#kinlet-content");
   const rows = content.locator(".kx-history-row");
@@ -108,20 +108,20 @@ test("History filters uniform rows, compares versions, and branches from a proje
   await page.getByLabel("Compare with").selectOption("older-nova");
   await expect(page.getByRole("heading", { name: "Changes across the project" })).toBeVisible();
   await expect(page.getByText("1 changed", { exact: false })).toBeVisible();
-  await expect(page.getByText("1 Jira task · 1 Confluence page", { exact: true })).toBeVisible();
+  await expect(page.getByText(/1 Jira task · 1 Confluence page · as saved on/)).toBeVisible();
   await page.getByLabel("Task or page").selectOption("confluence:3866949");
   await expect(page.locator(".kx-version-changes del")).toHaveText("Shoppers must sign in before checkout.");
   await expect(page.locator(".kx-version-changes ins")).toHaveText("Shoppers may check out as guests.");
   await expect(page.getByLabel("Task or page")).not.toContainText("3866949");
   await expect(page.getByText("Show both", { exact: true })).toHaveCount(1);
   await expect(page.getByText("Show both saved texts", { exact: true })).toHaveCount(0);
-  const branch = content.getByRole("button", { name: "Create branch from this version", exact: true });
+  const handoff = content.getByRole("link", { name: "Give this version to an agent", exact: true });
   await expect(content.locator(".button-primary:visible")).toHaveCount(1);
-  await branch.click();
-  await expect(content.locator(".button-primary:visible")).toHaveCount(1);
-  await content.getByLabel("New branch name").fill("Review guest checkout");
-  await branch.click();
-  await expect.poll(async () => (await calls(page)).find(({ action }) => action === "createBranch"))
+  await handoff.click();
+  await expect(content.getByText("Uses your tasks and pages as of Nov 26, 8:16 PM.")).toBeVisible();
+  await content.getByLabel("What should the agent do?").fill("Review guest checkout");
+  await content.getByRole("button", { name: "Copy agent instructions" }).click();
+  await expect.poll(async () => (await calls(page)).filter(({ action }) => action === "createBranch").at(-1))
     .toMatchObject({ payload: { checkpointId: "recorded-nova", name: "Review guest checkout" } });
 });
 
@@ -180,7 +180,7 @@ test("held evidence is inline and the selected edit is approved, published and v
   await page.keyboard.press("Tab");
   await expect(follow).toBeFocused();
   await follow.check();
-  await expect(page.getByLabel("New branch name")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send back for a new proposal" })).toBeVisible();
   await follow.uncheck();
   await menu.click();
 
@@ -274,7 +274,7 @@ test("held and conflicting edits never appear ready", async ({ page }) => {
   for (const field of [title, description]) {
     await expect(field.locator(".kx-diff-after")).toHaveCSS(
       "background-color",
-      "rgb(247, 248, 251)",
+      process.env.KINLET_TEST_THEME === "dark" ? "rgb(40, 51, 67)" : "rgb(247, 248, 251)",
     );
   }
 });
@@ -321,6 +321,7 @@ test("fixing one field uses two steps and can hand off to a prefilled Codex task
   await page.getByRole("button", { name: "Fix title" }).click();
   const content = page.locator("#kinlet-content");
   await expect(content.getByRole("heading", { name: "Fix title · NOVA-6" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Project navigation" }).getByRole("link", { name: /^Reviews/ })).toHaveAttribute("aria-current", "page");
   await expect(content.getByRole("link", { name: "Back to review", exact: true })).toHaveAttribute(
     "href", proposal,
   );
@@ -437,7 +438,7 @@ test("saved fix drafts are accessible from the original review's Activity", asyn
   await page.getByText("Activity", { exact: true }).click();
   await page.getByText("Saved fixes · Revise held title", { exact: true }).click();
   await page.getByRole("button", { name: /View draft saved/ }).click();
-  await expect(page.getByRole("button", { name: "Create branch from this draft" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create another draft from this version" })).toBeVisible();
 });
 
 test("publication processes the approved batch using a verified step for each write", async ({
@@ -461,7 +462,7 @@ test("an interrupted batch pauses before writing the next approved edit", async 
       "/?fixture=interrupted-publication#/jira?view=workspace&record=publication&id=receipt",
   );
   await page.getByRole("button", { name: "Publish 2 edits", exact: true }).click();
-  await expect(page.getByText("Verification required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Check what reached Jira" })).toBeVisible();
   expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(1);
   await page.getByRole("button", { name: "Check Jira and continue" }).click();
   await expect(page.getByRole("button", { name: "Publish 1 edit to Confluence" })).toBeVisible();
@@ -476,7 +477,7 @@ test("publication recovery waits for an explicit verification step", async ({
       "/?fixture=verify#/jira?view=workspace&record=publication&id=receipt",
   );
   await expect(
-    page.getByText("Verification required", { exact: true }),
+    page.getByRole("heading", { name: "Check what reached Jira" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Published" }),
@@ -510,7 +511,6 @@ test("both themes fit desktop widths with keyboard access to each section", asyn
         "Overview",
         /^Reviews(?: \(\d+\))?$/,
         "Agents",
-        "Branches",
         "History",
       ]);
       const settings = page.locator("header").getByRole("link", { name: "Settings", exact: true });
@@ -519,7 +519,6 @@ test("both themes fit desktop widths with keyboard access to each section", asyn
       for (const section of [
         "Reviews",
         "Agents",
-        "Branches",
         "History",
         "Settings",
       ]) {
@@ -547,19 +546,13 @@ test("both themes fit desktop widths with keyboard access to each section", asyn
         theme === "dark" ? "rgb(234, 241, 252)" : "rgb(23, 43, 77)",
       );
       const contrast = await page.locator(".kx-shell").evaluate((shell) => {
-        const colors = getComputedStyle(shell);
         const luminance = (token: string) => {
-          const value = colors.getPropertyValue(token).trim().slice(1);
-          const hex =
-            value.length === 3
-              ? value
-                  .split("")
-                  .map((digit) => digit.repeat(2))
-                  .join("")
-              : value;
-          const rgb = [0, 2, 4].map(
-            (index) => parseInt(hex.slice(index, index + 2), 16) / 255,
-          );
+          const probe = document.createElement("span");
+          probe.style.color = "var(" + token + ")";
+          shell.append(probe);
+          const rgb = (getComputedStyle(probe).color.match(/[0-9]+/g) ?? []).slice(0, 3)
+            .map((value) => Number(value) / 255);
+          probe.remove();
           const linear = rgb.map((value) =>
             value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
           );
@@ -638,7 +631,7 @@ test("the real Review and Fix screens complete the example entirely in memory", 
   await completeGuidedExample(page, async (stage) => {
     await expect(content.getByText("Sample data in your browser. Nothing is saved to Jira.", { exact: false })).toBeVisible();
     await expect(content.locator(".kx-guided-layout")).toHaveAttribute("data-coach", stage);
-    await expect(content.locator(".button-primary:visible")).toHaveCount(1);
+    await expect(content.locator(".button-primary:visible")).toHaveCount(stage === "held" ? 0 : 1);
     await expect(content.locator('a[href*="atlassian.net"]')).toHaveCount(0);
   });
   await expect(content.getByText("1 edit kept · 1 edit fixed")).toBeVisible();
@@ -720,7 +713,7 @@ test("an addition describes the existing text accurately", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("Agents copies the installed endpoint and prepares a task from the selected branch", async ({ page, context }) => {
+test("Agents copies the installed endpoint and prepares one version, draft and task", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: forge });
   const agents = "#/jira?view=agents";
   const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
@@ -735,26 +728,41 @@ test("Agents copies the installed endpoint and prepares a task from the selected
   await expect.poll(readClipboard).toBe("https://mcp.atlassian.com/forge/be0aae42-c487-4b41-8222-0aafe4a29339");
   await expect(page.getByText("Proposal ready", { exact: true })).toBeVisible();
   await expect(page.getByText("Done", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Nova checkout review.*Proposal ready/ })).toHaveAttribute("href", /record=session&id=nova-run$/);
+  await expect(page.getByRole("link", { name: /Review Nova checkout against the saved payment requirements.*Proposal ready/ })).toHaveAttribute("href", /record=session&id=nova-run$/);
 
   const copyInstructions = page.getByRole("button", { name: "Copy agent instructions" });
   await expect(copyInstructions).toBeDisabled();
   const objective = "Draft acceptance checks for payment retry.";
   await page.getByLabel("What should the agent do?").fill(objective);
-  await expect(copyInstructions).toBeDisabled();
-  await page.getByRole("combobox", { name: "Start from", exact: true }).selectOption("nova-branch");
+  await expect(page.getByRole("combobox", { name: "Start from", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Uses your tasks and pages as of Nov 26, 8:16 PM.")).toBeVisible();
   await copyInstructions.click();
   await expect(page.getByText("Instructions copied. Paste them into your agent.")).toBeVisible();
   await expect(page.getByText("Waiting for agent", { exact: true })).toBeVisible();
   expect(await readClipboard()).toContain("Task: " + objective);
   expect(await readClipboard()).toContain("Jira project 10205 and run prepared-run");
-  expect((await calls(page)).filter(({ action }) => action === "openRun")).toMatchObject([
-    { payload: { branchId: "nova-branch", expectedRevision: 1, objective } },
+  expect((await calls(page)).filter(({ action }) => ["openProjectState", "createBranch", "openRun"].includes(action))).toMatchObject([
+    { action: "openProjectState", payload: { captureId: "auto" } },
+    { action: "createBranch", payload: { checkpointId: "recorded-nova", name: objective } },
+    { action: "openRun", payload: { branchId: "prepared-draft", expectedRevision: 0, objective } },
   ]);
+  await expect(page.getByRole("link", { name: /Draft acceptance checks for payment retry.*Waiting for agent/ })).toBeVisible();
+});
 
-  await page.goto(forge + "/?fixture=empty" + agents + "&task=new");
-  await expect(page.getByRole("heading", { name: "Create a branch first" })).toBeVisible();
+test("Agents explains how to start tracking and creates nothing when tracking is off", async ({ page }) => {
+  const agents = "#/jira?view=agents&task=new";
+  await page.goto(forge + "/?fixture=empty" + agents);
+  await expect(page.getByText("Turn on tracking so Kinlet can save your tasks and pages first", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on tracking", exact: true })).toBeVisible();
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed this task?”")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy agent instructions" })).toHaveCount(0);
+  expect((await calls(page)).filter(({ action }) => ["openProjectState", "createBranch", "openRun"].includes(action))).toEqual([]);
+
+  await page.goto(forge + "/?fixture=member" + agents);
+  await expect(page.getByText("A project admin needs to turn on tracking first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on tracking", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy agent instructions" })).toHaveCount(0);
+  expect((await calls(page)).filter(({ action }) => ["openProjectState", "createBranch", "openRun"].includes(action))).toEqual([]);
 });
 
 test("Reviews separates open decisions from verified publications", async ({ page }) => {
@@ -782,17 +790,13 @@ test("Reviews separates open decisions from verified publications", async ({ pag
   await expect(content.getByRole("link", { name: "New agent task" })).toHaveAttribute("href", /view=agents&task=new$/);
 });
 
-test("Branches opens a saved-version picker and Settings and Help follow the judge layout", async ({ page }) => {
-  await page.goto(forge + "/#/jira?view=project-branches");
+test("saved draft links still work and Settings and Help follow the judge layout", async ({ page }) => {
+  await page.goto(forge + "/#/jira?view=workspace&record=branch&id=nova-branch");
   const content = page.locator("#kinlet-content");
-  await expect(content.getByText("In review", { exact: true })).toBeVisible();
-  await expect(content.getByText("Fixing title", { exact: true })).toBeVisible();
-  await expect(content.getByRole("link", { name: "Open Nova checkout review" })).toBeVisible();
-  await expect(content.getByText(/^Started from the/).first()).toBeVisible();
-  await content.getByRole("link", { name: "New branch", exact: true }).click();
-  await expect(content.getByRole("heading", { name: "Choose a starting version" })).toBeVisible();
-  await content.getByRole("link", { name: /^Use this version/ }).first().click();
-  await expect(content.getByLabel("New branch name")).toBeFocused();
+  await expect(content.getByRole("heading", { name: "Draft", exact: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Project navigation" });
+  await expect(nav.getByRole("link", { name: /^Reviews/ })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Branches" })).toHaveCount(0);
 
   await page.locator(".kx-header").getByRole("link", { name: "Settings", exact: true }).click();
   await expect(content.locator("h2, details.kx-disclosure > summary > span:first-child")).toHaveText([
@@ -989,7 +993,6 @@ test("judge-path screens keep implementation details out of visible copy", async
     },
     { url: "#/jira?view=history", ready: "Changes across the project", compare: true },
     { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Project version ·/ },
-    { url: "#/jira?view=project-branches", ready: "Branches" },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
     { url: "#/jira?view=agents", ready: "Tested with Codex and Claude Code." },
     { url: "#/jira?view=agents&task=new", ready: "New agent task" },
@@ -1030,7 +1033,7 @@ test("judge-path screens keep implementation details out of visible copy", async
       await expect(content.getByText(screen.ready).first()).toBeVisible();
       if (screen.drafts) {
         await content.getByRole("button", { name: /View draft saved/ }).click();
-        await expect(content.getByRole("button", { name: "Create branch from this draft" })).toBeVisible();
+        await expect(content.getByRole("button", { name: "Create another draft from this version" })).toBeVisible();
       }
       if (screen.advanced) {
         await content.locator('summary[aria-label="More agent task actions"]').click();
@@ -1110,7 +1113,7 @@ test("classic tools are collapsed under Settings and their saved routes still op
   await page.goto(forge + "/?fixture=classic-navigation#/jira?view=help");
   const content = page.locator("#kinlet-content");
   const tabs = page.getByRole("navigation", { name: "Project navigation" });
-  for (const section of ["Help", "History", "Branches", "Reviews"]) {
+  for (const section of ["Help", "History", "Agents", "Reviews"]) {
     if (section !== "Help") await tabs.getByRole("link", { name: section }).click();
     await expect(content.getByRole("heading", { name: section, exact: true })).toBeVisible();
     for (const { view } of classic)

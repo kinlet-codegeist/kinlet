@@ -47,7 +47,6 @@ const projectPages = {
   overview: "Overview",
   "project-reviews": "Reviews",
   agents: "Agents",
-  "project-branches": "Branches",
   history: "History",
   settings: "Settings",
   help: "Help",
@@ -56,7 +55,6 @@ const projectTabs = [
   "overview",
   "project-reviews",
   "agents",
-  "project-branches",
   "history",
 ] as const;
 
@@ -84,7 +82,7 @@ export function JiraCheckpoints() {
     params.get("view") === "compare-decision" && runtime.connected;
   const selected = params.get("ticket")?.trim().toUpperCase() ?? "";
   const view = params.get("view");
-  const projectSection = projectSections.find((section) => section === view);
+  const projectSection = view === "project-branches" ? "agents" : projectSections.find((section) => section === view);
   const record = params.get("record");
   const recordId = params.get("id");
   const classic =
@@ -93,7 +91,7 @@ export function JiraCheckpoints() {
   const example = showGuide || showExample || showPractice;
   const workspaceSection =
     record === "branch"
-      ? params.get("action") === "agent" ? "agents" : params.get("from") === "review" ? "project-reviews" : "project-branches"
+      ? params.get("action") === "agent" ? "agents" : "project-reviews"
       : record === "checkpoint"
         ? "history"
         : record === "session"

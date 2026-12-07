@@ -113,7 +113,7 @@ function holdExplanation(choice: ReviewChoice) {
     case "evidence_unavailable":
       return "A requirement is unavailable. Ask the task or page owner for access, then check for changes.";
     case "disputed":
-      return "The supporting requirements conflict. Resolve them in a follow-up branch.";
+      return "The supporting requirements conflict. Send the edit back for a new proposal.";
     case "evidence_required":
       return "Add the requirement this edit relies on before approving it.";
   }
@@ -376,13 +376,12 @@ export function WorkspaceProposalReview({
   readOnly?: boolean;
   initialReason?: string;
   onApproved: (id: string) => Promise<void>;
-  onBranch: (id: string) => Promise<void>;
+  onBranch: (id: string, action?: "agent") => Promise<void>;
 }) {
   const { request, example } = useWorkspaceAccess();
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
   const [follow, setFollow] = useState<string[]>([]);
-  const [followName, setFollowName] = useState("");
   const followRequest = useRef<{ key: string; id: string } | null>(null);
   const [reason, setReason] = useState(initialReason);
   const [error, setError] = useState<UiError | string>("");
@@ -843,7 +842,7 @@ export function WorkspaceProposalReview({
             event.preventDefault();
             setBusy(true);
             setError("");
-            const key = JSON.stringify([followName.trim(), follow]);
+            const key = JSON.stringify(follow);
             if (followRequest.current?.key !== key)
               followRequest.current = { key, id: crypto.randomUUID() };
             try {
@@ -851,31 +850,20 @@ export function WorkspaceProposalReview({
                 "followUp",
                 {
                   proposalId: id,
-                  name: followName,
+                  name: (preview?.name ?? "Follow-up proposal").slice(0, 100),
                   fields: follow,
                   requestId: followRequest.current.id,
                 },
               );
-              await onBranch(branch.id);
+              await onBranch(branch.id, "agent");
             } catch (err) {
-              setError(projectError(err, "create the follow-up branch"));
+              setError(projectError(err, "send these edits back"));
             } finally {
               setBusy(false);
             }
           }}
         >
-          <label>
-            New branch name
-            <input
-              required
-              maxLength={100}
-              value={followName}
-              onChange={(event) => setFollowName(event.target.value)}
-            />
-          </label>
-          <Button type="submit" disabled={busy || !followName.trim()}>
-            Create branch
-          </Button>
+          <Button type="submit" disabled={busy}>Send back for a new proposal</Button>
         </form>
       )}
       <WorkspaceTimeline

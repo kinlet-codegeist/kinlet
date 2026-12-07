@@ -1,6 +1,10 @@
 # Kinlet
 
-Kinlet helps teams review agent-proposed Jira edits when requirements change. If an agent suggests two edits and the rule behind one changes, a reviewer can hold that field, publish the independent edit, and repair the held field using the current requirement. The final changes appear in Jira’s own history.
+## How it works
+
+Kinlet saves your Jira tasks and Confluence pages as they change. Describe a task in **Agents** and copy the instructions for your agent. The agent works from the version Kinlet saved and sends you a proposal in **Reviews**.
+
+If an agent suggests two edits and the rule behind one changes, a reviewer can hold that field, publish the independent edit, and repair the held field using the current requirement. The final changes appear in Jira’s own history.
 
 ## Install and try
 
@@ -12,7 +16,7 @@ Kinlet helps teams review agent-proposed Jira edits when requirements change. If
 
 ## Try the same review with Codex
 
-Tested with Codex and Claude Code.
+This walkthrough uses the development build. Tested with Codex and Claude Code.
 
 1. Use a Jira test project connected to Confluence. In Confluence, publish a requirements page in the project’s matching space with these sentences in separate paragraphs.
 
@@ -20,7 +24,7 @@ Tested with Codex and Claude Code.
    >
    > Every payment retry must reuse the original order.
 
-2. Create a Jira task named **Verify order lookup**. In Kinlet, enable tracking from **Overview** as a project administrator. In **History**, choose **View project at this time** from a version that includes both the task and requirements page, then **Create branch from this version**.
+2. Create a Jira task named **Verify order lookup**. In Kinlet, enable tracking from **Overview** as a project administrator. Wait for Kinlet to save the task and requirements page.
 3. A site administrator enables Kinlet’s tools under **Atlassian Administration → Apps → Sites → [your site] → Connected apps → Kinlet → View app details**. Configure the Kinlet MCP server in Codex and complete Atlassian authorization for the same site.
 
    ```sh
@@ -28,15 +32,15 @@ Tested with Codex and Claude Code.
    codex mcp login kinlet
    ```
 
-4. In **Agents → New agent task**, choose the branch and describe the task. Ask Codex to propose a title based on the sign-in sentence and a description based on the retry sentence. Ask it to cite each exact sentence against its field and submit the proposal through Kinlet. Choose **Prepare Codex instructions → Copy Codex instructions** to start the session.
-5. After the proposal arrives in **Reviews**, replace the first sentence in Confluence with “Guest shoppers can look up an order using their email and order number.” Keep the retry sentence. In Kinlet, approve and publish the description. Select **Revise title** on the held edit, cite the new wording, and send the repair through review.
+4. In **Agents → New agent task**, describe the task. Kinlet shows the date of the version it will use. To use an earlier version, open it in **History** and choose **Give this version to an agent**. Ask Codex to propose a title based on the sign-in sentence and a description based on the retry sentence. Ask it to cite each exact sentence against its field and submit the proposal through Kinlet. Select **Copy agent instructions**, then paste them into your agent.
+5. After the proposal arrives in **Reviews**, replace the first sentence in Confluence with “Guest shoppers can look up an order using their email and order number.” Keep the retry sentence. In Kinlet, approve and publish the description. Select **Fix title** on the held edit, cite the new wording, and send the repair through review.
 6. Open the verified result in Jira and check **Activity → History**. The description and title changes appear separately.
 
 The active sources and actions depend on your site’s permissions. Quote matching checks the cited wording. A reviewer should read the surrounding requirement before approval. Kinlet rechecks targets and evidence before publication and reads the result back. A Jira edit made in the interval between the final check and the write can still race.
 
 ## About this project
 
-Kinlet runs in Jira on Atlassian Forge. Forge SQL stores project versions and review records. Jira and Confluence provide the work and requirements. Forge’s Rovo MCP module exposes the tools for reading branch context and submitting proposals. A reviewer approves and publishes the edits in Jira.
+Kinlet runs in Jira on Atlassian Forge. Forge SQL stores project versions and review records. Jira and Confluence provide the work and requirements. Forge’s Rovo MCP module exposes the tools for reading saved project versions and submitting proposals. A reviewer approves and publishes the edits in Jira.
 
 For local development, use Node.js 24.22.3 with `nvm use`, then run `npm ci` and `npm run build:forge`. The Forge build is written to `dist/forge-ui`.
 

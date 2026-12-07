@@ -253,7 +253,7 @@ export function LiveWorkspace({
             standalone
             key={opened.id}
             id={opened.id}
-            onBranch={async (id) => navigate(recordLink("branch", id) + "&from=review")}
+            onBranch={async (id, action) => navigate(recordLink("branch", id) + (action === "agent" ? "&action=agent" : "&from=review"))}
             onApproved={async (id) => openRecord("publication", id)}
           />
         ) : (
@@ -793,7 +793,6 @@ function CheckpointReview({
   onBranch: (id: string) => Promise<void>;
 }) {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
   const id = checkpoint?.id;
   const [coverage, setCoverage] = useState<Coverage>();
   const [source, setSource] = useState<SourceRef>();
@@ -802,11 +801,8 @@ function CheckpointReview({
   const [stateComparison, setStateComparison] =
     useState<ProjectStateComparison>();
   const [stateComparisonError, setStateComparisonError] = useState<UiError | string>("");
-  const [branch, setBranch] = useState("");
-  const [namingBranch, setNamingBranch] = useState(() => params.get("action") === "branch");
   const [busy, setBusy] = useState(false);
   const [openingProject, setOpeningProject] = useState(false);
-  const branchRequest = useRef<{ name: string; requestId: string }>(null);
   const [error, setError] = useState<UiError | string>("");
   const [older, setOlder] = useState<CheckpointSummary[]>([]);
   const [olderCursor, setOlderCursor] = useState<{
@@ -918,28 +914,6 @@ function CheckpointReview({
     : checkpoint.automatic
       ? "Saved version"
       : checkpoint.name;
-  async function createBranch(event: FormEvent) {
-    event.preventDefault();
-    const name = branch.trim();
-    if (!name || busy) return;
-    if (branchRequest.current?.name !== name)
-      branchRequest.current = { name, requestId: crypto.randomUUID() };
-    setError("");
-    setBusy(true);
-    try {
-      const result = await workspaceRequest<Branch>("createBranch", {
-        checkpointId,
-        name,
-        requestId: branchRequest.current.requestId,
-      });
-      await onBranch(result.id);
-    } catch (err) {
-      setError(projectError(err, "create this branch"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function openProjectVersion() {
     setOpeningProject(true);
     setError("");
@@ -961,11 +935,9 @@ function CheckpointReview({
     <>
       <PageTitle title={title} actions={checkpoint.finishedAt && (
         <>
-          {!namingBranch && (
-            <Button variant="primary" onClick={() => setNamingBranch(true)}>
-              Create branch from this version
-            </Button>
-          )}
+          <ActionLink primary arrow={false} to={"/jira?view=agents&task=new&version=" + encodeURIComponent(checkpointId)}>
+            Give this version to an agent
+          </ActionLink>
           <MoreActions label="More version actions">
           <Button
             disabled={busy}
@@ -990,29 +962,6 @@ function CheckpointReview({
         </>
       )} />
     <section className="card padded-card workspace-card">
-      {namingBranch && checkpoint.finishedAt && (
-          <form className="workspace-form" onSubmit={createBranch}>
-            <label>
-              New branch name
-              <input
-                autoFocus
-                value={branch}
-                onChange={(event) => setBranch(event.target.value)}
-                maxLength={100}
-                required
-                disabled={busy}
-              />
-            </label>
-            <div className="kx-actions">
-              <Button variant="primary" disabled={busy || !branch.trim()} disabledReason={!busy ? "Name the branch." : undefined} type="submit">
-                {busy ? "Creating branch…" : "Create branch from this version"}
-              </Button>
-              <Button variant="ghost" disabled={busy} onClick={() => setNamingBranch(false)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-      )}
       {checkpoint.finishedAt && checkpoint.automatic && (
         <Button disabled={openingProject} onClick={openProjectVersion}>
           {openingProject ? "Opening…" : "View project at this time"}
@@ -1437,7 +1386,7 @@ function BranchEditor({
     );
   }
   useEffect(() => {
-    void refresh().catch((err) => setError(projectError(err, "open this branch")));
+    void refresh().catch((err) => setError(projectError(err, "open this draft")));
   }, [branchId]);
   useEffect(() => {
     if (!draft || !source) return;
@@ -1714,12 +1663,12 @@ function BranchEditor({
   return (
     <>
       {direct && (
-        <Link className="text-link kx-back" to={startWithAgent ? "/jira?view=agents" : "/jira?view=project-branches"}>
-          <ArrowLeft size={16} aria-hidden="true" /> Back to {startWithAgent ? "Agents" : "Branches"}
+        <Link className="text-link kx-back" to={startWithAgent ? "/jira?view=agents" : "/jira?view=project-reviews"}>
+          <ArrowLeft size={16} aria-hidden="true" /> Back to {startWithAgent ? "Agents" : "Reviews"}
         </Link>
       )}
       <PageTitle
-        title={draft?.branch.name ?? "Branch"}
+        title="Draft"
         description={
           draft ? (
             <>
@@ -1728,7 +1677,7 @@ function BranchEditor({
                 className="text-link"
                 to={recordLink("checkpoint", draft.base.id)}
               >
-                {draft.base.name}
+                {projectDate(draft.base.recordedAt ?? draft.base.finishedAt ?? draft.base.startedAt)}
               </Link>{" "}
               ·{" "}
               {draft.branch.revision
@@ -1742,7 +1691,7 @@ function BranchEditor({
               )}
             </>
           ) : (
-            "Loading branch details…"
+            "Loading draft…"
           )
         }
         actions={
@@ -1750,10 +1699,10 @@ function BranchEditor({
             disabled={busy}
             onClick={() => {
               setError("");
-              void refresh().catch((err) => setError(projectError(err, "refresh this branch")));
+              void refresh().catch((err) => setError(projectError(err, "refresh this draft")));
             }}
           >
-            Refresh branch
+            Refresh draft
           </Button>
         }
       />
@@ -1766,7 +1715,7 @@ function BranchEditor({
           </Feedback>
         )}
         {draft && (
-          <div className="kx-segment" aria-label="Branch actions">
+          <div className="kx-segment" aria-label="Draft actions">
             <button
               type="button"
               aria-pressed={!agentMode}
@@ -1920,8 +1869,9 @@ function BranchEditor({
                 )}
                 <Button
                   type="submit"
-                  variant="primary"
+                  variant={!draft?.changes.length || dirty ? "primary" : "secondary"}
                   disabled={busy || !title.trim()}
+                  disabledReason={!busy ? "Enter a title." : undefined}
                 >
                   Save draft
                 </Button>
@@ -1995,11 +1945,11 @@ function BranchEditor({
             )}
             <Button
               type="submit"
-              variant="primary"
+              variant={dirty ? "secondary" : "primary"}
               disabled={busy || Boolean(submissionHint)}
               aria-describedby={submissionHint ? submissionHintId : undefined}
             >
-              Submit proposal
+              Send for review
             </Button>
           </form>
         )}

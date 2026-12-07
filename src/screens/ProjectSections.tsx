@@ -8,8 +8,6 @@ import {
   Copy,
   FileText,
   Flag,
-  GitBranch,
-  History,
   Layers3,
   SquareCheck,
 } from "lucide-react";
@@ -24,16 +22,15 @@ import {
   NativeRecordLink,
   Status,
   projectDate,
+  projectShortDate,
   projectDay,
   projectTime,
   countLabel,
   recordLink,
-  fieldLabel,
 } from "../components/ProjectUI";
 import { codexInstructions, WorkspaceDecisionSearch } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
 import type {
-  Branch,
   CheckpointSummary,
   PublicationStep,
   Scope,
@@ -49,8 +46,8 @@ type WorkspaceSummary = {
   workKept: { reviewed: number; published: number; fixed: number };
   scope: Scope | null;
   checkpoints: CheckpointSummary[];
-  branches: Branch[];
-  runs: Array<{ id: string; branchId?: string; createdAt: string }>;
+  latestAutomaticVersion?: CheckpointSummary;
+  runs: Array<{ id: string; objective?: string; createdAt: string }>;
   proposals: Array<{
     id: string;
     name: string;
@@ -79,7 +76,6 @@ type TrackingStatus = {
 };
 const routes = {
   history: "/jira?view=history",
-  branches: "/jira?view=project-branches",
   agents: "/jira?view=agents",
   reviews: "/jira?view=project-reviews",
   settings: "/jira?view=settings",
@@ -88,20 +84,19 @@ const routes = {
 export type ProjectSection =
   | "overview"
   | "history"
-  | "project-branches"
   | "agents"
   | "project-reviews"
   | "settings"
   | "help";
 
-function useWorkspace(includeBranchVersions = false) {
+function useWorkspace(includeAgentTasks = false) {
   const [data, setData] = useState<WorkspaceSummary>();
   const [error, setError] = useState<UiError | string>("");
   const [request, retry] = useState(0);
   useEffect(() => {
     let active = true;
     setError("");
-    workspaceRequest<WorkspaceSummary>("load", { includeBranchVersions }).then(
+    workspaceRequest<WorkspaceSummary>("load", { includeAgentTasks }).then(
       (value) => {
         if (active) setData(value);
       },
@@ -113,7 +108,7 @@ function useWorkspace(includeBranchVersions = false) {
     return () => {
       active = false;
     };
-  }, [request, includeBranchVersions]);
+  }, [request, includeAgentTasks]);
   return { data, error, retry: () => retry((value) => value + 1) };
 }
 
@@ -294,23 +289,21 @@ function historyRowTitle(entry: CheckpointSummary) {
   return "Saved change";
 }
 
-function HistoryRow({ entry, at, pickVersion }: {
+function HistoryRow({ entry, at }: {
   entry: CheckpointSummary;
   at: string;
-  pickVersion: boolean;
 }) {
   const kind = historyKind(entry);
   const title = historyRowTitle(entry);
   const Icon = kind === "version" ? Layers3
     : kind === "milestone" ? Flag
     : entry.activitySource?.kind === "jira" ? SquareCheck : FileText;
-  const action = pickVersion ? "Use this version"
-    : kind === "version" ? "View this version"
+  const action = kind === "version" ? "View this version"
     : kind === "change" ? "Compare" : "View milestone";
   return (
     <ProjectRow
       className="kx-history-row"
-      to={recordLink("checkpoint", entry.id) + (pickVersion ? "&action=branch" : "")}
+      to={recordLink("checkpoint", entry.id)}
       label={kind === "version" ? action + " from " + projectDate(at) : action + " · " + title}
       action={action}
     >
@@ -337,8 +330,6 @@ function HistoryView({
   scan?: string;
 }) {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const pickVersion = !compact && params.get("pick") === "version";
   const [history, setHistory] = useState<HistoryPage>();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState("");
@@ -397,8 +388,7 @@ function HistoryView({
   const searchText = query.trim().toLocaleLowerCase();
   const records = history?.checkpoints.filter((entry) =>
     compact ||
-    ((!pickVersion || entry.finishedAt) &&
-      (filter === "all" || historyKind(entry) === filter) &&
+    ((filter === "all" || historyKind(entry) === filter) &&
       [historyRowTitle(entry), activityTitle(entry)].some(
         (title) => title.toLocaleLowerCase().includes(searchText),
       )),
@@ -423,14 +413,12 @@ function HistoryView({
   return (
     <>
       <Panel
-        title={compact ? "Recent changes" : pickVersion ? "Choose a starting version" : undefined}
+        title={compact ? "Recent changes" : undefined}
         action={
           compact ? (
             <Link className="text-link" to={routes.history}>
               View history
             </Link>
-          ) : pickVersion ? (
-            <Link className="text-link" to={routes.branches}>Back to Branches</Link>
           ) : (
             <Button
               onClick={() => setMilestone((value) => !value)}
@@ -442,7 +430,6 @@ function HistoryView({
         }
       >
         {!compact &&
-          !pickVersion &&
           milestone &&
           (workspace?.scope ? (
             <form
@@ -539,7 +526,7 @@ function HistoryView({
                 <h3 className="kx-history-date">{day}</h3>
                 <ol className="kx-timeline">
                   {group.map(({ entry, at }) => (
-                    <HistoryRow key={entry.id} entry={entry} at={at} pickVersion={pickVersion} />
+                    <HistoryRow key={entry.id} entry={entry} at={at} />
                   ))}
                 </ol>
               </section>
@@ -828,7 +815,7 @@ function ReviewList({
           <p className="kx-meta">No proposals waiting in recent reviews.</p>
         ) : (
           <Empty title="No proposals yet." action={<ActionLink primary to={routes.agents + "&task=new"}>New agent task</ActionLink>}>
-            Give an agent a task, or start a branch yourself.
+            Give an agent a task to get a proposal.
           </Empty>
         )}
       </div>
@@ -908,48 +895,90 @@ export function ProjectSections({
 }
 
 function NewAgentTask({
-  branches,
+  workspace,
   onPrepared,
 }: {
-  branches: Branch[];
+  workspace: WorkspaceSummary;
   onPrepared: () => void;
 }) {
-  const [branchId, setBranchId] = useState("");
+  const [params] = useSearchParams();
+  const selectedId = params.get("version");
+  const knownVersion = workspace.checkpoints.find(({ id }) => id === selectedId);
+  const [selection, setSelection] = useState<{
+    id: string; version?: CheckpointSummary; error?: UiError;
+  }>();
+  const version = selectedId
+    ? knownVersion ?? (selection?.id === selectedId ? selection.version : undefined)
+    : workspace.latestAutomaticVersion;
+  const versionDate = version?.recordedAt ?? version?.finishedAt;
+  const tracking = useTracking();
   const [objective, setObjective] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError>();
   const [clipboardTask, setClipboardTask] = useState<string>();
   const [copied, setCopied] = useState(false);
-  const pending = useRef<{ input: string; requestId: string; taskId?: string }>(null);
-  const branch = branches.find(({ id }) => id === branchId);
+  const pending = useRef<{
+    input: string; branchRequest: string; taskRequest: string;
+    versionId?: string; branchId?: string; taskId?: string;
+  }>(null);
+
+  useEffect(() => {
+    if (!selectedId || knownVersion) return;
+    let active = true;
+    workspaceRequest<CheckpointSummary>("checkpointSummary", { checkpointId: selectedId }).then(
+      (value) => { if (active) setSelection({ id: selectedId, version: value }); },
+      (reason) => { if (active) setSelection({ id: selectedId, error: projectError(reason, "open this version") }); },
+    );
+    return () => { active = false; };
+  }, [selectedId, knownVersion?.id]);
+
+  const lastSync = tracking.status?.lastSuccessfulSync;
+  useEffect(() => {
+    if (!selectedId && !version && lastSync) onPrepared();
+  }, [lastSync, selectedId]);
 
   async function prepare(event: FormEvent) {
     event.preventDefault();
     const task = objective.trim();
-    if (!branch || !task || busy) return;
+    if (!version || !versionDate || !task || busy) return;
     setBusy(true);
     setError(undefined);
     setClipboardTask(undefined);
     setCopied(false);
-    const input = JSON.stringify([branch.id, branch.revision, task]);
-    if (pending.current?.input !== input)
-      pending.current = { input, requestId: crypto.randomUUID() };
+    const input = JSON.stringify([selectedId, task]);
+    if (pending.current?.input !== input) {
+      pending.current = {
+        input, branchRequest: crypto.randomUUID(), taskRequest: crypto.randomUUID(),
+      };
+    }
     const request = pending.current;
     try {
+      if (!request.versionId) {
+        request.versionId = version.automatic
+          ? (await workspaceRequest<CheckpointSummary>("openProjectState", { captureId: version.id })).id
+          : version.id;
+      }
+      if (!request.branchId) {
+        const created = await workspaceRequest<{ id: string }>("createBranch", {
+          checkpointId: request.versionId,
+          name: [...task].slice(0, 60).join("").slice(0, 100).replace(/[\uD800-\uDBFF]$/, "").trimEnd(),
+          requestId: request.branchRequest,
+        });
+        request.branchId = created.id;
+      }
       if (!request.taskId) {
-        const { id } = await workspaceRequest<{ id: string }>("openRun", {
-          branchId: branch.id,
-          expectedRevision: branch.revision,
-          requestId: request.requestId,
+        const created = await workspaceRequest<{ id: string }>("openRun", {
+          branchId: request.branchId,
+          expectedRevision: 0,
+          requestId: request.taskRequest,
           objective: task,
         });
-        request.taskId = id;
+        request.taskId = created.id;
         onPrepared();
       }
       try {
         await navigator.clipboard.writeText(codexInstructions(request.taskId, task));
         setCopied(true);
-        setBranchId("");
         setObjective("");
         pending.current = null;
       } catch {
@@ -962,56 +991,60 @@ function NewAgentTask({
     }
   }
 
+  const selectionError = selection && selection.id === selectedId ? selection.error : undefined;
   return (
     <Panel title="New agent task">
-      {branches.length ? (
+      {versionDate ? (
         <form className="workspace-form" onSubmit={prepare}>
-          <label>
-            Start from
-            <select required disabled={busy} value={branchId}
-              onChange={(event) => setBranchId(event.target.value)}>
-              <option value="">Choose a branch</option>
-              {branches.map(({ id, name }) => (
-                <option key={id} value={id}>{name}</option>
-              ))}
-            </select>
-          </label>
           <label>
             What should the agent do?
             <textarea required disabled={busy} maxLength={1000} rows={3}
               placeholder="Draft acceptance checks for payment retry."
               value={objective} onChange={(event) => setObjective(event.target.value)} />
           </label>
-          <Button type="submit" variant="primary" disabled={busy || !branch || !objective.trim()}
-            disabledReason={!busy ? !branch ? "Choose a branch." : "Describe the task." : undefined}>
+          <p className="kx-meta">Uses your tasks and pages as of {projectShortDate(versionDate)}.</p>
+          <Button type="submit" variant="primary" disabled={busy || !objective.trim()}
+            disabledReason={busy ? undefined : "Describe the task."}>
             {busy ? "Preparing…" : "Copy agent instructions"}
           </Button>
           {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
           {clipboardTask && (
             <Feedback kind="error">
               Couldn’t copy the instructions.{" "}
-              <Link className="text-link" to={recordLink("session", clipboardTask)}>
-                Open the agent task
-              </Link>{" "}
+              <Link className="text-link" to={recordLink("session", clipboardTask)}>Open the agent task</Link>{" "}
               to copy them.
             </Feedback>
           )}
           {copied && <Feedback kind="success">Instructions copied. Paste them into your agent.</Feedback>}
         </form>
+      ) : selectionError || tracking.error ? (
+        <Feedback kind="error"><ErrorNotice error={selectionError ?? tracking.error ?? ""} /></Feedback>
+      ) : selectedId ? (
+        version ? <Feedback>This version is still being saved.</Feedback> : <Feedback kind="loading">Opening the selected version…</Feedback>
+      ) : !tracking.status || tracking.initial ? (
+        <Feedback kind="loading">{tracking.initial ? "Saving the first versions…" : "Checking tracking status…"}</Feedback>
+      ) : tracking.status.enabled ? (
+        <Empty title="No saved tasks or pages yet" action={
+          <Button onClick={() => void tracking.act().then(onPrepared)}>Check again</Button>
+        }>Kinlet needs a saved version to prepare this task.</Empty>
+      ) : workspace.canManage ? (
+        <Empty title="Turn on tracking so Kinlet can save your tasks and pages first" action={
+          <Button variant="primary" disabled={tracking.busy} onClick={() => void tracking.act("enableTracking").then(onPrepared)}>
+            Turn on tracking
+          </Button>
+        } />
       ) : (
-        <Empty title="Create a branch first" action={<ActionLink primary to={routes.history}>Open History</ActionLink>}>
-          Choose a saved version to start from.
-        </Empty>
+        <p>A project admin needs to turn on tracking first.</p>
       )}
     </Panel>
   );
 }
 
 const overviewSteps = [
-  { Icon: History, label: "Save a version" },
-  { Icon: GitBranch, label: "Branch from it" },
-  { Icon: Bot, label: "Agent proposes cited edits" },
-  { Icon: SquareCheck, label: "Approve field by field" },
+  { Icon: Bot, label: "Agent proposes edits" },
+  { Icon: FileText, label: "Each edit quotes a requirement" },
+  { Icon: Flag, label: "Changed requirement → edit held" },
+  { Icon: SquareCheck, label: "You approve the rest" },
 ];
 
 function OverviewTracking({
@@ -1172,7 +1205,7 @@ function ConnectedSection({
   attention: ReviewAttentionState;
   exampleWorkKept?: ExampleWorkKept;
 }) {
-  const summary = useWorkspace(section === "project-branches");
+  const summary = useWorkspace(section === "agents");
   if (section === "overview")
     return <ProjectOverview workspace={summary} attention={attention} exampleWorkKept={exampleWorkKept} />;
 
@@ -1197,43 +1230,6 @@ function ConnectedSection({
       </>
     );
 
-  if (section === "project-branches")
-    return (
-      <>
-        <PageTitle title="Branches"
-          description="Draft edits from a saved version, then send them for review."
-          actions={<ActionLink primary to={routes.history + "&pick=version"} arrow={false}>New branch</ActionLink>}
-        />
-        <Panel>
-          {workspace.branches.length ? (
-            <ul className="kx-list kx-decision-list">
-              {workspace.branches.map((branch) => {
-                const base = workspace.checkpoints.find(({ id }) => id === branch.checkpointId);
-                const at = base?.recordedAt ?? base?.finishedAt ?? base?.startedAt;
-                const proposed = workspace.proposals.some(({ branchId }) => branchId === branch.id);
-                const status = branch.repair ? "Fixing " + fieldLabel(branch.repair.field, branch.repair.source.kind).toLowerCase()
-                  : proposed ? "In review" : "Draft";
-                return (
-                  <ProjectRow key={branch.id} to={recordLink("branch", branch.id)} action="Open" label={"Open " + branch.name}>
-                    <div className="kx-row-body">
-                      <strong className="kx-row-title">{branch.name}</strong>
-                      <p className="kx-overview-meta">
-                        {at ? <span>Started from the <time dateTime={at}>{projectDate(at)}</time> version</span>
-                          : <span>Starting version date unavailable</span>}
-                        <Status tone={branch.repair ? "warning" : proposed ? "info" : "neutral"}>{status}</Status>
-                      </p>
-                    </div>
-                  </ProjectRow>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="kx-meta">No branches yet.</p>
-          )}
-        </Panel>
-      </>
-    );
-
   if (section === "agents")
     return (
       <>
@@ -1242,7 +1238,7 @@ function ConnectedSection({
           description="Give an agent a saved version of your project to propose edits for review."
         />
         <ConnectionPanel address={workspace.mcpAddress} />
-        <NewAgentTask branches={workspace.branches} onPrepared={retry} />
+        <NewAgentTask workspace={workspace} onPrepared={retry} />
         <Panel title="Agent tasks">
           {workspace.runs.length ? (
             <ul className="kx-list">
@@ -1252,7 +1248,7 @@ function ConnectedSection({
                   <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task">
                     <div className="kx-row-body">
                       <strong className="kx-row-title">
-                        {workspace.branches.find(({ id }) => id === run.branchId)?.name ?? "Agent task"}
+                        {run.objective ?? "Agent task unavailable"}
                       </strong>
                       <p className="kx-overview-meta">
                         <RelativeProjectTime at={run.createdAt} />

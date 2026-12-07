@@ -21,7 +21,9 @@ const screens = [
   [fix, "Fix title · NOVA-6"],
   ["?fixture=agents#/jira?view=agents", "Tested with Codex and Claude Code."],
   ["#/jira?view=workspace&record=session&id=nova-run", "Give this task to your agent"],
-  ["#/jira?view=project-branches", "Branches"],
+  ["#/jira?view=workspace&record=branch&id=nova-branch", "Draft"],
+  ["?fixture=empty#/jira?view=agents&task=new", "Turn on tracking so Kinlet can save your tasks and pages first"],
+  ["?fixture=member#/jira?view=agents&task=new", "A project admin needs to turn on tracking first."],
   ["#/jira?view=history", "Checkout sign-off"],
   ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", /Project version ·/],
   ["#/jira?view=settings", "Check for changes"],
@@ -42,7 +44,7 @@ function route(path: string, theme: string) {
 
 async function inspect(page: Page) {
   return page.locator(".kx-shell").evaluate((shell) => {
-    const banned = /\b(?:sources?|recorded|project state|exports?|retention|runs?|context|evidence|tickets?|revisions?|MCP)\b/i;
+    const banned = /\b(?:sources?|recorded|project state|exports?|retention|runs?|context|evidence|tickets?|revisions?|branch(?:es)?|MCP)\b/i;
     const allowedRadii = new Set(["0px", "6px", "10px", "50%"]);
     const failures = new Set<string>();
     const ignored = (el: Element) => el.closest(".kx-classic-tools");

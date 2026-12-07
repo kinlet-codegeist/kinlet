@@ -83,8 +83,11 @@ const repairBranch = {
   checkpointId: repairCheckpoint.id,
   repair: { source: task, field: "title", proposalId: "proposal" },
 };
-const run = { id: "nova-run", branchId: branch.id, createdAt: at };
-const doneRun = { ...run, id: "done-run", branchId: repairBranch.id };
+const run = {
+  id: "nova-run", branchId: branch.id, createdAt: at,
+  objective: "Review Nova checkout against the saved payment requirements.",
+};
+const doneRun = { ...run, id: "done-run", branchId: repairBranch.id, objective: "Update the checkout title" };
 let preparedRun: typeof run | undefined;
 const sources = [
   { source: task, label: taskTitle + " (NOVA-6)", status: "captured" },
@@ -217,7 +220,7 @@ export const view = {
   theme: {
     enable: async () => {
       const theme = new URLSearchParams(location.search).get("theme");
-      if (theme) document.documentElement.dataset.colorMode = theme;
+      document.documentElement.dataset.colorMode = theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     },
   },
 };
@@ -285,6 +288,7 @@ export async function invoke(
         mcpAddress,
         scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
         checkpoints: isEmpty ? [] : [milestone, older, ...(payload.includeBranchVersions ? [repairCheckpoint] : [])],
+        ...(payload.includeAgentTasks && synced && { latestAutomaticVersion: automatic }),
         branches: isEmpty ? [] : [branch, repairBranch],
         runs: isEmpty ? [] : [
           ...preparedRun ? [preparedRun] : [],
@@ -426,7 +430,7 @@ export async function invoke(
     case "openProjectState":
       return milestone;
     case "createBranch":
-      return { id: branch.id };
+      return { id: "prepared-draft", revision: 0 };
     case "searchApprovals":
       return {
         hits: String(payload.query).includes("retry") ? [{
@@ -509,7 +513,7 @@ export async function invoke(
       };
     case "openRun":
       if (fixture === "agents") {
-        preparedRun = { ...run, id: "prepared-run", branchId: String(payload.branchId) };
+        preparedRun = { ...run, id: "prepared-run", branchId: String(payload.branchId), objective: String(payload.objective) };
         return { id: preparedRun.id };
       }
       return { id: run.id };

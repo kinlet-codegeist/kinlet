@@ -274,7 +274,7 @@ export function CitationEditor({
       {items.length < 3 && (
         <>
           <label>
-            Evidence from
+            Quote from
             <select
               value={source}
               onChange={(event) => {
@@ -449,7 +449,7 @@ export function CitationEditor({
               setQuote("");
             }}
           >
-            Add evidence
+            Add quote
           </Button>
         </>
       )}

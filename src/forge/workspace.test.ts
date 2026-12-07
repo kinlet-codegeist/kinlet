@@ -2620,3 +2620,40 @@ it("explains misplaced MCP draft fields before saving a revision", async () => {
   }, principal);
   expect(JSON.parse(corrected)).toEqual({ revision: 1 });
 });
+
+it("uses the latest complete automatic version and withholds restricted agent task text", async () => {
+  const { branchId } = await savedBranch();
+  const objective = "Recheck the private checkout requirements";
+  const runId = crypto.randomUUID();
+  await send("openRun", {
+    branchId, requestId: runId, expectedRevision: 0, objective,
+  });
+  const actor = await authorizeProject("99", "reviewer");
+  const other = await authorizeProject("98", "reviewer");
+  const latestId = crypto.randomUUID();
+  const automatic = {
+    author: actor.id,
+    name: "Automatic Jira capture",
+    sources: [ticket],
+    startedAt: "2026-11-26T22:00:00.000Z",
+    finishedAt: "2026-11-26T22:00:00.000Z",
+  };
+  await actor.store.insert("checkpoint", latestId, { id: latestId, ...automatic });
+  for (const [store, changes] of [
+    [actor.store, { startedAt: "2026-11-27T22:00:00.000Z", finishedAt: undefined }],
+    [actor.store, { name: "Manual milestone", finishedAt: "2026-11-27T22:00:00.000Z" }],
+    [other.store, { finishedAt: "2026-11-27T22:00:00.000Z" }],
+  ] as const) {
+    const id = crypto.randomUUID();
+    await store.insert("checkpoint", id, { id, ...automatic, ...changes });
+  }
+
+  const visible = await send("load", { includeAgentTasks: true });
+  expect(visible.latestAutomaticVersion).toMatchObject({ id: latestId, automatic: true });
+  expect(visible.runs).toMatchObject([{ id: runId, objective }]);
+
+  allowedPage = false;
+  const restricted = await send("load", { includeAgentTasks: true });
+  expect(restricted.runs[0]).not.toHaveProperty("objective");
+  expect((await send("load")).runs[0]).not.toHaveProperty("objective");
+});
