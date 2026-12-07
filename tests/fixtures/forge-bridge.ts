@@ -305,11 +305,20 @@ export async function invoke(
                 id: "done-proposal", name: "Checkout title fix", branchId: repairBranch.id,
                 runId: doneRun.id, createdAt: at, done: true,
               }] : []),
+              ...(fixture === "overview-attention" ? [
+                { id: "unreviewed", name: "Order tracking proposal", branchId: branch.id, createdAt: at },
+                { id: "closed", name: "Completed catalog proposal", branchId: branch.id, createdAt: at },
+              ] : []),
             ],
         publications:
           fixture === "verified" || fixture === "overview-attention" ||
           (fixture === "guided-offline" && stepStatus === "applied")
-            ? [{ id: "receipt", proposalId: "proposal", approvedAt: at, steps: [stepStatus] }]
+            ? [
+                { id: "receipt", proposalId: "proposal", approvedAt: at, steps: [stepStatus] },
+                ...(fixture === "overview-attention" ? [{
+                  id: "closed-receipt", proposalId: "closed", approvedAt: at, steps: ["applied"],
+                }] : []),
+              ]
             : [],
         workKept: fixture === "overview-attention"
           ? { reviewed: 3, published: stepStatus === "applied" ? 3 : 2, fixed: 1 }

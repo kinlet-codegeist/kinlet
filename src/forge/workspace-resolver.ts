@@ -376,7 +376,7 @@ command("workspace.compareProjectStates", async (actor, payload) => {
   return result;
 });
 
-command("workspace.load", async (actor) => {
+command("workspace.load", async (actor, payload) => {
   const store = actor.store;
   const scope = await store.get<Scope>("scope", scopeId);
   const [checkpoints, branches, proposals, publications, runs] =
@@ -404,9 +404,15 @@ command("workspace.load", async (actor) => {
       };
     }),
   );
-  const [heads, visibleProposals] = await Promise.all([
+  const knownCheckpoints = new Set(checkpoints.map(({ id }) => id));
+  const olderBases = payload.includeBranchVersions === true
+    ? store.checkpointsById([...new Set(branches.map(({ data }) => data.checkpointId))]
+        .filter((id) => !knownCheckpoints.has(id)))
+    : [];
+  const [heads, visibleProposals, olderCheckpoints] = await Promise.all([
     headsPromise,
     visibleProposalsPromise,
+    olderBases,
   ]);
   // Use the same bounded, readable records that power the workspace summary.
   const visibleBranches = new Map(
@@ -452,7 +458,7 @@ command("workspace.load", async (actor) => {
     scope: scope
       ? { ...scope.data, sources: actor.canManage ? scope.data.sources : [] }
       : null,
-    checkpoints: checkpoints.map((row) => checkpointSummary(row.data)),
+    checkpoints: [...checkpoints, ...olderCheckpoints].map((row) => checkpointSummary(row.data)),
     branches: branches.map(({ data }) => ({
       ...data,
       revision: heads.get(data.id) ?? data.revision,

@@ -1833,8 +1833,8 @@ export function AgentInstructions({
   );
 }
 
-export function WorkspaceRetention() {
-  const [days, setDays] = useState("keep");
+export function WorkspaceRetention({ canManage = true }: { canManage?: boolean } = {}) {
+  const [days, setDays] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError | string>("");
   const [notice, setNotice] = useState("");
@@ -1863,6 +1863,7 @@ export function WorkspaceRetention() {
       className="workspace-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!canManage || days === undefined) return;
         void perform(async () => {
           await workspaceRequest("saveRetention", {
             days: days === "keep" ? null : Number(days),
@@ -1874,10 +1875,11 @@ export function WorkspaceRetention() {
       <label>
         Shared Codex session retention
         <select
-          value={days}
-          disabled={busy}
+          value={days ?? ""}
+          disabled={busy || !canManage || days === undefined}
           onChange={(event) => setDays(event.target.value)}
         >
+          {days === undefined && <option value="">{error ? "Unavailable" : "Loading…"}</option>}
           <option value="keep">Keep until removed</option>
           {[30, 90, 365].map((day) => (
             <option key={day} value={day}>
@@ -1890,26 +1892,28 @@ export function WorkspaceRetention() {
         Expired session exports disappear from run details. A project
         administrator can remove the stored exports.
       </p>
-      <div className="live-heading-actions">
-        <Button type="submit" disabled={busy}>
-          Save retention
-        </Button>
-        <Button
-          disabled={busy || days === "keep"}
-          onClick={() =>
-            void perform(async () => {
-              const result = await workspaceRequest<{ count: number }>(
-                "removeExpiredSessions",
-              );
-              setNotice(
-                "Removed " + result.count + " expired session exports.",
-              );
-            })
-          }
-        >
-          Remove expired session exports
-        </Button>
-      </div>
+      {canManage && (
+        <div className="live-heading-actions">
+          <Button type="submit" disabled={busy || days === undefined}>
+            Save retention
+          </Button>
+          <Button
+            disabled={busy || days === undefined || days === "keep"}
+            onClick={() =>
+              void perform(async () => {
+                const result = await workspaceRequest<{ count: number }>(
+                  "removeExpiredSessions",
+                );
+                setNotice(
+                  "Removed " + result.count + " expired session exports.",
+                );
+              })
+            }
+          >
+            Remove expired session exports
+          </Button>
+        </div>
+      )}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
     </form>
@@ -2139,7 +2143,7 @@ export function WorkspaceDecisionSearch({
   );
   return historySearch ? content : (
     <details>
-      <summary>Find an approved project decision</summary>
+      <summary>Search approval reasons</summary>
       {content}
     </details>
   );

@@ -1,11 +1,11 @@
 import type { ExampleWorkKept } from "../data/guided-checkout";
 import type { Failure } from "../domain/workspace-errors";
 import { ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Bot,
-  Clock3,
+  ExternalLink,
   Copy,
   FileText,
   Flag,
@@ -14,7 +14,7 @@ import {
   Layers3,
   SquareCheck,
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button, PageTitle, ProviderIcon } from "../components/ui";
 import {
   ActionLink,
@@ -27,6 +27,7 @@ import {
   projectTime,
   countLabel,
   recordLink,
+  fieldLabel,
 } from "../components/ProjectUI";
 import { codexInstructions, WorkspaceDecisionSearch } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
@@ -92,14 +93,14 @@ export type ProjectSection =
   | "settings"
   | "help";
 
-function useWorkspace() {
+function useWorkspace(includeBranchVersions = false) {
   const [data, setData] = useState<WorkspaceSummary>();
   const [error, setError] = useState<UiError | string>("");
   const [request, retry] = useState(0);
   useEffect(() => {
     let active = true;
     setError("");
-    workspaceRequest<WorkspaceSummary>("load").then(
+    workspaceRequest<WorkspaceSummary>("load", { includeBranchVersions }).then(
       (value) => {
         if (active) setData(value);
       },
@@ -111,7 +112,7 @@ function useWorkspace() {
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [request, includeBranchVersions]);
   return { data, error, retry: () => retry((value) => value + 1) };
 }
 
@@ -192,83 +193,14 @@ function useTracking() {
 function Tracking({ canManage }: { canManage: boolean }) {
   const { status, initial, error, notice, busy, act } = useTracking();
   const [confirmStop, setConfirmStop] = useState(false);
-  const counts = status?.lastSyncCounts;
-  const badge =
-    status &&
-    (status.syncFailure && status.enabled ? (
-      <Status tone="warning">Needs attention</Status>
-    ) : initial ? (
-      <Status tone="info">First scan</Status>
-    ) : status.enabled ? (
-      <Status tone="success">Tracking on</Status>
-    ) : (
-      <Status>Tracking off</Status>
-    ));
   return (
-    <Panel title="Automatic tracking" action={badge}>
-      {!status && !error && (
-        <Feedback kind="loading">Checking tracking status…</Feedback>
-      )}
-      {status && !status.enabled && (
-        <p>
-          Automatically save supported versions of Jira tasks and Confluence
-          pages that Kinlet can access. Use those versions to review proposed
-          edits.
-        </p>
-      )}
-      {initial && (
-        <Feedback kind="loading">
-          Saving the first versions
-          {status?.phase ? " · " + phaseLabels[status.phase] : ""}. Saved
-          versions will appear in History.
-        </Feedback>
-      )}
+    <Panel title="Tracking">
+      <p>Save versions of Jira tasks and Confluence pages as they change.</p>
+      {(status || !error) && <TrackingSummary status={status} initial={initial} />}
       {status?.syncFailure && status.enabled && (
         <Feedback kind="error">
           <ErrorNotice error={failureNotice(status.syncFailure, "sync this project")} />
         </Feedback>
-      )}
-      {counts && (
-        <div>
-          <h3 className="kx-metric-label">Checked at the last sync</h3>
-          <dl
-            className="kx-metrics"
-            aria-label="Items checked at the last sync"
-          >
-            <div>
-              <dt>Jira tasks</dt>
-              <dd>{counts.issues}</dd>
-            </div>
-            <div>
-              <dt>Pages in the matching space</dt>
-              <dd>{counts.pages}</dd>
-            </div>
-            {counts.additional > 0 && (
-              <div>
-                <dt>Other selected pages</dt>
-                <dd>{counts.additional}</dd>
-              </div>
-            )}
-          </dl>
-        </div>
-      )}
-      <p className="kx-meta">
-        Tracking checks tasks in this Jira project, pages in the matching
-        Confluence space, and other selected pages, subject to source access
-        and supported changes.
-      </p>
-      {status?.lastSuccessfulSync && (
-        <p className="kx-meta">
-          <Clock3 size={15} aria-hidden="true" /> Last successful sync{" "}
-          <time dateTime={status.lastSuccessfulSync}>
-            {projectDate(status.lastSuccessfulSync)}
-          </time>
-        </p>
-      )}
-      {status && !status.enabled && !canManage && (
-        <p className="kx-meta">
-          A Jira project administrator can turn on tracking.
-        </p>
       )}
       {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
       {notice && <Feedback kind="success">{notice}</Feedback>}
@@ -297,7 +229,7 @@ function Tracking({ canManage }: { canManage: boolean }) {
             )}
             {!confirmStop && (
               <Button
-                variant="ghost"
+                variant="danger"
                 disabled={busy}
                 onClick={() => setConfirmStop(true)}
               >
@@ -361,13 +293,19 @@ function historyRowTitle(entry: CheckpointSummary) {
   return "Saved change";
 }
 
-function HistoryRow({ entry, at }: { entry: CheckpointSummary; at: string }) {
+function HistoryRow({ entry, at, pickVersion }: {
+  entry: CheckpointSummary;
+  at: string;
+  pickVersion: boolean;
+}) {
   const kind = historyKind(entry);
   const title = historyRowTitle(entry);
   const Icon = kind === "version" ? Layers3
     : kind === "milestone" ? Flag
     : entry.activitySource?.kind === "jira" ? SquareCheck : FileText;
-  const action = kind === "version" ? "View this version" : kind === "change" ? "Compare" : "View milestone";
+  const action = pickVersion ? "Use this version"
+    : kind === "version" ? "View this version"
+    : kind === "change" ? "Compare" : "View milestone";
   return (
     <li className="kx-history-row">
       <span className="kx-timeline-icon"><Icon size={16} aria-hidden="true" /></span>
@@ -380,8 +318,9 @@ function HistoryRow({ entry, at }: { entry: CheckpointSummary; at: string }) {
         {!entry.finishedAt && <Status tone="warning">Save incomplete</Status>}
       </div>
       <Link
-        className={"button button-small button-secondary kx-history-action kx-history-action-" + kind}
-        to={recordLink("checkpoint", entry.id)}
+        className={"button button-small button-secondary kx-history-action" +
+          (!pickVersion && kind === "version" ? " kx-history-action-version" : "")}
+        to={recordLink("checkpoint", entry.id) + (pickVersion ? "&action=branch" : "")}
         aria-label={kind === "version" ? action + " from " + projectDate(at) : action + " · " + title}
       >
         {action}
@@ -400,6 +339,8 @@ function HistoryView({
   scan?: string;
 }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const pickVersion = !compact && params.get("pick") === "version";
   const [history, setHistory] = useState<HistoryPage>();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState("");
@@ -458,7 +399,8 @@ function HistoryView({
   const searchText = query.trim().toLocaleLowerCase();
   const records = history?.checkpoints.filter((entry) =>
     compact ||
-    ((filter === "all" || historyKind(entry) === filter) &&
+    ((!pickVersion || entry.finishedAt) &&
+      (filter === "all" || historyKind(entry) === filter) &&
       [historyRowTitle(entry), activityTitle(entry)].some(
         (title) => title.toLocaleLowerCase().includes(searchText),
       )),
@@ -483,12 +425,14 @@ function HistoryView({
   return (
     <>
       <Panel
-        title={compact ? "Recent changes" : "Project timeline"}
+        title={compact ? "Recent changes" : pickVersion ? "Choose a starting version" : "Project timeline"}
         action={
           compact ? (
             <Link className="text-link" to={routes.history}>
               View history
             </Link>
+          ) : pickVersion ? (
+            <Link className="text-link" to={routes.branches}>Back to Branches</Link>
           ) : (
             <Button
               onClick={() => setMilestone((value) => !value)}
@@ -500,6 +444,7 @@ function HistoryView({
         }
       >
         {!compact &&
+          !pickVersion &&
           milestone &&
           (workspace?.scope ? (
             <form
@@ -595,7 +540,7 @@ function HistoryView({
                 <h3 className="kx-history-date">{day}</h3>
                 <ol className="kx-timeline">
                   {group.map(({ entry, at }) => (
-                    <HistoryRow key={entry.id} entry={entry} at={at} />
+                    <HistoryRow key={entry.id} entry={entry} at={at} pickVersion={pickVersion} />
                   ))}
                 </ol>
               </section>
@@ -625,17 +570,6 @@ function HistoryView({
 
     </>
   );
-}
-
-function PublicationStatus({ steps }: { steps?: PublicationStep["status"][] }) {
-  if (!steps?.length) return <Status>Publication</Status>;
-  if (steps.includes("verification_required"))
-    return <Status tone="warning">Needs verification</Status>;
-  if (steps.includes("source_changed"))
-    return <Status tone="warning">Review again</Status>;
-  if (steps.includes("pending"))
-    return <Status tone="info">Awaiting publication</Status>;
-  return <Status tone="success">Verified</Status>;
 }
 
 type ReviewAttention = {
@@ -785,73 +719,148 @@ function NeedsYourDecision({
   );
 }
 
-function ReviewList({ workspace }: { workspace: WorkspaceSummary }) {
-  const approved = new Set(
-    workspace.publications.map(({ proposalId }) => proposalId),
-  );
+function ReviewList({
+  workspace,
+  attention,
+}: {
+  workspace: WorkspaceSummary;
+  attention: ReviewAttentionState;
+}) {
+  const [active, setActive] = useState<"review" | "published">("review");
+  const tabId = useId();
+  const proposals = new Map(workspace.proposals.map((proposal) => [proposal.id, proposal]));
+  const queue = [
+    ...attention.proposals.map((proposal) => ({
+      id: proposal.id,
+      proposal: proposals.get(proposal.id),
+      name: proposal.name,
+      at: proposal.createdAt,
+      to: recordLink("proposal", proposal.id),
+      action: "Review",
+      status: proposal.held ? countLabel(proposal.held, "edit on hold", "edits on hold")
+        : proposal.ready ? "Ready for review" : "Awaiting approval",
+      ready: proposal.held ? proposal.ready : undefined,
+      warning: !!proposal.held,
+    })),
+    ...attention.publications.map((receipt) => {
+      const proposal = proposals.get(receipt.proposalId ?? "");
+      const verify = receipt.steps?.includes("verification_required");
+      const ready = receipt.steps?.includes("pending");
+      return {
+        id: receipt.id,
+        proposal,
+        name: proposal?.name ?? "Publication",
+        at: proposal?.createdAt ?? receipt.approvedAt,
+        to: recordLink("publication", receipt.id),
+        action: ready || verify ? "Publish" : "Review",
+        status: verify ? "Needs verification" : ready ? "Approved to publish" : "Needs another review",
+        warning: verify || !ready,
+      };
+    }),
+  ];
+  const published = workspace.publications.filter(({ steps }) =>
+    steps?.length && steps.every((step) => step === "applied" || step === "already_present"),
+  ).map((receipt) => {
+    const proposal = proposals.get(receipt.proposalId ?? "");
+    return {
+      id: receipt.id,
+      proposal,
+      name: proposal?.name ?? "Publication",
+      at: proposal?.createdAt ?? receipt.approvedAt,
+      to: recordLink("publication", receipt.id),
+      action: "Review",
+      status: receipt.steps?.includes("applied") ? "Published" : "Verified",
+      warning: false,
+    };
+  });
+  const rows = active === "review" ? queue : published;
+
   return (
-    <Panel title="Proposals">
-      {workspace.proposals.length ? (
-        <ul className="kx-list">
-          {workspace.proposals.map((entry) => (
-            <li key={entry.id}>
-              <Link
-                className="kx-row-title"
-                to={recordLink("proposal", entry.id)}
-              >
-                {entry.name}
-              </Link>
-              <div className="kx-meta">
-                <time dateTime={entry.createdAt}>
-                  {projectDate(entry.createdAt)}
-                </time>
-                <Status tone={approved.has(entry.id) ? "neutral" : "info"}>
-                  {approved.has(entry.id) ? "Approval recorded" : "Submitted"}
-                </Status>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty title="No proposals yet">
-          Submit a branch for review to see it here.
-        </Empty>
-      )}
-    </Panel>
+    <div className="kx-panel">
+      <div className="kx-segment" role="tablist" aria-label="Review status">
+        {(["review", "published"] as const).map((tab) => (
+          <Button key={tab} id={tabId + "-" + tab} role="tab"
+            variant={active === tab ? "secondary" : "ghost"}
+            aria-selected={active === tab} aria-controls={tabId + "-results"}
+            tabIndex={active === tab ? 0 : -1} onClick={() => setActive(tab)}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "review" : event.key === "End" ? "published"
+                : tab === "review" ? "published" : "review";
+              setActive(next);
+              document.getElementById(tabId + "-" + next)?.focus();
+            }}
+          >
+            {tab === "review" ? "To review" + (attention.data && !attention.failure ? " (" + queue.length + ")" : "") : "Published"}
+          </Button>
+        ))}
+      </div>
+      <div id={tabId + "-results"} role="tabpanel" aria-labelledby={tabId + "-" + active} tabIndex={0}>
+        {active === "review" && attention.failure ? (
+          <Feedback kind="error">
+            <ErrorNotice error={attention.failure} />{" "}
+            <Button size="small" onClick={attention.refresh}>Try again</Button>
+          </Feedback>
+        ) : active === "review" && !attention.data ? (
+          <Feedback kind="loading">Checking proposals…</Feedback>
+        ) : rows.length ? (
+          <ul className="kx-list kx-decision-list">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <div className="kx-row-body">
+                  <strong className="kx-row-title">{row.name}</strong>
+                  <p className="kx-overview-meta">
+                    {row.proposal?.branchId && <span>{row.proposal.runId ? "Agent" : "Person"}</span>}
+                    <RelativeProjectTime at={row.at} />
+                    {"ready" in row && typeof row.ready === "number" && row.ready > 0 && <Status tone="info">{row.ready} ready for review</Status>}
+                    <Status tone={row.warning ? "warning" : active === "published" ? "success" : "info"}>
+                      {row.status}
+                    </Status>
+                  </p>
+                </div>
+                <Link className="button button-small button-secondary" to={row.to} aria-label={row.action + " " + row.name}>
+                  {row.action}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : active === "published" ? (
+          <p className="kx-meta">No verified publications yet.</p>
+        ) : workspace.proposals.length ? (
+          <p className="kx-meta">No proposals waiting in recent reviews.</p>
+        ) : (
+          <Empty title="No proposals yet." action={<ActionLink primary to={routes.agents + "&task=new"}>New agent task</ActionLink>}>
+            Give an agent a task, or start a branch yourself.
+          </Empty>
+        )}
+      </div>
+    </div>
   );
 }
 
 function HelpView() {
   return (
     <>
-      <PageTitle
-        title="Help"
-        description="Learn how to review agent work when project requirements change."
-      />
-      <Panel title="Try a checkout review">
-        <p>
-          Follow a short example. A sign-in requirement changes after an agent
-          drafts two edits. Keep the retry check and repair the outdated title.
-        </p>
-        <ActionLink primary to="/jira?example=guided">
-          Start guided example
-        </ActionLink>
-        <p className="kx-meta">Runs in your browser using sample data.</p>
+      <PageTitle title="Help" />
+      <Panel title="Guided example">
+        <p>Review two proposed edits after a checkout requirement changes.</p>
+        <ActionLink primary to="/jira?example=guided">Try the 2-minute example</ActionLink>
       </Panel>
-      <details className="kx-disclosure">
-        <summary>More examples</summary>
-        <div className="kx-actions">
-          <Link className="text-link" to="/jira?example=checkout">
-            Detailed checkout example
-          </Link>
-          <Link className="text-link" to="/jira?view=practice">
-            Practice with test Jira records
-          </Link>
-          <Link className="text-link" to="/attention">
-            Sample workspace
-          </Link>
-        </div>
-      </details>
+      <Panel title="Practice in Jira">
+        <p>Review changes on two practice tasks created after you confirm.</p>
+        <ActionLink to="/jira?view=practice">Practice with real Jira tasks</ActionLink>
+      </Panel>
+      <Panel title="Agent setup">
+        <p>Find the connection address and setup steps.</p>
+        <ActionLink to={routes.agents}>Connect an agent</ActionLink>
+      </Panel>
+      <footer>
+        <a className="text-link" href="https://github.com/kinlet-codegeist/kinlet#readme"
+          target="_blank" rel="noreferrer">
+          Read the full guide <ExternalLink size={14} aria-hidden="true" />
+        </a>
+      </footer>
     </>
   );
 }
@@ -870,8 +879,10 @@ function ClassicTicketTools() {
       className="kx-disclosure"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Classic ticket tools</summary>
-      <p>Earlier ticket-by-ticket tools. Kept for teams that already use them.</p>
+      <summary aria-label="Classic ticket tools">
+        <span>Classic ticket tools</span>
+        <span className="kx-classic-description">Earlier ticket-by-ticket tools. Kept for teams that already use them.</span>
+      </summary>
       <ul className="kx-list">
         {links.map(([view, label]) => (
           <li key={view}>
@@ -1012,10 +1023,6 @@ function OverviewTracking({
   tracking: ReturnType<typeof useTracking>;
   canManage: boolean;
 }) {
-  const counts = status?.lastSyncCounts;
-  const pageCount = counts ? counts.pages + counts.additional : 0;
-  const syncing = "Saving the first versions" +
-    (status?.phase ? " · " + phaseLabels[status.phase] : "") + "…";
   const failure = status?.enabled && status.syncFailure
     ? failureNotice(status.syncFailure, "sync this project")
     : undefined;
@@ -1035,17 +1042,29 @@ function OverviewTracking({
       </div>
     );
   }
+  return <TrackingSummary status={status} initial={initial} settingsLink />;
+}
+
+function TrackingSummary({ status, initial, settingsLink = false }: {
+  status?: TrackingStatus;
+  initial?: boolean;
+  settingsLink?: boolean;
+}) {
+  const counts = status?.lastSyncCounts;
+  const pageCount = counts ? counts.pages + counts.additional : 0;
+  const syncing = "Saving the first versions" +
+    (status?.phase ? " · " + phaseLabels[status.phase] : "") + "…";
   return (
     <p className="kx-overview-meta kx-overview-tracking" aria-live="polite">
       <span>{!status ? "Checking tracking status…" : initial ? syncing : !status.enabled
-        ? "Tracking off" : counts
+        ? "Tracking off" : status.syncFailure ? "Tracking needs attention" : counts
         ? "Tracking " + countLabel(counts.issues, "Jira task") +
           (pageCount ? " and " + countLabel(pageCount, "Confluence page") : "")
         : "Tracking on"}</span>
       {status?.enabled && status.lastSuccessfulSync && (
         <span>checked <RelativeProjectTime at={status.lastSuccessfulSync} /></span>
       )}
-      <Link className="text-link" to={routes.settings} aria-label="Tracking settings">Settings</Link>
+      {settingsLink && <Link className="text-link" to={routes.settings} aria-label="Tracking settings">Settings</Link>}
     </p>
   );
 }
@@ -1157,7 +1176,7 @@ function ConnectedSection({
   attention: ReviewAttentionState;
   exampleWorkKept?: ExampleWorkKept;
 }) {
-  const summary = useWorkspace();
+  const summary = useWorkspace(section === "project-branches");
   if (section === "overview")
     return <ProjectOverview workspace={summary} attention={attention} exampleWorkKept={exampleWorkKept} />;
 
@@ -1185,63 +1204,39 @@ function ConnectedSection({
   if (section === "project-branches")
     return (
       <>
-        <PageTitle
-          title="Branches"
-          description="Draft changes from a saved project state before sending them for review."
-          actions={
-            <ActionLink to={routes.history}>Choose a starting state</ActionLink>
-          }
+        <PageTitle title="Branches"
+          description="Draft changes from a saved version before sending them for review."
+          actions={<ActionLink primary to={routes.history + "&pick=version"}>New branch</ActionLink>}
         />
         <Panel title="Project branches">
           {workspace.branches.length ? (
-            <ul className="kx-list">
+            <ul className="kx-list kx-decision-list">
               {workspace.branches.map((branch) => {
-                const base = workspace.checkpoints.find(
-                  (entry) => entry.id === branch.checkpointId,
-                );
+                const base = workspace.checkpoints.find(({ id }) => id === branch.checkpointId);
+                const at = base?.recordedAt ?? base?.finishedAt ?? base?.startedAt;
+                const proposed = workspace.proposals.some(({ branchId }) => branchId === branch.id);
+                const status = branch.repair ? fieldLabel(branch.repair.field, branch.repair.source.kind) + " fix"
+                  : proposed ? "In review" : "Draft";
                 return (
                   <li key={branch.id}>
-                    <GitBranch size={17} aria-hidden="true" />
                     <div className="kx-row-body">
-                      <Link
-                        className="kx-row-title"
-                        to={recordLink("branch", branch.id)}
-                      >
-                        {branch.name}
-                      </Link>
-                      <div className="kx-meta">
-                        <span>{base?.name ?? "Saved project state"}</span>
-                        <span>
-                          {branch.revision
-                            ? "Draft saved"
-                            : "No saved edits"}
-                        </span>
-                        <time dateTime={branch.createdAt}>
-                          {projectDate(branch.createdAt)}
-                        </time>
-                      </div>
+                      <strong className="kx-row-title">{branch.name}</strong>
+                      <p className="kx-overview-meta">
+                        {at ? <span>From version <time dateTime={at}>{projectDate(at)}</time></span>
+                          : <span>From a saved version</span>}
+                        <Status tone={branch.repair ? "warning" : proposed ? "info" : "neutral"}>{status}</Status>
+                      </p>
                     </div>
-                    {branch.repair ? (
-                      <Status tone="warning">Restricted repair</Status>
-                    ) : branch.reversalOf ? (
-                      <Status tone="warning">Reversal draft</Status>
-                    ) : workspace.proposals.some(
-                        (proposal) => proposal.branchId === branch.id,
-                      ) ? (
-                      <Status tone="info">Proposal submitted</Status>
-                    ) : branch.revision > 0 ? (
-                      <Status>Draft saved</Status>
-                    ) : (
-                      <Status>New branch</Status>
-                    )}
+                    <Link className="button button-small button-secondary"
+                      aria-label={"Open " + branch.name} to={recordLink("branch", branch.id)}>
+                      Open
+                    </Link>
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <Empty title="Start from a saved state">
-              Open History to pick a starting point for your first branch.
-            </Empty>
+            <p className="kx-meta">No branches yet.</p>
           )}
         </Panel>
       </>
@@ -1297,35 +1292,7 @@ function ConnectedSection({
           title="Reviews"
           description="Review proposed edits, revise held changes, and verify what was published."
         />
-        <ReviewList workspace={workspace} />
-        <Panel title="Publication history">
-          {workspace.publications.length ? (
-            <ul className="kx-list">
-              {workspace.publications.map((entry) => (
-                <li key={entry.id}>
-                  <div className="kx-row-body">
-                    <Link
-                      className="kx-row-title"
-                      to={recordLink("publication", entry.id)}
-                    >
-                      {workspace.proposals.find(
-                        (proposal) => proposal.id === entry.proposalId,
-                      )?.name ?? "Publication"}
-                    </Link>
-                    <time className="kx-meta" dateTime={entry.approvedAt}>
-                      {projectDate(entry.approvedAt)}
-                    </time>
-                  </div>
-                  <PublicationStatus steps={entry.steps} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty title="No publications yet">
-              Approved edits appear here with their publication status.
-            </Empty>
-          )}
-        </Panel>
+        <ReviewList workspace={workspace} attention={attention} />
       </>
     );
   return (
@@ -1334,18 +1301,8 @@ function ConnectedSection({
         title="Settings"
         description="Manage tracking, project sources, and how your team uses Kinlet."
       />
+      {!workspace.canManage && <Feedback>A project admin can change these settings.</Feedback>}
       <Tracking canManage={workspace.canManage} />
-      <ConnectionPanel address={workspace.mcpAddress} />
-      <Panel title="Access">
-        <p>
-          {workspace.canManage
-            ? "You can manage settings for this Jira project."
-            : "A Jira project administrator can manage tracking and shared settings."}
-        </p>
-        <p className="kx-meta">
-          Source access still follows Jira and Confluence permissions.
-        </p>
-      </Panel>
       <LiveWorkspace settingsOnly />
       <ClassicTicketTools />
     </>

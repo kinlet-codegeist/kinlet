@@ -2549,3 +2549,44 @@ it("uses the invoking Forge app ID for the MCP address", async () => {
     expect((await send("load")).mcpAddress).toBe("https://mcp.atlassian.com/forge/" + appId);
   }
 });
+
+it("includes older branch versions in one project-scoped read when Branches requests them", async () => {
+  const actor = await authorizeProject("99", "reviewer");
+  const other = await authorizeProject("98", "reviewer");
+  const oldVersion = crypto.randomUUID();
+  const otherVersion = crypto.randomUUID();
+  const at = "2026-10-01T17:00:00.000Z";
+  const version = {
+    name: "Checkout launch",
+    startedAt: at,
+    finishedAt: at,
+    author: actor.id,
+    sources: [ticket],
+  };
+  await actor.store.insert("checkpoint", oldVersion, { id: oldVersion, ...version });
+  await other.store.insert("checkpoint", otherVersion, { id: otherVersion, ...version });
+  for (let i = 0; i < 25; i++) {
+    const id = crypto.randomUUID();
+    await actor.store.insert("checkpoint", id, { id, ...version });
+  }
+  fixture.db!.prepare("UPDATE kinlet_workspace SET ordered_at = ? WHERE id = ?")
+    .run("0001-01-01T00:00:00.000Z", oldVersion);
+  for (const checkpointId of [oldVersion, otherVersion]) {
+    const id = crypto.randomUUID();
+    await actor.store.insert("branch", id, {
+      id, name: "Checkout follow-up", checkpointId, createdAt: at, revision: 0,
+    });
+  }
+
+  const before = fixture.sqlRequests;
+  const overview = await send("load");
+  const overviewRequests = fixture.sqlRequests - before;
+  expect(overview.checkpoints).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: oldVersion })]));
+
+  const branches = await send("load", { includeBranchVersions: true });
+  expect(branches.checkpoints).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: oldVersion, finishedAt: at }),
+  ]));
+  expect(branches.checkpoints).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: otherVersion })]));
+  expect(fixture.sqlRequests - before - overviewRequests).toBe(overviewRequests + 1);
+});

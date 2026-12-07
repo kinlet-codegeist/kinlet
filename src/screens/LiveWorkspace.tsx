@@ -15,7 +15,9 @@ import {
 import { FieldDifference } from "../components/CheckpointComparison";
 import { Button, Notice, PageTitle } from "../components/ui";
 import {
+  ActionLink,
   Feedback,
+  Panel,
   Status,
   countLabel,
   fieldLabel,
@@ -346,8 +348,8 @@ export function LiveWorkspace({
           />
         </details>
       )}
-      <CrossProjectImpact />
-      {workspace?.canManage && templates.length > 0 && (
+      {!settingsOnly && <CrossProjectImpact />}
+      {!settingsOnly && workspace?.canManage && templates.length > 0 && (
         <TemplateSettings
           templates={templates}
           onSaved={(saved) =>
@@ -375,13 +377,14 @@ export function LiveWorkspace({
         </div>
       )}
       {workspace?.canManage && (
-        <section className="card padded-card workspace-card">
-          <h2>Milestone sources</h2>
+        <section className={settingsOnly ? "kx-panel" : "card padded-card workspace-card"}>
+          <header className="kx-panel-header">
+            <h2>{settingsOnly ? "Tasks and pages" : "Milestone sources"}</h2>
+          </header>
           {
             <div>
               <p>
-                Find this project's Jira tasks and suggest linked pages or pages
-                in a Confluence space with the same key.
+                Choose the Jira tasks and Confluence pages included in named milestones.
               </p>
               <Button
                 disabled={!!busy}
@@ -428,7 +431,7 @@ export function LiveWorkspace({
                   {workspace.scope && (
                     <p>
                       Existing sources outside these suggestions remain
-                      selected. Use advanced source selection to remove them.
+                      selected. Edit the selection manually to remove them.
                     </p>
                   )}
                   {discovered.pages.map((page) => (
@@ -515,7 +518,7 @@ export function LiveWorkspace({
             </div>
           }
           <details>
-            <summary>Advanced source selection</summary>
+            <summary>{settingsOnly ? "Edit selection manually" : "Advanced source selection"}</summary>
             <form
               onSubmit={(e) => void saveScope(e)}
               className="workspace-form"
@@ -553,12 +556,39 @@ export function LiveWorkspace({
           </details>
         </section>
       )}
-      {workspace && !workspace.scope && !workspace.canManage && (
-        <Notice>
-          Ask a Jira project administrator to choose the workspace sources.
-        </Notice>
+      {settingsOnly && workspace && (
+        <>
+          {!workspace.canManage && (
+            <Panel title="Tasks and pages">
+              <p>Named milestones use the tasks and pages selected for this project.</p>
+              <p className="kx-meta">{workspace.scope
+                ? "Milestone sources are configured."
+                : "Milestone sources are waiting for setup."}</p>
+            </Panel>
+          )}
+          <Panel title="Agents">
+            <p>Open Agents for the connection address and setup steps.</p>
+            <ActionLink to="/jira?view=agents">Connect an agent</ActionLink>
+          </Panel>
+          <Panel title="Review rules">
+            <p>Choose which edits need evidence and who can approve them.</p>
+            <TemplateSettings templates={templates} canManage={workspace.canManage} embedded
+              onSaved={(saved) => setTemplates((items) => items.map((item) => item.id === saved.id ? saved : item))} />
+          </Panel>
+          <Panel title="Linked projects">
+            <p>See Jira tasks in other projects that link to work here.</p>
+            <CrossProjectImpact embedded />
+          </Panel>
+          <Panel title="Agent session storage">
+            <p>Set how long shared agent sessions stay available.</p>
+            <WorkspaceRetention canManage={workspace.canManage} />
+          </Panel>
+        </>
       )}
-      {workspace?.canManage && workspace.scope && (
+      {!settingsOnly && workspace && !workspace.scope && !workspace.canManage && (
+        <Notice>Ask a Jira project administrator to choose the workspace sources.</Notice>
+      )}
+      {!settingsOnly && workspace?.canManage && workspace.scope && (
         <details className="card padded-card workspace-card">
           <summary>Session retention</summary>
           <WorkspaceRetention />
@@ -771,6 +801,7 @@ function CheckpointReview({
   onBranch: (id: string) => Promise<void>;
 }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const id = checkpoint?.id;
   const [coverage, setCoverage] = useState<Coverage>();
   const [source, setSource] = useState<SourceRef>();
@@ -780,7 +811,7 @@ function CheckpointReview({
     useState<ProjectStateComparison>();
   const [stateComparisonError, setStateComparisonError] = useState<UiError | string>("");
   const [branch, setBranch] = useState("");
-  const [namingBranch, setNamingBranch] = useState(false);
+  const [namingBranch, setNamingBranch] = useState(() => params.get("action") === "branch");
   const [busy, setBusy] = useState(false);
   const [openingProject, setOpeningProject] = useState(false);
   const branchRequest = useRef<{ name: string; requestId: string }>(null);

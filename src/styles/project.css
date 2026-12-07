@@ -1160,3 +1160,17 @@
   border-radius: 6px;
   overflow-wrap: anywhere;
 }
+
+.kx-settings-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.kx-classic-description {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}

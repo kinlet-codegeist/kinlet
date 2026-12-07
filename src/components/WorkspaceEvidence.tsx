@@ -460,22 +460,25 @@ export function CitationEditor({
 export function TemplateSettings({
   templates,
   onSaved,
+  canManage = true,
+  embedded = false,
 }: {
   templates: ReviewTemplate[];
   onSaved: (item: ReviewTemplate) => void;
+  canManage?: boolean;
+  embedded?: boolean;
 }) {
   const [editing, setEditing] = useState<ReviewTemplate>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
-  return (
-    <details className="card padded-card workspace-card">
-      <summary>Review templates</summary>
+  const content = (
+    <>
       <form
         className="workspace-form"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (!editing) return;
+          if (!editing || !canManage) return;
           setBusy(true);
           setError("");
           setStatus("");
@@ -514,7 +517,7 @@ export function TemplateSettings({
           </select>
         </label>
         {editing && (
-          <>
+          <fieldset disabled={!canManage} className="workspace-form kx-settings-fields">
             <label>
               Name
               <input
@@ -577,19 +580,27 @@ export function TemplateSettings({
                 </option>
               </select>
             </label>
-            <Button type="submit" disabled={busy || !editing.name.trim()}>
-              Save template
-            </Button>
-          </>
+            {canManage && (
+              <Button type="submit" disabled={busy || !editing.name.trim()}>
+                Save template
+              </Button>
+            )}
+          </fieldset>
         )}
       </form>
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {status && <p role="status">{status}</p>}
+    </>
+  );
+  return embedded ? content : (
+    <details className="card padded-card workspace-card">
+      <summary>Review templates</summary>
+      {content}
     </details>
   );
 }
 
-export function CrossProjectImpact() {
+export function CrossProjectImpact({ embedded = false }: { embedded?: boolean } = {}) {
   const [ticket, setTicket] = useState("");
   const [items, setItems] =
     useState<
@@ -597,9 +608,9 @@ export function CrossProjectImpact() {
     >();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
-  return (
-    <details className="card padded-card workspace-card">
-      <summary>Linked work in other projects</summary>
+  const content = (
+    <>
+      {embedded && <h3>Linked tasks and pages</h3>}
       <form
         className="workspace-form"
         onSubmit={async (event) => {
@@ -656,6 +667,12 @@ export function CrossProjectImpact() {
           ))}
         </ul>
       )}
+    </>
+  );
+  return embedded ? content : (
+    <details className="card padded-card workspace-card">
+      <summary>Linked work in other projects</summary>
+      {content}
     </details>
   );
 }

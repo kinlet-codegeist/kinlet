@@ -62,8 +62,17 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   ).toBeVisible();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await expect(page.getByText("A Jira project administrator can manage tracking and shared settings.")).toBeVisible();
+  await expect(page.getByText("A project admin can change these settings.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on tracking" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Tasks and pages", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Review rules" })).toBeVisible();
+  const template = page.getByRole("combobox", { name: "Template", exact: true });
+  await expect(template.locator("option")).not.toHaveCount(1);
+  await template.selectOption({ index: 1 });
+  await expect(page.getByLabel("Starting instructions")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save template" })).toHaveCount(0);
+  await expect(page.getByLabel("Shared Codex session retention")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save retention" })).toHaveCount(0);
 });
 
 test("History filters uniform rows, compares versions, and branches from a project version", async ({ page }) => {
@@ -354,7 +363,7 @@ test("fixing one field uses two steps and can hand off to a prefilled Codex task
   });
 
   await page.getByRole("link", { name: "Back to Reviews", exact: true }).click();
-  await page.getByRole("link", { name: "Nova checkout — eligibility and payment retry" }).click();
+  await page.getByRole("link", { name: "Review Nova checkout — eligibility and payment retry", exact: true }).click();
   await page.getByRole("button", { name: "Fix title" }).click();
   await page.getByRole("link", { name: "Let Codex fix it instead" }).click();
   await expect(page.getByRole("navigation").getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
@@ -730,6 +739,62 @@ test("Agents copies the installed endpoint and prepares a task from the selected
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed this task?”")).toBeVisible();
 });
 
+test("Reviews separates open decisions from verified publications", async ({ page }) => {
+  await page.goto(forge + "/?fixture=overview-attention#/jira?view=project-reviews");
+  const content = page.locator("#kinlet-content");
+  const open = content.getByRole("tab", { name: "To review (3)", exact: true });
+  const published = content.getByRole("tab", { name: "Published", exact: true });
+  await expect(open).toHaveAttribute("aria-selected", "true");
+  const rows = content.getByRole("tabpanel");
+  await expect(rows.getByRole("link")).toHaveCount(3);
+  await expect(rows.getByText("Agent", { exact: true }).first()).toBeVisible();
+  await expect(rows.getByText("Person", { exact: true })).toBeVisible();
+  await expect(rows.getByText("1 edit on hold", { exact: true })).toBeVisible();
+  await expect(rows.getByRole("link", { name: /^Publish / })).toHaveAttribute("href", /record=publication&id=receipt$/);
+  await open.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(published).toBeFocused();
+  await expect(published).toHaveAttribute("aria-selected", "true");
+  await expect(rows.getByRole("link")).toHaveCount(1);
+  await expect(rows.getByRole("link", { name: "Review Completed catalog proposal" }))
+    .toHaveAttribute("href", /record=publication&id=closed-receipt$/);
+
+  await page.goto(forge + "/?fixture=empty#/jira?view=project-reviews");
+  await expect(content.getByText("No proposals yet.", { exact: true })).toBeVisible();
+  await expect(content.getByRole("link", { name: "New agent task" })).toHaveAttribute("href", /view=agents&task=new$/);
+});
+
+test("Branches opens a saved-version picker and Settings and Help follow the judge layout", async ({ page }) => {
+  await page.goto(forge + "/#/jira?view=project-branches");
+  const content = page.locator("#kinlet-content");
+  await expect(content.getByText("In review", { exact: true })).toBeVisible();
+  await expect(content.getByText("Title fix", { exact: true })).toBeVisible();
+  await expect(content.getByRole("link", { name: "Open Nova checkout review" })).toBeVisible();
+  await expect(content.getByText(/^From version/).first()).toBeVisible();
+  await content.getByRole("link", { name: "New branch", exact: true }).click();
+  await expect(content.getByRole("heading", { name: "Choose a starting version" })).toBeVisible();
+  await content.getByRole("link", { name: /^Use this version/ }).first().click();
+  await expect(content.getByLabel("New branch name")).toBeFocused();
+
+  await page.locator(".kx-header").getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(content.locator("h2, details.kx-disclosure > summary > span:first-child")).toHaveText([
+    "Tracking", "Tasks and pages", "Agents", "Review rules",
+    "Linked projects", "Agent session storage", "Classic ticket tools",
+  ]);
+  await content.getByRole("button", { name: "Stop tracking", exact: true }).click();
+  await expect(content.getByText("Stop saving new versions?", { exact: false })).toBeVisible();
+  await content.getByRole("button", { name: "Keep tracking" }).click();
+  expect((await calls(page)).filter(({ action }) => action === "disableTracking")).toHaveLength(0);
+
+  await page.locator(".kx-header").getByRole("link", { name: "Help", exact: true }).click();
+  await expect(content.locator("section")).toHaveCount(3);
+  await expect(content.getByRole("link", { name: "Try the 2-minute example" })).toHaveClass(/button-primary/);
+  await expect(content.getByRole("link", { name: "Practice with real Jira tasks" })).toHaveAttribute("href", "#/jira?view=practice");
+  await expect(content.getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "#/jira?view=agents");
+  await expect(content.getByRole("link", { name: "Read the full guide" })).toHaveAttribute("href", "https://github.com/kinlet-codegeist/kinlet#readme");
+  await expect(content.getByText("More examples", { exact: true })).toHaveCount(0);
+});
+
 test("Overview discovers held edits, approvals and unfinished publications", async ({
   page,
 }) => {
@@ -924,7 +989,7 @@ test("judge-path screens keep implementation details out of visible copy", async
       ready: "These edits are approved and ready to publish.",
     },
     { url: "#/jira?view=settings", ready: "Check for changes" },
-    { url: "#/jira?view=help", ready: "Start guided example", help: true, practice: true },
+    { url: "#/jira?view=help", ready: "Try the 2-minute example", help: true, practice: true },
     { url: "?fixture=task-review", ready: "Prepare Codex instructions" },
     { url: "?fixture=task-review-jira", ready: "Prepare Codex instructions" },
   ];
@@ -952,7 +1017,7 @@ test("judge-path screens keep implementation details out of visible copy", async
       }
       await expectJudgeCopy(content, screen);
       if (screen.help) {
-        await content.getByRole("link", { name: "Start guided example" }).click();
+        await content.getByRole("link", { name: "Try the 2-minute example" }).click();
         await completeGuidedExample(page, async () => expectJudgeCopy(content, screen));
       }
     });
