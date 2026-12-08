@@ -307,7 +307,8 @@ export function LiveCheckoutDemo({
               id={opened.id}
               practice
               onBranch={onBranch}
-              onApproved={async (id) => setOpened({ kind: "receipt", id })}
+              onPublished={() => void act("refresh the practice", refresh)}
+              onPublishInterrupted={async (id) => setOpened({ kind: "receipt", id })}
             />
           )}
           {opened?.kind === "receipt" && (

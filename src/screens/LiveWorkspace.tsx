@@ -185,7 +185,8 @@ export function LiveWorkspace({
             key={opened.id}
             id={opened.id}
             onBranch={async (id, action) => navigate(recordLink("branch", id) + (action === "agent" ? "&action=agent" : "&from=review"))}
-            onApproved={async (id) => openRecord("publication", id)}
+            onPublishInterrupted={async (id) => openRecord("publication", id)}
+            onPublished={onReviewChanged}
           />
         ) : (
           <WorkspaceReceipt
@@ -422,7 +423,8 @@ export function LiveWorkspace({
             await load();
             setOpened({ kind: "branch", id });
           }}
-          onApproved={async (id) => {
+          onPublished={onReviewChanged}
+          onPublishInterrupted={async (id) => {
             await load();
             setOpened({ kind: "publication", id });
             onReviewChanged?.();
@@ -618,7 +620,7 @@ function CheckpointReview({
   }
 
   const savedAt = recordedAt ?? checkpoint.finishedAt ?? checkpoint.startedAt;
-  const title = recordedAt ? "Project version · " + projectDate(recordedAt) : heading;
+  const title = recordedAt ? "Automatic save · " + projectDate(recordedAt) : heading;
   return (
     <>
       <PageTitle title={title} actions={checkpoint.finishedAt && (

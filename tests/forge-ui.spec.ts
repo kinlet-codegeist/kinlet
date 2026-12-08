@@ -87,7 +87,7 @@ test("History filters uniform rows, compares versions, and prepares an agent tas
   const content = page.locator("#kinlet-content");
   const rows = content.locator(".kx-history-row");
   const show = content.getByRole("combobox", { name: "Show", exact: true });
-  await expect(show.locator("option")).toHaveText(["Everything", "Project versions", "Changes", "Milestones"]);
+  await expect(show.locator("option")).toHaveText(["Everything", "Automatic saves", "Changes", "Milestones"]);
   await expect(rows).toHaveCount(4);
   await show.selectOption("milestone");
   await expect(rows).toHaveCount(1);
@@ -96,7 +96,7 @@ test("History filters uniform rows, compares versions, and prepares an agent tas
 
   await show.selectOption("version");
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText("Project version");
+  await expect(rows.first()).toContainText("Automatic save");
   await expect(rows.first()).toContainText("2 tasks and pages");
   const openVersion = rows.first().getByRole("link", { name: /^View this version/ });
   await openVersion.focus();
@@ -202,7 +202,7 @@ test("History can search approval reasons from the same search field", async ({ 
   await page.goto(forge + "/#/jira?view=history");
   const content = page.locator("#kinlet-content");
   const search = content.getByRole("searchbox", { name: "Search history" });
-  await search.fill("Project version");
+  await search.fill("Automatic save");
   await expect(content.locator(".kx-history-row")).toHaveCount(2);
   await search.fill("NOVA-6");
   await expect(content.locator(".kx-history-row")).toHaveCount(1);
@@ -264,14 +264,13 @@ test("held evidence is inline and the selected edit is approved, published and v
   await expect(footer.getByText("Select an edit to approve.")).toBeVisible();
   await expect(page.locator(".kx-review .button-primary")).toHaveCount(1);
   await page.getByRole("checkbox", { name: "Approve description" }).check();
-  const approve = footer.getByRole("button", { name: "Approve 1 edit", exact: true });
+  const approve = footer.getByRole("button", { name: "Approve and publish 1 edit", exact: true });
   await expect(approve).toBeDisabled();
   await footer.getByLabel("Why are you approving this?").fill("The original-order requirement still applies.");
   await approve.click();
-  await expect(footer.locator('[aria-current="step"]')).toHaveText("Publish");
-  await expect(
-    page.getByRole("heading", { name: "Ready to publish", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Published" })).toBeVisible();
+  await expect(page).toHaveURL(/record=proposal&id=proposal$/);
+  await expect(page.getByRole("button", { name: "Publish 1 edit to Jira" })).toHaveCount(0);
   await expect(page.getByText("NOVA-6 · Description", { exact: true })).toBeVisible();
   const heldAtApproval = page.getByText(
     "1 edit was on hold when you approved these edits.",
@@ -284,13 +283,6 @@ test("held evidence is inline and the selected edit is approved, published and v
   expect(approval?.payload.selection).toEqual([
     { id: "body", evidence: "body-evidence" },
   ]);
-  const publish = page.getByRole("button", {
-    name: "Publish 1 edit to Jira",
-  });
-  await publish.click();
-  await expect(
-    page.getByRole("heading", { name: "Published" }),
-  ).toBeVisible();
   const nativeLink = page
     .getByLabel("Verified records")
     .getByRole("link", { name: "Open in Jira" });
@@ -298,7 +290,7 @@ test("held evidence is inline and the selected edit is approved, published and v
   await expect(nativeLink).toHaveClass(/text-link/);
   await expect(page.getByText("NOVA-6 · Description", { exact: true })).toBeVisible();
   await expect(page.getByText("NOVA-6 description updated in Jira.", { exact: true })).toBeVisible();
-  await expect(footer.getByText("See it in Jira under Activity → History.")).toBeVisible();
+  await expect(page.getByText("See it in Jira under Activity → History.")).toBeVisible();
   await nativeLink.focus();
   await page.keyboard.press("Enter");
   await expect
@@ -514,32 +506,41 @@ test("saved fix drafts are accessible from the original review's Activity", asyn
   await expect(page.getByRole("button", { name: "Create another draft from this version" })).toBeVisible();
 });
 
-test("publication processes the approved batch using a verified step for each write", async ({
-  page,
-}) => {
-  await page.goto(
-    forge +
-      "/?fixture=multiple-publication-steps#/jira?view=workspace&record=publication&id=receipt",
-  );
-  await expect(page.getByRole("heading", { name: "Ready to publish", exact: true })).toBeVisible();
-  await expect(page.getByText("on hold when you approved these edits")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open proposal" })).toBeVisible();
-  await page.getByRole("button", { name: "Publish 2 edits", exact: true }).click();
+async function approveTwoEdits(page: import("@playwright/test").Page) {
+  await page.getByRole("checkbox", { name: "Approve description" }).check();
+  await page.getByRole("checkbox", { name: "Approve title" }).check();
+  await page.getByLabel("Why are you approving this?").fill("Both edits follow the current retry requirement.");
+  await page.getByRole("button", { name: "Approve and publish 2 edits", exact: true }).click();
+}
+
+test("approving two edits publishes and verifies each without opening a retry page", async ({ page }) => {
+  await page.goto(forge + "/?fixture=multiple-publication-steps" + proposal);
+  await approveTwoEdits(page);
   await expect(page.getByRole("heading", { name: "Published" })).toBeVisible();
+  await expect(page).toHaveURL(/record=proposal&id=proposal$/);
   expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(2);
 });
 
 test("an interrupted batch pauses before writing the next approved edit", async ({ page }) => {
-  await page.goto(
-    forge +
-      "/?fixture=interrupted-publication#/jira?view=workspace&record=publication&id=receipt",
-  );
-  await page.getByRole("button", { name: "Publish 2 edits", exact: true }).click();
+  await page.goto(forge + "/?fixture=interrupted-publication" + proposal);
+  await approveTwoEdits(page);
+  await expect(page).toHaveURL(/record=publication&id=receipt$/);
   await expect(page.getByRole("heading", { name: "Check what reached Jira" })).toBeVisible();
   expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(1);
   await page.getByRole("button", { name: "Check Jira and continue" }).click();
   await expect(page.getByRole("button", { name: "Publish 1 edit to Confluence" })).toBeVisible();
   expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(2);
+});
+
+test("Jira practice approves and publishes the description in one step", async ({ page }) => {
+  await page.goto(forge + "/?fixture=practice-publication#/jira?view=practice");
+  await page.getByRole("button", { name: "Create two practice tasks" }).click();
+  await page.getByRole("button", { name: "Review the two suggestions" }).click();
+  await page.getByRole("checkbox", { name: "Keep description change" }).check();
+  await page.getByLabel("Why does this change make sense?").fill("A retry must reuse the original order.");
+  await page.getByRole("button", { name: "Approve and publish 1 edit" }).click();
+  await expect(page.getByRole("heading", { name: "Change saved to Jira" })).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(1);
 });
 
 test("publication recovery waits for an explicit verification step", async ({
@@ -676,12 +677,7 @@ async function completeGuidedExample(
   await expect(content.getByLabel("Why are you approving this?")).toHaveValue(
     "The original-order requirement still applies.",
   );
-  await content.getByRole("button", { name: "Approve 1 edit", exact: true }).click();
-  const publish = content.getByRole("button", { name: "Publish 1 edit in example" });
-  await expect(publish).toBeVisible();
-  await inspect?.("publication");
-  await publish.click();
-
+  await content.getByRole("button", { name: "Approve and publish 1 edit", exact: true }).click();
   await expect(guide.getByRole("heading", { name: "Step 3 of 4" })).toBeVisible();
   await expect(content.getByRole("button", { name: "Fix title", exact: true })).toBeVisible();
   await inspect?.("held");
@@ -715,7 +711,7 @@ test("the real Review and Fix screens complete the example entirely in memory", 
   await content.getByRole("link", { name: "Exit example" }).click();
   await expect(content.getByRole("heading", { name: "Help", exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "Project navigation" }).getByRole("link", { name: "Overview" }).click();
-  await expect(content.getByRole("heading", { name: "Work kept" })).toBeVisible();
+  await expect(content.getByRole("heading", { name: "So far" })).toBeVisible();
   await expect(content.getByText("Example only", { exact: true })).toBeVisible();
   await expect(content.getByText("1 edit kept · 1 edit fixed", { exact: true })).toBeVisible();
   expect((await calls(page)).filter(({ action }) =>
@@ -956,14 +952,15 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   await expect(tabs.getByRole("link", { name: "Reviews (2)", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open reviews", exact: true })).toHaveCount(0);
   const workKept = page.locator(".kx-panel").filter({
-    has: page.getByRole("heading", { name: "Work kept", exact: true }),
+    has: page.getByRole("heading", { name: "So far", exact: true }),
   });
   await expect(workKept.locator("dd")).toHaveText(["3", "2", "1"]);
   await expect(workKept.locator("dt")).toHaveText(["Edits reviewed", "Edits published", "Held edit fixed"]);
   const recent = page.locator(".kx-panel").filter({
     has: page.getByRole("heading", { name: "Recent changes", exact: true }),
   });
-  await expect(recent.locator(".kx-timeline > li")).toHaveCount(5);
+  await expect(recent.locator(".kx-timeline > li")).toHaveCount(4);
+  await expect(recent.getByText("Automatic save", { exact: true })).toHaveCount(0);
   const pendingBox = (await decisionPanel.boundingBox())!;
   const workBox = (await workKept.boundingBox())!;
   const recentBox = (await recent.boundingBox())!;
@@ -1117,7 +1114,7 @@ test("judge-path screens keep implementation details out of visible copy", async
       ready: "Couldn't load reviews.",
     },
     { url: "#/jira?view=history", ready: "Changes across the project", compare: true },
-    { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Project version ·/ },
+    { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Automatic save ·/ },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
     { url: "#/jira?view=agents", ready: "Agent tasks" },
     { url: "#/jira?view=agents&task=new", ready: "New agent task" },

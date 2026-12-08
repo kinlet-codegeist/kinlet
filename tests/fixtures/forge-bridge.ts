@@ -588,6 +588,10 @@ export async function invoke(
         visible: true,
         questions: [],
       };
+    case "setupCheckoutDemo":
+      return { id: "practice" };
+    case "checkoutDemoStatus":
+      return { proposalId: "proposal", ticketKey: "NOVA-6", policyChanged: true, retryApplied: stepStatus === "applied" };
     case "previewProposal":
       return {
         createdAt: at,
@@ -606,6 +610,10 @@ export async function invoke(
                   { ...title, id: "priority-hold", field: "priority" },
                   { ...title, id: "catalog-title", source: { kind: "jira", id: "10412" }, taskKey: "NOVA-7", label: "Check catalog access" },
                 ] : []),
+                ...(fixture === "multiple-publication-steps" || fixture === "interrupted-publication" ? [{
+                  ...wording, id: "policy-title", source: policy, taskKey: undefined,
+                  label: policyTitle, field: "title", proposed: "Guest checkout requirements",
+                }] : []),
                 fixture === "target-conflict"
                   ? { ...wording, conflict: true }
                   : fixture === "unchanged-evidence"

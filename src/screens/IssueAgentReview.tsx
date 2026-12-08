@@ -96,7 +96,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
   }
 
   return (
-    <main className="kx-shell card padded-card workspace-card">
+    <main className="kx-shell card padded-card workspace-card kx-issue-agent-review">
       <h2>{run ? "Agent review ready" : "Prepare agent review"}</h2>
       {error && (
         <Feedback kind="error">
@@ -141,7 +141,7 @@ export function IssueAgentReview({ issueId }: { issueId: string }) {
               />
             </label>
             {context.pages.length ? (
-              <fieldset>
+              <fieldset className="kx-issue-requirements">
                 <legend>Linked requirements to include</legend>
                 {context.pages.map((page) => (
                   <label key={page.id} className="workspace-checkbox kx-check">

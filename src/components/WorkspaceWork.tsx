@@ -1,7 +1,7 @@
 import { CopyReference, ErrorNotice, projectError, type UiError } from "./ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, PageTitle } from "./ui";
-import { Check, ChevronRight, Copy, Ellipsis, LockKeyhole, Wrench } from "lucide-react";
+import { Check, Copy, Ellipsis, LockKeyhole, Wrench } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Feedback,
@@ -132,20 +132,6 @@ export function MoreActions({ label, children }: { label: string; children: Reac
       </summary>
       <div>{children}</div>
     </details>
-  );
-}
-
-function ReviewProgress({ stage }: { stage: number }) {
-  return (
-    <ol className="kx-review-progress" aria-label="Review progress">
-      {["Approve", "Publish", "Published"].map((label, index) => (
-        <li key={label} aria-current={index === stage ? "step" : undefined}>
-          {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
-          {label}
-          {index < stage && <Check size={13} aria-hidden="true" />}
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -361,9 +347,27 @@ function sharedCitationKey(cite: CitationReview) {
   ]);
 }
 
+async function publishApprovedEdits(
+  request: ReturnType<typeof useWorkspaceAccess>["request"],
+  publicationId: string,
+  limit: number,
+) {
+  for (let step = 0; step < limit; step++) {
+    const result = await request<{
+      done: boolean;
+      status?: PublicationStep["status"];
+    }>("publishNext", { publicationId });
+    if (result.done) return true;
+    if (result.status !== "applied" && result.status !== "already_present")
+      return false;
+  }
+  return false;
+}
+
 export function WorkspaceProposalReview({
   id,
-  onApproved,
+  onPublishInterrupted,
+  onPublished,
   onBranch,
   practice = false,
   standalone = false,
@@ -375,7 +379,8 @@ export function WorkspaceProposalReview({
   standalone?: boolean;
   readOnly?: boolean;
   initialReason?: string;
-  onApproved: (id: string) => Promise<void>;
+  onPublishInterrupted: (id: string) => Promise<void>;
+  onPublished?: () => void;
   onBranch: (id: string, action?: "agent") => Promise<void>;
 }) {
   const { request, example } = useWorkspaceAccess();
@@ -384,6 +389,7 @@ export function WorkspaceProposalReview({
   const [follow, setFollow] = useState<string[]>([]);
   const followRequest = useRef<{ key: string; id: string } | null>(null);
   const [reason, setReason] = useState(initialReason);
+  const [published, setPublished] = useState<string>();
   const [error, setError] = useState<UiError | string>("");
   const [approvalError, setApprovalError] = useState<UiError>();
   const [busy, setBusy] = useState(true);
@@ -490,12 +496,35 @@ export function WorkspaceProposalReview({
         reason,
         selection,
       });
-      await onApproved(result.id);
+      let complete = false;
+      try {
+        complete = await publishApprovedEdits(request, result.id, approved.length);
+      } catch {
+        // A write can succeed before its response is lost. The receipt checks
+        // the recorded state before offering any further writes.
+      }
+      if (complete) {
+        setPublished(result.id);
+        onPublished?.();
+      } else {
+        await onPublishInterrupted(result.id);
+      }
     } catch (err) {
       setApprovalError(projectError(err, "approve the selected edits"));
     } finally {
       setBusy(false);
     }
+  }
+  if (published) {
+    return <WorkspaceReceipt
+      id={published}
+      practice={practice}
+      onBranch={onBranch}
+      onReview={() => {
+        setPublished(undefined);
+        void load();
+      }}
+    />;
   }
   const Heading = standalone ? "h1" : "h2";
   return (
@@ -823,11 +852,9 @@ export function WorkspaceProposalReview({
                     ? !approved.length ? "Select an edit to approve." : "Write a reason to approve."
                     : undefined}
                 >
-                  {practice
-                    ? "Approve selected changes"
-                    : approved.length
-                      ? "Approve " + countLabel(approved.length, "edit")
-                      : "Approve edits"}
+                  {busy ? "Approving and publishing…" : approved.length
+                    ? "Approve and publish " + countLabel(approved.length, "edit")
+                    : "Approve and publish edits"}
                 </Button>
               </div>
               </div>
@@ -1035,17 +1062,7 @@ export function WorkspaceReceipt({
     // uses the existing permission, evidence and read-back checks.
     const limit = practice || next.status === "verification_required" ? 1 : pending.length;
     try {
-      for (let step = 0; step < limit; step++) {
-        const result = await request<{
-          done: boolean;
-          status?: PublicationStep["status"];
-        }>("publishNext", { publicationId: id });
-        if (
-          result.done ||
-          (result.status !== "applied" && result.status !== "already_present")
-        )
-          break;
-      }
+      await publishApprovedEdits(request, id, limit);
       await load();
       await onApplied?.();
     } catch (err) {
@@ -1120,7 +1137,7 @@ export function WorkspaceReceipt({
     <>
       {!practice && !example && (
         <PageTitle
-          title={receipt?.proposalName ? "Publish · " + receipt.proposalName : "Publish"}
+          title={receipt?.proposalName ? (verified ? "Result · " : "Publish · ") + receipt.proposalName : "Publish"}
           actions={canUndo ? <MoreActions label="More publish actions">{undo}</MoreActions> : undefined}
         />
       )}
@@ -1283,7 +1300,6 @@ export function WorkspaceReceipt({
             <div className="kx-review-footer">
               {publishError && <Feedback kind="error"><ErrorNotice error={publishError} /></Feedback>}
               <div className="kx-review-footer-actions">
-                {!verified && <ReviewProgress stage={1} />}
                 <div className="kx-actions">
                   {publishAction}
                   {!showReviewNearSummary && reviewAction}

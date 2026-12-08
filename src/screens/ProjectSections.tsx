@@ -282,7 +282,7 @@ function historyKind(entry: CheckpointSummary) {
 }
 
 function historyRowTitle(entry: CheckpointSummary) {
-  if (entry.recordedAt) return "Project version";
+  if (entry.recordedAt) return "Automatic save";
   if (!entry.automatic) return entry.name;
 
   const source = entry.activitySource;
@@ -382,7 +382,7 @@ function HistoryView({
 
   const searchText = query.trim().toLocaleLowerCase();
   const records = history?.checkpoints.filter((entry) =>
-    compact ||
+    compact ? !entry.recordedAt :
     ((filter === "all" || historyKind(entry) === filter) &&
       [historyRowTitle(entry), activityTitle(entry)].some(
         (title) => title.toLocaleLowerCase().includes(searchText),
@@ -443,7 +443,7 @@ function HistoryView({
                     onChange={(event) => setFilter(event.target.value)}
                   >
                     <option value="all">Everything</option>
-                    <option value="version">Project versions</option>
+                    <option value="version">Automatic saves</option>
                     <option value="change">Changes</option>
                     <option value="milestone">Milestones</option>
                   </select>
@@ -466,12 +466,12 @@ function HistoryView({
         {!approvalReasons && history && !entries?.length && (
           <Empty
             title={
-              history.checkpoints.length
+              compact ? "No recent project changes" : history.checkpoints.length
                 ? "No matching entries on this page"
                 : "No saved changes yet"
             }
           >
-            {history.checkpoints.length
+            {compact ? "Open History to see automatic saves." : history.checkpoints.length
               ? "Adjust the filters or load older entries."
               : "New Jira and Confluence versions will appear here after tracking starts."}
           </Empty>
@@ -1146,7 +1146,7 @@ function ProjectOverview({
   const workKept = data?.workKept;
   const canManage = data?.canManage ?? false;
   const example = !error && data && !hasReviews && exampleWorkKept && (
-    <Panel title="Work kept" action={<Status>Example only</Status>}>
+    <Panel title="So far" action={<Status>Example only</Status>}>
       <p>
         {countLabel(exampleWorkKept.kept, "edit kept", "edits kept")} · {countLabel(exampleWorkKept.fixed, "edit fixed", "edits fixed")}
       </p>
@@ -1198,13 +1198,13 @@ function ProjectOverview({
       <NeedsYourDecision attention={attention} />
       <div className="kx-columns kx-overview-columns">
         {error ? (
-          <Panel title="Work kept">
+          <Panel title="So far">
             <Feedback kind="error">
               <ErrorNotice error={error} /> <Button size="small" onClick={retry}>Try again</Button>
             </Feedback>
           </Panel>
         ) : workKept && hasReviews ? (
-          <Panel title="Work kept" className="kx-work-kept">
+          <Panel title="So far" className="kx-work-kept">
             <dl className="kx-metrics">
               <div><dt>{workKept.reviewed === 1 ? "Edit reviewed" : "Edits reviewed"}</dt><dd>{workKept.reviewed}</dd></div>
               <div><dt>{workKept.published === 1 ? "Edit published" : "Edits published"}</dt><dd>{workKept.published}</dd></div>

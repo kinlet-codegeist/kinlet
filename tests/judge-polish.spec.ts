@@ -26,7 +26,7 @@ const screens = [
   ["?fixture=member#/jira?view=agents&task=new", "A project admin needs to turn on tracking first."],
   ["#/jira?view=history", "Checkout sign-off"],
   ["?fixture=unreadable-history#/jira?view=history", "1 changes to tasks or pages you can't open are hidden."],
-  ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", /Project version ·/],
+  ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", /Automatic save ·/],
   ["#/jira?view=settings", "Check for changes"],
   ["?fixture=member#/jira?view=settings", "A project admin can change these settings."],
   ["#/jira?view=help", "Try the 2-minute example"],

@@ -12,11 +12,11 @@ import { RepairEditor } from "./RepairEditor";
 import { Button } from "./ui";
 import { WorkspaceProposalReview, WorkspaceReceipt } from "./WorkspaceWork";
 
-type Stage = "draft" | "approval" | "publication" | "held" | "fix" | "done";
+type Stage = "draft" | "approval" | "retry" | "held" | "fix" | "done";
 const steps: Record<Stage, number> = {
   draft: 1,
   approval: 2,
-  publication: 2,
+  retry: 2,
   held: 3,
   fix: 3,
   done: 4,
@@ -29,6 +29,7 @@ export function GuidedReview({
 }) {
   const [sample] = useState(createGuidedCheckout);
   const [stage, setStage] = useState<Stage>("draft");
+  const [interrupted, setInterrupted] = useState<string>();
   const [repairReload, reloadRepair] = useState(0);
   const coach = useRef<HTMLElement>(null);
   const showReview =
@@ -63,7 +64,7 @@ export function GuidedReview({
           <h2>Step {steps[stage]} of 4</h2>
           {(stage === "draft" ||
             stage === "approval" ||
-            stage === "publication") && (
+            stage === "retry") && (
             <>
               {stage === "draft" ? (
                 <>
@@ -90,8 +91,8 @@ export function GuidedReview({
                   <p className="kx-guided-next">
                     <ArrowRight size={16} aria-hidden="true" />
                     {stage === "approval"
-                      ? "Approve the description."
-                      : "Publish the approved edit in the example."}
+                      ? "Approve and publish the description."
+                      : "Retry publishing the approved edit in the example."}
                   </p>
                 </>
               )}
@@ -126,15 +127,19 @@ export function GuidedReview({
               standalone
               readOnly={stage === "draft"}
               initialReason={guidedCheckout.approvalReason}
-              onApproved={async () => setStage("publication")}
+              onPublished={() => setStage("held")}
+              onPublishInterrupted={async (id) => {
+                setInterrupted(id);
+                setStage("retry");
+              }}
               onBranch={async () => setStage("fix")}
             />
           )}
-          {stage === "publication" && (
+          {stage === "retry" && interrupted && (
             <>
               <h1 className="kx-guided-title">Publication</h1>
               <WorkspaceReceipt
-                id={guidedCheckout.receiptId}
+                id={interrupted}
                 onReview={() => setStage("approval")}
                 onBranch={async () => {}}
                 onApplied={() => {
