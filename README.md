@@ -1,5 +1,9 @@
 # Kinlet
 
+[Try a review in your browser](https://ricardo-lopez-engineering.vercel.app/#kinlet) · [Install on Jira](#install-and-try)
+
+In the standalone example, change the title requirement and see which proposed edit still qualifies for review. The example uses sample data and never connects to Jira. To try the full integration, follow the Forge installation steps below.
+
 ## How it works
 
 Kinlet saves your Jira tasks and Confluence pages as they change. Describe a task in **Agents** and copy the instructions for your agent. The agent works from the version Kinlet saved and sends you a proposal in **Reviews**.
