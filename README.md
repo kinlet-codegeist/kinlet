@@ -1,8 +1,6 @@
 # Kinlet
 
-[Try a review in your browser](https://ricardo-lopez-engineering.vercel.app/#kinlet) · [Install on Jira](#install-and-try)
-
-In the standalone example, change the title requirement and see which proposed edit still qualifies for review. The example uses sample data and never connects to Jira. To try the full integration, follow the Forge installation steps below.
+[Install on Jira](#install-and-try) · [Review with Codex](#try-the-same-review-with-codex)
 
 ## How it works
 
