@@ -1,4 +1,5 @@
-import type { ExampleWorkKept } from "../data/guided-checkout";
+import { guidedCheckout, type ExampleWorkKept } from "../data/guided-checkout";
+import { ExampleEdit } from "../components/ExampleEdit";
 import type { Failure } from "../domain/workspace-errors";
 import { CopyReference, ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -1163,22 +1164,39 @@ function ProjectOverview({
     return (
       <>
         <section className="kx-panel kx-onboarding">
-          <h1>Keep the agent edits that still hold.</h1>
-          <p>
-            When an AI agent edits your Jira tasks and a requirement changes mid-way,
-            Kinlet keeps the edits that are still right and holds the ones that aren't.
-          </p>
-          <div className="kx-actions">
-            <ActionLink primary to="/jira?example=guided">Try the 2-minute example</ActionLink>
-            {canManage ? (
-              <button className="text-link kx-onboarding-action" disabled={busy}
-                onClick={() => void act("enableTracking")}>
-                {busy ? "Starting…" : "Turn on tracking for " + (runtime.projectKey ?? "this project")}
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            ) : <span className="kx-meta">A project admin can turn on tracking.</span>}
+          <div className="kx-onboarding-intro">
+            <h1>Keep the agent edits that still hold.</h1>
+            <p>
+              When an AI agent edits your Jira tasks and a requirement changes mid-way,
+              Kinlet keeps the edits that are still right and holds the ones that aren't.
+            </p>
+            <div className="kx-actions">
+              <ActionLink primary to="/jira?example=guided">Try the 2-minute example</ActionLink>
+              {canManage ? (
+                <button className="text-link kx-onboarding-action" disabled={busy}
+                  onClick={() => void act("enableTracking")}>
+                  {busy ? "Starting…" : "Turn on tracking for " + (runtime.projectKey ?? "this project")}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              ) : <span className="kx-meta">A project admin can turn on tracking.</span>}
+            </div>
+            {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
           </div>
-          {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
+          <figure className="kx-onboarding-example">
+            <figcaption>Example: one rule changed</figcaption>
+            <p>
+              <del>{guidedCheckout.earlierRule}</del>{" "}
+              <ins>{guidedCheckout.currentRule}</ins>
+            </p>
+            <ul className="kx-example-edits">
+              <ExampleEdit field="Title" status="On hold" tone="warning" note="It quotes the old rule.">
+                {guidedCheckout.heldTitle}
+              </ExampleEdit>
+              <ExampleEdit field="Description" status="Ready for review" tone="success" note="Its rule didn't change.">
+                {guidedCheckout.keptDescription}
+              </ExampleEdit>
+            </ul>
+          </figure>
           <ol className="kx-onboarding-steps">
             {overviewSteps.map(({ Icon, label }) => (
               <li key={label}><Icon size={17} aria-hidden="true" />{label}</li>

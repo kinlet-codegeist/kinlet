@@ -29,6 +29,9 @@ test("onboarding enables tracking and only shows observed coverage after the fir
   await expect(page.locator(".kx-onboarding-steps li")).toHaveText([
     "Agent proposes edits", "Each edit quotes a requirement", "Changed requirement → edit held", "You approve the rest",
   ]);
+  const example = page.getByRole("figure", { name: "Example: one rule changed" });
+  await expect(example.getByRole("listitem").filter({ hasText: "Title" })).toContainText("On hold");
+  await expect(example.getByRole("listitem").filter({ hasText: "Description" })).toContainText("Ready for review");
   await expect(page.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent changes" })).toHaveCount(0);
   expect((await calls(page)).filter(({ action }) => action === "checkpointHistory")).toHaveLength(0);
@@ -243,7 +246,7 @@ test("held evidence is inline and the selected edit is approved, published and v
   await expect(page.getByRole("button", { name: "Check for changes" })).toBeVisible();
   await page.getByLabel("More proposal actions").click();
   await expect(title.getByText("The requirement it quotes changed in v7.")).toBeVisible();
-  expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(0);
+  expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
 
   const follow = page.getByRole("checkbox", { name: "Send back for a new proposal" });
   await expect(follow).toHaveCount(0);
@@ -344,30 +347,26 @@ test("held and conflicting edits never appear ready", async ({ page }) => {
   }
 });
 
-test("reviewers can compare a changed source even when the quote still matches", async ({
+test("an exception below an unchanged quote appears without a click", async ({
   page,
 }) => {
   await page.goto(forge + "/?fixture=retained-quote" + proposal);
   const description = page.locator(".kx-review-field").filter({
     has: page.getByRole("heading", { name: "NOVA-6 · Description", exact: true }),
   });
-  await expect(description.getByText("Quote still matches v7")).toBeVisible();
-  await expect(description.getByText("Source unchanged.", { exact: false })).toHaveCount(0);
-  const approve = description.getByRole("checkbox", {
-    name: "Approve description",
-  });
-  await expect(approve).toBeEnabled();
-  expect(
-    (await calls(page)).filter(({ action }) => action === "compare"),
-  ).toHaveLength(0);
-  await description
-    .getByRole("button", { name: "Compare page versions" })
-    .click();
+  const preview = description.locator(".kx-version-changes");
+  await expect(preview.getByRole("heading", { name: "Also changed on this page" })).toBeVisible();
   const exception =
     "Exception: retrying a payment during a dispute must create a new order.";
-  await expect(
-    description.locator(".plan-added ins").filter({ hasText: exception }),
-  ).toBeVisible();
+  await expect(preview.locator("ins").filter({ hasText: exception })).toBeVisible();
+  await expect(preview).not.toContainText("Every payment retry must reuse the original order.");
+  await expect(description.getByText("Quote still matches v7")).toBeVisible();
+  await expect(description.locator(".kx-evidence-current")).toHaveCount(0);
+  const approve = description.getByRole("checkbox", { name: "Approve description" });
+  await expect(approve).toBeEnabled();
+  await description.getByRole("button", { name: "Compare page versions" }).click();
+  await expect(description.getByText("Show both", { exact: true })).toBeVisible();
+  await expect(description.locator(".plan-added ins").filter({ hasText: exception })).toBeVisible();
   const originalQuote = description.locator(".kx-evidence blockquote");
   await expect(originalQuote).toBeVisible();
   await expect(originalQuote).toContainText(
@@ -377,6 +376,22 @@ test("reviewers can compare a changed source even when the quote still matches",
   expect(
     (await calls(page)).filter(({ action }) => action === "compare"),
   ).toHaveLength(1);
+});
+
+test("different quotes from one page share one comparison per review", async ({ page }) => {
+  await page.goto(forge + "/?fixture=two-quotes" + proposal);
+  await expect(page.getByRole("heading", { name: "Also changed on this page" })).toHaveCount(2);
+  await page.getByRole("checkbox", { name: "Approve description" }).first().check();
+  expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
+});
+
+test("a failed automatic comparison leaves approval and comparison available", async ({ page }) => {
+  await page.goto(forge + "/?fixture=comparison-failed" + proposal);
+  const evidence = page.locator(".kx-evidence").filter({ hasText: "Every payment retry" });
+  await expect(evidence.getByText("The page changed. Compare versions before you approve.")).toBeVisible();
+  await expect(evidence.getByRole("button", { name: "Compare page versions" })).toBeEnabled();
+  await page.getByRole("checkbox", { name: "Approve description" }).check();
+  expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
 });
 
 test("fixing one field uses two steps and can hand off to a prefilled Codex task", async ({
@@ -671,6 +686,7 @@ async function completeGuidedExample(
   await expect(content.getByText("1 on hold", { exact: true })).toBeVisible();
   await expect(content.getByText("The requirement it quotes changed in v7.")).toBeVisible();
   await expect(content.getByRole("checkbox", { name: "Approve title" })).toHaveCount(0);
+  await expect(content.locator(".kx-evidence .kx-version-changes ins")).toHaveText("Shoppers may check out as guests.");
   await inspect?.("approval");
 
   await content.getByRole("checkbox", { name: "Approve description" }).check();
@@ -691,6 +707,10 @@ async function completeGuidedExample(
 
   await expect(guide.getByRole("heading", { name: "Step 4 of 4" })).toBeVisible();
   await expect(content.getByRole("heading", { name: "Sample review complete" })).toBeVisible();
+  await expect(guide.getByText(
+    "Nothing was written to Jira. In a real project, the new title would wait in Reviews for approval.",
+    { exact: false },
+  )).toBeVisible();
   await inspect?.("done");
 }
 
@@ -704,6 +724,10 @@ test("the real Review and Fix screens complete the example entirely in memory", 
     await expect(content.locator('a[href*="atlassian.net"]')).toHaveCount(0);
   });
   await expect(content.getByText("1 edit kept · 1 edit fixed")).toBeVisible();
+  const results = content.locator(".kx-example-edits > li");
+  await expect(results.first()).toContainText("Kept");
+  await expect(results.last().locator("ins")).toHaveText("Verify guest checkout payment retries");
+  await expect(results.last()).toContainText("Fixed and sent for review");
   await expect(content.getByRole("link", { name: "Practice with real Jira tasks" })).toHaveAttribute("href", "#/jira?view=practice");
   await expect(content.getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "#/jira?view=agents");
   expect(await calls(page)).toEqual([]);
@@ -1122,7 +1146,7 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
     { url: proposal, ready: "1 on hold" },
     { url: "?fixture=target-conflict" + proposal, ready: "Changed in Jira" },
-    { url: "?fixture=retained-quote" + proposal, ready: "Quote still matches v7" },
+    { url: "?fixture=retained-quote" + proposal, ready: "Also changed on this page" },
     { url: "?fixture=unchanged-evidence" + proposal, ready: "Quote still matches v7" },
     { url: "?fixture=shared-evidence" + proposal, ready: "3 on hold" },
     { url: "?fixture=empty-description" + proposal, ready: "This description is currently empty." },

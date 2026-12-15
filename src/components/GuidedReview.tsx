@@ -11,6 +11,7 @@ import { ActionLink, Feedback } from "./ProjectUI";
 import { RepairEditor } from "./RepairEditor";
 import { Button } from "./ui";
 import { WorkspaceProposalReview, WorkspaceReceipt } from "./WorkspaceWork";
+import { ExampleEdit } from "./ExampleEdit";
 
 type Stage = "draft" | "approval" | "retry" | "held" | "fix" | "done";
 const steps: Record<Stage, number> = {
@@ -91,7 +92,7 @@ export function GuidedReview({
                   <p className="kx-guided-next">
                     <ArrowRight size={16} aria-hidden="true" />
                     {stage === "approval"
-                      ? "Approve and publish the description."
+                      ? "Check Approve description, then approve and publish it."
                       : "Retry publishing the approved edit in the example."}
                   </p>
                 </>
@@ -101,7 +102,9 @@ export function GuidedReview({
           {(stage === "held" || stage === "fix") && (
             <>
               <p>
-                Now fix the held title. Pick the new rule and write the title.
+                {stage === "held"
+                  ? "The description is done. Now fix the held title so it follows the new rule."
+                  : "The new rule is already selected. Write a title that follows it, then select Send for review."}
               </p>
               {stage === "held" ? (
                 <p className="kx-guided-next">
@@ -115,7 +118,8 @@ export function GuidedReview({
           {stage === "done" && (
             <p>
               Done. You kept 1 edit and fixed 1 instead of throwing both away.
-              In a real project, both changes appear in Jira's own history.
+              Nothing was written to Jira. In a real project, the new title would
+              wait in Reviews for approval.
             </p>
           )}
         </aside>
@@ -167,10 +171,16 @@ export function GuidedReview({
               <Feedback kind="success">
                 {outcome.kept} edit kept · {outcome.fixed} edit fixed
               </Feedback>
-              <p>
-                The payment retry check was kept, and the new title was sent for
-                review in the example.
-              </p>
+              <ul className="kx-example-edits">
+                <ExampleEdit field="Description" status="Kept" tone="success" note="Its rule didn't change.">
+                  {guidedCheckout.keptDescription}
+                </ExampleEdit>
+                <ExampleEdit field="Title" status="Fixed and sent for review" tone="info"
+                  note={"Now follows “" + guidedCheckout.currentRule + "”"}>
+                  <del>{guidedCheckout.heldTitle}</del>{" "}
+                  <ins>{sample.repairedTitle()}</ins>
+                </ExampleEdit>
+              </ul>
               <div className="kx-actions">
                 <ActionLink to="/jira?view=practice" primary>
                   Practice with real Jira tasks

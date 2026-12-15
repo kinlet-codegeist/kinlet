@@ -477,6 +477,7 @@ export async function invoke(
         unavailable: 0,
       };
     case "compare": {
+      if (fixture === "comparison-failed") throw new Error("Comparison unavailable");
       const source = payload.source as SourceRef;
       return {
         saved: observation(source, payload.baseId === repairCheckpoint.id),
@@ -606,6 +607,10 @@ export async function invoke(
             ? [repaired]
             : [
                 ...(fixture === "repair-verified" ? [] : [title]),
+                ...(fixture === "two-quotes" ? [{
+                  ...wording, id: "other-body", source: { kind: "jira", id: "10412" },
+                  taskKey: "NOVA-7", citations: [{ ...cite, status: "current", quote: noDuplicate }],
+                }] : []),
                 ...(fixture === "shared-evidence" ? [
                   { ...title, id: "priority-hold", field: "priority" },
                   { ...title, id: "catalog-title", source: { kind: "jira", id: "10412" }, taskKey: "NOVA-7", label: "Check catalog access" },

@@ -50,6 +50,12 @@ Open **Help → Try the 2-minute example**. This walkthrough uses sample ticket 
    codex mcp login kinlet
    ```
 
+   For Claude Code, use the same MCP address.
+
+   ```sh
+   claude mcp add --transport http kinlet https://mcp.atlassian.com/forge/8b985948-8740-4b43-8bc1-ab1da77f5516
+   ```
+
 3. When prompted, authorize the same Atlassian site with an account that can read both sources.
 4. In **Agents → New agent task**, enter this request in **What should the agent do?** Replace SHOP-1 with your task key.
 
@@ -61,7 +67,7 @@ Open **Help → Try the 2-minute example**. This walkthrough uses sample ticket 
 
 1. Replace only the first sentence in Confluence with “Guest shoppers can look up an order using their email and order number.” Publish the page. Keep the retry sentence unchanged.
 2. Reopen the proposal. If it is already open, use **More proposal actions (…) → Check for changes**. The title should be **On hold** and the description **Ready for review**. If the change is missing, check the published page, run **Settings → Tracking → Check for changes**, and refresh the review.
-3. Select **Compare page versions** for the description. Check that the payment retry rule still applies.
+3. Under the description, read **Also changed on this page**. It shows what else was edited, so you can check that the payment retry rule still applies. Select **Compare page versions** for the full comparison.
 
    > “Quote still matches” means the cited wording still occurs on the page. The sentence might sit under “Archived rules” or have a new exception. Read the surrounding text before you approve.
 
@@ -69,6 +75,8 @@ Open **Help → Try the 2-minute example**. This walkthrough uses sample ticket 
 5. Select **Return to review** or reopen the original proposal. Select **Fix title**, choose the new guest lookup quote, and enter *Verify guests can look up an order by email and order number*. Select **Send for review**.
 6. In the repair proposal, check **Approve title** and enter “Matches the new guest lookup rule.” Select **Approve and publish 1 edit**. Wait for the verified result.
 7. Select **Open in Jira** and look under **Activity → History**. You should see separate updates to **Description** and **Summary** (the task title).
+
+If Rovo is available, ask **Kinlet Decision Assistant** “Why was the last change to SHOP-1 approved?” using your own task key.
 
 **If publication stops**, follow the recovery prompt to check what reached Jira before retrying. Kinlet rechecks the evidence and target fields before publishing and reads the result back. Another person can still edit Jira between the final check and the write.
 

@@ -37,6 +37,10 @@ export const guidedCheckout = {
   receiptId,
   suggestedTitle: "Verify guest checkout payment retries",
   approvalReason: "The original-order requirement still applies.",
+  earlierRule: signIn,
+  currentRule: guest,
+  heldTitle: oldTitle,
+  keptDescription: retryCheck,
 };
 
 export type ExampleWorkKept = { kept: number; fixed: number };
@@ -336,6 +340,7 @@ export function createGuidedCheckout() {
       changed = true;
     },
     repairDetails,
+    repairedTitle: () => repairDraft.title ?? "",
     workKept: (): ExampleWorkKept => ({
       kept: Number(kept),
       fixed: Number(repairSent),

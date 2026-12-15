@@ -1,5 +1,5 @@
 import { CopyReference, ErrorNotice, projectError, type UiError } from "./ErrorNotice";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, PageTitle } from "./ui";
 import { Check, Copy, Ellipsis, LockKeyhole, Wrench } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -31,6 +31,8 @@ import { runtime } from "../platform/runtime";
 import { workspaceRequest } from "../platform/workspace";
 import { useWorkspaceAccess } from "../platform/workspace-context";
 import { downloadJson } from "../platform/download";
+import { compareWording } from "../domain/plan-diff";
+import { PassageChanges } from "./PlanComparison";
 import { FieldDifference } from "./CheckpointComparison";
 import { CitationList, WorkspaceTimeline } from "./WorkspaceEvidence";
 
@@ -232,6 +234,12 @@ function FocusedDiff({ choice }: { choice: ReviewChoice }) {
 
 type EvidenceComparison = { saved: Observation; current: Observation };
 
+function comparisonText(observation: Observation) {
+  if (observation.status !== "captured") return "";
+  return [observation.version.title, plainText(observation.version.body)]
+    .filter(Boolean).join("\n\n");
+}
+
 export function SupportingRequirement({
   cite,
   checkpointId,
@@ -243,11 +251,15 @@ export function SupportingRequirement({
 }) {
   const { request, example } = useWorkspaceAccess();
   const [comparison, setComparison] = useState<EvidenceComparison>();
+  const [full, setFull] = useState(false);
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState(false);
   const url = !example && cite.source && nativeRecordUrl(cite.source, cite.taskKey);
   const version = cite.version && citationVersion(cite.version);
   const current = cite.status === "current";
+  const pageChanged = current && cite.savedVersion != null &&
+    cite.version != null && cite.savedVersion !== cite.version;
+  const showCheck = current && !pageChanged;
   const stateText = {
     current: "Quote still matches" + (version ? " " + version : ""),
     changed: cite.currentQuote ? "" : "The original quote is missing" + (version ? " in " + version : "") + ".",
@@ -255,21 +267,50 @@ export function SupportingRequirement({
     unavailable: "This requirement is unavailable. Ask the task or page owner for access.",
   }[cite.status];
 
-  async function load() {
-    if (!checkpointId || !cite.source) return;
-    setBusy(true);
+  const source = cite.source;
+  const loadComparison = useCallback((source: SourceRef) =>
+    readComparison?.(source) ??
+      request<EvidenceComparison>("compare", { baseId: checkpointId, source }),
+  [checkpointId, readComparison, request]);
+
+  useEffect(() => {
+    setFull(false);
     setError("");
-    try {
-      setComparison(
-        await (readComparison?.(cite.source) ??
-          request("compare", { baseId: checkpointId, source: cite.source })),
-      );
-    } catch (error) {
-      setError(projectError(error, "compare the supporting requirement"));
-    } finally {
-      setBusy(false);
+    setComparison(undefined);
+    setBusy(false);
+    if (!pageChanged || !source || !checkpointId) return;
+    let active = true;
+    setBusy(true);
+    loadComparison(source).then(
+      (value) => { if (active) setComparison(value); },
+      () => { /* Keep the fallback and allow a manual retry. */ },
+    ).finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [checkpointId, source, pageChanged, loadComparison]);
+
+  async function showFullComparison() {
+    if (!source || !checkpointId) return;
+    if (!comparison) {
+      setBusy(true);
+      setError("");
+      try {
+        setComparison(await loadComparison(source));
+      } catch (reason) {
+        setError(projectError(reason, "compare the supporting requirement"));
+        return;
+      } finally {
+        setBusy(false);
+      }
     }
+    setFull(true);
   }
+
+  const changes = useMemo(() => {
+    if (!pageChanged || comparison?.saved.status !== "captured" ||
+        comparison.current.status !== "captured") return [];
+    return compareWording(comparisonText(comparison.saved), comparisonText(comparison.current)).groups;
+  }, [comparison, pageChanged]);
+
   return (
     <div className="kx-evidence">
       {cite.label && (
@@ -301,28 +342,38 @@ export function SupportingRequirement({
         </div>
       )}
       {stateText && (
-        <p className={"kx-evidence-status" + (current ? " kx-evidence-current" : "")}>
-          {current && <Check size={15} aria-hidden="true" />}
+        <p className={"kx-evidence-status" + (showCheck ? " kx-evidence-current" : "")}>
+          {showCheck && <Check size={15} aria-hidden="true" />}
           {stateText}
         </p>
       )}
-      {cite.source && checkpointId && !comparison && (
-        <button type="button" className="text-link kx-compare-source" disabled={busy} onClick={() => void load()}>
+      {pageChanged && !full && (
+        <div className="kx-version-changes" aria-live="polite">
+          {changes.length ? (
+            <section>
+              <h3>Also changed on this page</h3>
+              <PassageChanges groups={changes} />
+            </section>
+          ) : (
+            <p>{busy ? "Comparing page versions…" : "The page changed. Compare versions before you approve."}</p>
+          )}
+        </div>
+      )}
+      {source && checkpointId && (!full || !comparison) && (
+        <button type="button" className="text-link kx-compare-source" disabled={busy} onClick={() => void showFullComparison()}>
           {busy ? "Comparing…" : "Compare page versions"}
         </button>
       )}
       {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
-      {comparison && (
+      {full && comparison && (
         comparison.current.status !== "captured" ? (
           <Feedback>The current version is unavailable or too large to display.</Feedback>
         ) : comparison.saved.status === "captured" ? (
           <FieldDifference
             label="What changed"
             versionsLabel="Show both"
-            before={[comparison.saved.version.title, plainText(comparison.saved.version.body)]
-              .filter(Boolean).join("\n\n")}
-            after={[comparison.current.version.title, plainText(comparison.current.version.body)]
-              .filter(Boolean).join("\n\n")}
+            before={comparisonText(comparison.saved)}
+            after={comparisonText(comparison.current)}
             earlierLabel={"Earlier version · " + citationVersion(comparison.saved.version.version)}
             laterLabel={"Current version · " + citationVersion(comparison.current.version.version)}
           />
@@ -396,7 +447,7 @@ export function WorkspaceProposalReview({
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
   const evidenceId = useId();
   const comparisons = useRef(new Map<string, Promise<EvidenceComparison>>());
-  function readComparison(source: SourceRef) {
+  const readComparison = useCallback((source: SourceRef) => {
     const key = JSON.stringify([preview?.checkpointId, sourceKey(source)]);
     const cached = comparisons.current.get(key);
     if (cached) return cached;
@@ -409,7 +460,7 @@ export function WorkspaceProposalReview({
     });
     comparisons.current.set(key, comparison);
     return comparison;
-  }
+  }, [preview, request]);
   async function load() {
     setBusy(true);
     setError("");

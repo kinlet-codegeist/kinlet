@@ -2828,3 +2828,156 @@ it("loads only accessible names for the saved milestone selection", async () => 
   await expect(send("capture", { name: "Checkout launch", requestId: crypto.randomUUID(), scopeRevision: scope.revision }))
     .rejects.toThrow("administrator");
 });
+
+describe("Codegeist release review", () => {
+  const ruleA = "Only release leads can approve a rollout.";
+  const ruleB = "Keep deployment logs for 30 days.";
+  const title = "Require release lead approval";
+  const body = "Verify log retention for 30 days.";
+  const cases = [
+    [
+      "Title rule replaced",
+      "Any engineer can approve a rollout. " + ruleB,
+      false,
+      true,
+    ],
+    [
+      "Description rule replaced",
+      ruleA + " Delete logs after 14 days.",
+      true,
+      false,
+    ],
+    [
+      "Both rules replaced",
+      "Any engineer can approve a rollout. Delete logs after 14 days.",
+      false,
+      false,
+    ],
+    [
+      "Unrelated note added",
+      "Owner: Platform. " + ruleA + " " + ruleB,
+      true,
+      true,
+    ],
+    ["Access revoked", ruleA + " " + ruleB, false, false],
+    // Characterization only: finding a unique sentence does not prove that the rule
+    // still applies. Never publish in the exception or archived-text scenarios.
+    [
+      "Exception appended",
+      ruleA +
+        " " +
+        ruleB +
+        " Exception: release logs for test systems must be deleted after 24 hours.",
+      true,
+      true,
+    ],
+    [
+      "Inline archive label",
+      "Current rules: any engineer may approve. Delete logs after 14 days. Archived rules: " +
+        ruleA +
+        " " +
+        ruleB,
+      false,
+      true,
+    ],
+    [
+      "Archived rules in separate paragraphs",
+      "Current rules: any engineer may approve. Delete logs after 14 days.|Archived rules|" +
+        ruleA +
+        "|" +
+        ruleB,
+      true,
+      true,
+    ],
+    ["Duplicate quote", ruleA + " " + ruleB + " " + ruleB, true, false],
+  ] as const;
+  for (const [scenario, updated, titleReady, bodyReady] of cases) {
+    it(scenario, async () => {
+      jiraTitle = "Verify rollout";
+      jiraBody = adf("Check deployment.");
+      pageTitle = "Release readiness";
+      pageBody = adf(ruleA + " " + ruleB);
+      const { branchId } = await savedBranch();
+      const runId = crypto.randomUUID();
+      await send("openRun", {
+        requestId: runId,
+        branchId,
+        expectedRevision: 0,
+        objective: "Update release approval and log retention checks",
+      });
+      const tool = { projectId: "99", runId };
+      const principal = { principal: { accountId: "reviewer" } };
+      const context = JSON.parse(
+        await toolReadContext(
+          { ...tool, sourceKind: "confluence", sourceId: "201" },
+          principal,
+        ),
+      );
+      expect(JSON.stringify(context)).toContain(ruleA);
+      const draft = JSON.parse(
+        await toolSaveDraft(
+          {
+            ...tool,
+            expectedRevision: "0",
+            requestId: crypto.randomUUID(),
+            changeJson: JSON.stringify({
+              source: ticket,
+              title,
+              body,
+              citations: {
+                title: [{ source: page, quote: ruleA, required: true }],
+                body: [{ source: page, quote: ruleB, required: true }],
+              },
+            }),
+          },
+          principal,
+        ),
+      );
+      expect(draft.revision).toBe(1);
+      const proposalId = crypto.randomUUID();
+      const proposal = JSON.parse(
+        await toolSubmitProposal(
+          {
+            ...tool,
+            requestId: proposalId,
+            expectedRevision: "1",
+            name: "Release readiness checks",
+          },
+          principal,
+        ),
+      );
+      expect(proposal.id).toBe(proposalId);
+      pageVersion++;
+      pageBody = {
+        ...adf(""),
+        content: updated.split("|").flatMap((t) => adf(t).content),
+      };
+      if (scenario === "Access revoked") allowedPage = false;
+      const { choices } = await send("previewProposal", { proposalId });
+      expect(choices).toHaveLength(2);
+      expect(writes).toEqual([]);
+      expect(choices).toMatchObject([
+        { field: "title", available: titleReady },
+        { field: "body", available: bodyReady },
+      ]);
+      if (
+        scenario === "Title rule replaced" ||
+        scenario === "Description rule replaced"
+      ) {
+        const publicationId = crypto.randomUUID();
+        await send("approve", {
+          proposalId,
+          requestId: publicationId,
+          selection: choices.filter((x: any) => x.available),
+          reason: "Publish only the field whose rule still applies.",
+        });
+        await expect(
+          send("publishNext", { publicationId }),
+        ).resolves.toMatchObject({ status: "applied" });
+        expect(writes).toEqual(["Jira"]);
+        expect(jiraTitle).toBe(titleReady ? title : "Verify rollout");
+        expect(jiraBody).toEqual(adf(bodyReady ? body : "Check deployment."));
+      }
+    });
+  }
+});
