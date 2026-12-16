@@ -33,7 +33,7 @@ test("onboarding enables tracking and only shows observed coverage after the fir
   await expect(example.getByRole("listitem").filter({ hasText: "Title" })).toContainText("On hold");
   await expect(example.getByRole("listitem").filter({ hasText: "Description" })).toContainText("Ready for review");
   await expect(page.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Recent changes" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recently saved" })).toHaveCount(0);
   expect((await calls(page)).filter(({ action }) => action === "checkpointHistory")).toHaveLength(0);
 
   await page.getByRole("button", { name: "Turn on tracking for NOVA" }).click();
@@ -80,8 +80,8 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(page.getByLabel("Starting instructions")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save template" })).toHaveCount(0);
   await page.getByRole("link", { name: "History", exact: true }).click();
-  await expect(page.getByText("A project admin can save milestones.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save milestone" })).toHaveCount(0);
+  await expect(page.getByText("A project admin can save snapshots.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save snapshot" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
 
@@ -90,16 +90,16 @@ test("History filters uniform rows, compares versions, and prepares an agent req
   const content = page.locator("#kinlet-content");
   const rows = content.locator(".kx-history-row");
   const show = content.getByRole("combobox", { name: "Show", exact: true });
-  await expect(show.locator("option")).toHaveText(["Everything", "Automatic saves", "Changes", "Milestones"]);
+  await expect(show.locator("option")).toHaveText(["Everything", "Whole project", "Single tasks and pages", "Snapshots"]);
   await expect(rows).toHaveCount(4);
   await show.selectOption("milestone");
   await expect(rows).toHaveCount(1);
   await expect(rows.getByText("Checkout sign-off", { exact: true })).toBeVisible();
-  await expect(rows.getByRole("link", { name: /View milestone/ })).toHaveAttribute("href", /id=launch-milestone$/);
+  await expect(rows.getByRole("link", { name: /View snapshot/ })).toHaveAttribute("href", /id=launch-milestone$/);
 
   await show.selectOption("version");
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText("Automatic save");
+  await expect(rows.first()).toContainText("Whole project");
   await expect(rows.first()).toContainText("2 tasks and pages");
   const openVersion = rows.first().getByRole("link", { name: /^View this version/ });
   await openVersion.focus();
@@ -107,7 +107,7 @@ test("History filters uniform rows, compares versions, and prepares an agent req
 
   await show.selectOption("change");
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByText("NOVA-6 changed in Jira", { exact: true })).toBeVisible();
+  await expect(rows.getByText("NOVA-6 · Test payment failures", { exact: true })).toBeVisible();
   await rows.getByRole("link", { name: /^Compare/ }).click();
   await expect.poll(async () => (await calls(page)).find(({ action, payload }) =>
     action === "compare" && payload.baseId === "auto",
@@ -173,15 +173,15 @@ for (const handoff of [
   });
 }
 
-test("Save milestone prefills, adds and removes named sources before saving", async ({ page }) => {
+test("Save snapshot prefills, adds and removes named sources before saving", async ({ page }) => {
   await page.goto(forge + "/#/jira?view=history");
-  await page.getByRole("button", { name: "Save milestone" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save milestone" });
+  await page.getByRole("button", { name: "Save snapshot" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save snapshot" });
   const chips = dialog.getByRole("list", { name: "Included tasks and pages" });
   await expect(chips.getByRole("listitem")).toHaveText([
     "NOVA-6 · Test payment failures", "Nova Commerce — Product Requirements",
   ]);
-  await expect(dialog.getByRole("textbox", { name: "Milestone name" })).toBeFocused();
+  await expect(dialog.getByRole("textbox", { name: "Snapshot name" })).toBeFocused();
   await dialog.getByRole("button", { name: "Add task or page" }).click();
   const search = dialog.getByRole("searchbox", { name: "Find tasks and pages" });
   await search.fill("guest");
@@ -191,9 +191,18 @@ test("Save milestone prefills, adds and removes named sources before saving", as
     "Nova Commerce — Product Requirements", "NOVA-7 · Check guest checkout",
   ]);
   await expectJudgeCopy(dialog);
-  await dialog.getByRole("textbox", { name: "Milestone name" }).fill("Before guest checkout launch");
-  await dialog.getByRole("button", { name: "Save milestone" }).click();
-  await expect(page).toHaveURL(/record=checkpoint&id=launch-milestone$/);
+  await dialog.getByRole("textbox", { name: "Snapshot name" }).fill("Before guest checkout launch");
+  await dialog.getByRole("button", { name: "Save snapshot" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("“Before guest checkout launch” is saved. You'll find your snapshots in this list.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Show", exact: true })).toHaveValue("milestone");
+  const rows = page.locator(".kx-history-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Before guest checkout launch");
+  await expect(rows.first()).toContainText("Saved by you");
+  await page.getByRole("button", { name: "Show all history" }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(page.getByText("is saved.", { exact: false })).toHaveCount(0);
   expect((await calls(page)).filter(({ action }) => ["saveScope", "capture"].includes(action)))
     .toEqual([
       { action: "saveScope", payload: { issues: ["10412"], pages: ["3866949"], revision: 1 } },
@@ -201,27 +210,68 @@ test("Save milestone prefills, adds and removes named sources before saving", as
     ]);
 });
 
-test("History can search approval reasons from the same search field", async ({ page }) => {
+test("History search only filters saved versions", async ({ page }) => {
   await page.goto(forge + "/#/jira?view=history");
   const content = page.locator("#kinlet-content");
   const search = content.getByRole("searchbox", { name: "Search history" });
-  await search.fill("Automatic save");
+  await search.fill("Whole project");
   await expect(content.locator(".kx-history-row")).toHaveCount(2);
   await search.fill("NOVA-6");
   await expect(content.locator(".kx-history-row")).toHaveCount(1);
-  await content.getByRole("checkbox", { name: "Search approval reasons" }).check();
-  await expect(content.getByRole("searchbox")).toHaveCount(1);
-  await expect(content.getByText("Find a past project decision")).toHaveCount(0);
+  await expect(content.getByRole("checkbox")).toHaveCount(0);
+  await expect(content.getByText("approval reason", { exact: false })).toHaveCount(0);
+});
 
-  await search.fill("payment retry");
-  await search.press("Enter");
-  await expect(content.getByText("Checkout retry approval", { exact: true })).toBeVisible();
-  await expect(content.getByText("Keep the payment retry check.", { exact: true })).toBeVisible();
-  await expect(content.getByRole("button", { name: "Reuse in this project" })).toBeVisible();
-  expect((await calls(page)).find(({ action }) => action === "searchApprovals"))
-    .toMatchObject({ payload: { query: "payment retry", sourceProject: "" } });
-  await content.getByRole("button", { name: "Open receipt" }).click();
-  await expect(page).toHaveURL(/record=publication&id=receipt$/);
+test("History says who changed each task and page", async ({ page }) => {
+  await page.goto(forge + "/?fixture=who-changed#/jira?view=history");
+  const rows = page.locator(".kx-history-row");
+  await expect(rows.locator(".kx-history-who")).toHaveText([
+    "Everything Kinlet had saved at this time",
+    "Codex suggested a new description, you approved it",
+    "Ana Torres changed the title and priority",
+    "Ana Torres edited this page",
+    "An agent suggested a new title, Ana Torres approved it",
+    "Ana Torres created this task",
+    "Ana Torres changed the status on November 3, 2026",
+    "Saved by you",
+    "Everything Kinlet had saved at this time",
+  ]);
+  await expect(rows.filter({ hasText: "Checkout sign-off" })).toContainText("2 tasks and pages");
+  // A change Jira can't explain keeps its plain row.
+  await expect(rows.filter({ hasText: "NOVA-8" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "NOVA-8" }).locator(".kx-history-who")).toHaveCount(0);
+  expect((await calls(page)).filter(({ action }) => action === "historyChanges")).toHaveLength(1);
+
+  await page.goto("about:blank");
+  await page.goto(forge + "/?fixture=names-unavailable#/jira?view=history");
+  await expect(rows).toHaveCount(10);
+  await expect(page.locator(".kx-history-who")).toHaveText(Array(2).fill("Everything Kinlet had saved at this time"));
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("published edits can be found by name or approval reason", async ({ page }) => {
+  await page.goto(forge + "/?fixture=overview-attention#/jira?view=project-reviews");
+  const content = page.locator("#kinlet-content");
+  await content.getByRole("tab", { name: "Published", exact: true }).click();
+  const search = content.getByRole("searchbox", { name: "Search by name or approval reason" });
+  const row = content.getByRole("tabpanel").getByRole("listitem");
+  await expect(row).toHaveCount(1);
+
+  await search.fill("catalog");
+  await expect(row).toHaveCount(1);
+  await expect(row).not.toContainText("Approved because");
+  await search.fill("price rule");
+  await expect(row).toContainText("Completed catalog proposal");
+  await expect(row).toContainText("Approved because: “Product signed off the new price rule.”");
+  await search.fill("no such words");
+  await expect(content.getByText("No matching reviews.")).toBeVisible();
+  await search.fill("price rule");
+  await row.getByRole("link").click();
+  await expect(page).toHaveURL(/record=publication&id=closed-receipt$/);
+  const queries = (await calls(page)).filter(({ action }) => action === "searchApprovals").map(({ payload }) => payload.query);
+  expect(queries).toContain("price rule");
+  // Typing is grouped: partial words are never sent.
+  expect(queries).not.toContain("p");
 });
 
 test("held evidence is inline and the selected edit is approved, published and verified", async ({
@@ -390,7 +440,15 @@ test("a new project explains that an agent needs a task, then finds it", async (
   const content = page.locator("#kinlet-content");
   await expect(content.locator(".kx-overview-tracking")).toContainText("Tracking on");
   await expect(content.getByText("0 Jira tasks", { exact: false })).toHaveCount(0);
-  await expect(content.getByText("While tracking is on, changes to your tasks and pages appear here.")).toBeVisible();
+  const start = content.locator(".kx-panel").filter({
+    has: page.getByRole("heading", { name: "Start here", exact: true }),
+  });
+  await expect(start.getByRole("listitem")).toHaveCount(3);
+  await expect(start.getByRole("link")).toHaveText([
+    "Connect an agent", "Ask an agent", "Try the 2-minute example", "practice with real Jira tasks",
+  ]);
+  await expect(content.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
+  await expect(content.getByText("Kinlet saves your tasks and pages here when they're new or change.")).toBeVisible();
 
   await page.evaluate(() => { location.hash = "/jira?view=agents&task=new"; });
   const dialog = page.getByRole("dialog");
@@ -1018,10 +1076,10 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   await expect(workKept.locator("dd")).toHaveText(["3", "2", "1"]);
   await expect(workKept.locator("dt")).toHaveText(["Edits reviewed", "Edits published", "Held edit fixed"]);
   const recent = page.locator(".kx-panel").filter({
-    has: page.getByRole("heading", { name: "Recent changes", exact: true }),
+    has: page.getByRole("heading", { name: "Recently saved", exact: true }),
   });
   await expect(recent.locator(".kx-timeline > li")).toHaveCount(4);
-  await expect(recent.getByText("Automatic save", { exact: true })).toHaveCount(0);
+  await expect(recent.getByText("Whole project", { exact: true })).toHaveCount(0);
   const pendingBox = (await decisionPanel.boundingBox())!;
   const workBox = (await workKept.boundingBox())!;
   const recentBox = (await recent.boundingBox())!;
@@ -1175,7 +1233,7 @@ test("judge-path screens keep implementation details out of visible copy", async
       ready: "Couldn't load reviews.",
     },
     { url: "#/jira?view=history", ready: "Changes across the project", compare: true },
-    { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Automatic save ·/ },
+    { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Whole project ·/ },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
     { url: "#/jira?view=agents", ready: "Requests" },
     { url: "#/jira?view=agents&task=new", ready: "Ask an agent" },
@@ -1345,6 +1403,25 @@ test("project detail routes put one Back link before the page heading", async ({
     await expect(content.locator(":scope > :first-child")).toHaveText("Back to " + section);
     await expect(back).toHaveAttribute("href", href);
   }
+});
+
+test("the Agents page shows which agents used Kinlet and when", async ({ page }) => {
+  const agents = page.locator(".kx-panel").filter({
+    has: page.getByRole("heading", { name: "Your agents", exact: true }),
+  });
+  await page.goto(forge + "/?fixture=agents#/jira?view=agents");
+  await expect(agents.getByRole("listitem")).toHaveText([
+    /^Codex\s*Last used Kinlet 2 hours ago$/, /^Claude Code\s*Last used Kinlet (yesterday|1 day ago)$/,
+  ]);
+
+  await page.goto("about:blank");
+  await page.goto(forge + "/?fixture=many-agents#/jira?view=agents");
+  await expect(agents).toContainText("appears here the next time it picks up a request");
+
+  await page.goto("about:blank");
+  await page.goto(forge + "/?fixture=empty-project#/jira?view=agents");
+  await expect(page.getByRole("heading", { name: "Connect an agent" })).toBeVisible();
+  await expect(agents).toHaveCount(0);
 });
 
 test("agent requests show five newest and expand on request", async ({ page }) => {

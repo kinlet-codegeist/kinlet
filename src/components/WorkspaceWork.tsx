@@ -1755,7 +1755,7 @@ export function codexInstructions(runId: string, objective: string) {
       runtime.projectId +
       " and run " +
       runId +
-      ".",
+      ". Include your own name, such as Codex or Claude Code, as agentName.",
     "Task: " + objective,
     "Read the branch’s saved versions. Quote the exact evidence for each required field and respect any repair scope. Save the draft and submit the proposal in Kinlet. Do not edit Jira or Confluence directly.",
   ].join("\n\n");
@@ -1904,17 +1904,9 @@ export function WorkspaceRetention({ canManage = true }: { canManage?: boolean }
 export function WorkspaceDecisionSearch({
   onOpen,
   onBranch,
-  historySearch,
 }: {
   onOpen: (id: string) => void;
   onBranch: (id: string) => Promise<void>;
-  historySearch?: {
-    query: string;
-    onQueryChange: (query: string) => void;
-    approvalReasons: boolean;
-    onApprovalReasonsChange: (enabled: boolean) => void;
-    showFilter: ReactNode;
-  };
 }) {
   type Hit = {
     publicationId: string;
@@ -1922,9 +1914,7 @@ export function WorkspaceDecisionSearch({
     reason: string;
     project?: string;
   };
-  const [standaloneQuery, setStandaloneQuery] = useState("");
-  const query = historySearch?.query ?? standaloneQuery;
-  const approvalReasons = historySearch?.approvalReasons ?? true;
+  const [query, setQuery] = useState("");
   const [sourceProject, setSourceProject] = useState("");
   const [selected, setSelected] = useState<Hit>();
   const [destination, setDestination] = useState("");
@@ -1940,7 +1930,7 @@ export function WorkspaceDecisionSearch({
   }
   async function search(event: FormEvent) {
     event.preventDefault();
-    if (!approvalReasons || !query.trim() || busy) return;
+    if (!query.trim() || busy) return;
     setBusy(true);
     resetResults();
     try {
@@ -1957,75 +1947,37 @@ export function WorkspaceDecisionSearch({
     }
   }
 
-  const content = (
-    <>
+  return (
+    <details>
+      <summary>Search approval reasons</summary>
       <form className="workspace-form" onSubmit={search}>
-        {historySearch && (
-          <div className="kx-filters">
-            <label>
-              Search history
-              <input
-                type="search"
-                placeholder={approvalReasons ? "Find words in approval reasons" : "Find a task, page or milestone"}
-                value={query}
-                maxLength={200}
-                disabled={busy}
-                onChange={(event) => {
-                  historySearch.onQueryChange(event.target.value);
-                  resetResults();
-                }}
-              />
-            </label>
-            {historySearch.showFilter}
-          </div>
-        )}
-        {historySearch && (
-          <label className="workspace-checkbox">
-            <input
-              type="checkbox"
-              checked={approvalReasons}
-              disabled={busy}
-              onChange={(event) => {
-                historySearch.onApprovalReasonsChange(event.target.checked);
-                resetResults();
-              }}
-            />
-            Search approval reasons
-          </label>
-        )}
-        {approvalReasons && (
-          <div className={historySearch ? "kx-filters" : "workspace-form"}>
-            <label>
-              Source project key (optional)
-              <input
-                value={sourceProject}
-                disabled={busy}
-                placeholder="This project"
-                onChange={(event) => {
-                  setSourceProject(event.target.value);
-                  resetResults();
-                }}
-              />
-            </label>
-            {!historySearch && (
-              <label>
-                Words from the reviewer’s reason
-                <input
-                  value={query}
-                  disabled={busy}
-                  maxLength={200}
-                  onChange={(event) => {
-                    setStandaloneQuery(event.target.value);
-                    resetResults();
-                  }}
-                />
-              </label>
-            )}
-            <Button type="submit" disabled={busy || !query.trim()}>
-              {busy && !selected ? "Searching…" : "Search approvals"}
-            </Button>
-          </div>
-        )}
+        <label>
+          Source project key (optional)
+          <input
+            value={sourceProject}
+            disabled={busy}
+            placeholder="This project"
+            onChange={(event) => {
+              setSourceProject(event.target.value);
+              resetResults();
+            }}
+          />
+        </label>
+        <label>
+          Words from the reviewer’s reason
+          <input
+            value={query}
+            disabled={busy}
+            maxLength={200}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              resetResults();
+            }}
+          />
+        </label>
+        <Button type="submit" disabled={busy || !query.trim()}>
+          {busy && !selected ? "Searching…" : "Search approvals"}
+        </Button>
       </form>
       {error && <p role="alert"><ErrorNotice error={error} /></p>}
       {hits?.length === 0 && (
@@ -2120,12 +2072,6 @@ export function WorkspaceDecisionSearch({
           </Button>
         </form>
       )}
-    </>
-  );
-  return historySearch ? content : (
-    <details>
-      <summary>Search approval reasons</summary>
-      {content}
     </details>
   );
 }

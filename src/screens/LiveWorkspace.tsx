@@ -299,7 +299,7 @@ export function LiveWorkspace({
           </Button>
         </div>
       )}
-      <Panel title="Milestones">
+      <Panel title="Snapshots">
         <ActionLink to="/jira?view=history">Open History</ActionLink>
       </Panel>
       {workspace?.canManage && workspace.scope && (
@@ -620,7 +620,7 @@ function CheckpointReview({
   }
 
   const savedAt = recordedAt ?? checkpoint.finishedAt ?? checkpoint.startedAt;
-  const title = recordedAt ? "Automatic save · " + projectDate(recordedAt) : heading;
+  const title = recordedAt ? "Whole project · " + projectDate(recordedAt) : heading;
   return (
     <>
       <PageTitle title={title} actions={checkpoint.finishedAt && (

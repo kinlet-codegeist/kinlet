@@ -822,6 +822,23 @@ describe("shared project workspace", () => {
         ),
       ),
     ).toMatchObject({ body: "Checkout plan text.", version: "1" });
+    const loadAgents = async () => (await send("load", { includeAgentTasks: true })).agents;
+    expect(await loadAgents()).toEqual([]);
+    await toolReadContext({ ...args, agentName: " <b>Codex</b>\n" }, principal);
+    await toolReadContext({ ...args, agentName: "bCodexb" }, principal);
+    const lastUsedAt = expect.any(String);
+    expect(await loadAgents()).toEqual([{ name: "bCodexb", lastUsedAt }]);
+    const { payload: savedRun } = fixture.db!
+      .prepare("SELECT payload FROM kinlet_workspace WHERE kind = 'run' AND id = ?")
+      .get(runId) as { payload: string };
+    expect(JSON.parse(savedRun)).toMatchObject({ agentName: "bCodexb", objective: "Review checkout" });
+    // Someone else's request isn't readable, so it doesn't count as activity.
+    await toolReadContext(
+      { ...args, runId: crypto.randomUUID(), agentName: "Stranger" },
+      principal,
+    );
+    expect(await loadAgents()).toHaveLength(1);
+    expect(await send("load", {})).not.toHaveProperty("agents");
     allowedPage = false;
     expect(JSON.parse(await toolReadContext(args, principal))).toMatchObject({
       sources: [expect.objectContaining({ source: ticket })],
@@ -1137,6 +1154,19 @@ describe("shared project workspace", () => {
       const demo = await send("setupCheckoutDemo", setup);
       expect(await send("setupCheckoutDemo", setup)).toEqual(demo);
       expect(native.size).toBe(mode === "jira" ? 2 : 1);
+      expect(native.get("301")).toMatchObject({
+        summary: "Checkout test (Kinlet practice)",
+      });
+      if (mode === "jira") {
+        const rules = native.get("302")!;
+        expect(rules.summary).toBe("Checkout rules (Kinlet practice)");
+        // A practice started with the original, longer title can still finish.
+        rules.summary = `Kinlet demo ${requestId} · Checkout policy`;
+      } else {
+        expect(policyPage?.title).toBe(
+          `Checkout rules (Kinlet practice ${requestId.slice(0, 8)})`,
+        );
+      }
       await expect(
         send("changeCheckoutDemoPolicy", { requestId }),
       ).rejects.toBe(consent);
@@ -2980,4 +3010,102 @@ describe("Codegeist release review", () => {
       }
     });
   }
+});
+
+it("says who made each saved change and credits an agent only for its approved edit", async () => {
+  const insert = (kind: string, id: string, data: object, group = "") =>
+    fixture.db!
+      .prepare("INSERT INTO kinlet_workspace VALUES (?, ?, ?, ?, 1, ?, ?)")
+      .run("99", kind, id, group, "2026-12-01T10:00:00Z", JSON.stringify(data));
+  function save(source: { kind: string; id: string }, version: string) {
+    const id = crypto.randomUUID();
+    insert("checkpoint", id, {
+      id,
+      name: `Automatic ${source.kind === "jira" ? "Jira" : "Confluence"} capture`,
+      sources: [source],
+      startedAt: "2026-12-01T10:00:00Z",
+      finishedAt: "2026-12-01T10:00:00Z",
+      author: "admin",
+    });
+    insert(
+      "observation",
+      `${id}:${source.kind}:${source.id}`,
+      { status: "captured", version: { source, key: "PAY-1", title: "Checkout", body: null, version } },
+      id,
+    );
+    return id;
+  }
+  const created = save(ticket, "2026-12-01T09:00:00.400Z");
+  const byAgent = save(ticket, "2026-12-01T10:00:02.000Z");
+  const sameWindow = save(ticket, "2026-12-01T10:00:03.500Z");
+  const later = save(ticket, "2026-12-01T11:00:00.000Z");
+  const unexplained = save(ticket, "2026-12-01T12:00:00.000Z");
+  const pageEdit = save(page, "2");
+
+  const [runId, proposalId] = [crypto.randomUUID(), crypto.randomUUID()];
+  insert("run", runId, { id: runId, agentName: "Codex" });
+  insert("proposal", proposalId, { id: proposalId, runId, changes: [] });
+  insert("publication", crypto.randomUUID(), {
+    proposalId,
+    approver: "reviewer",
+    approvedAt: "2026-12-01T10:00:00Z",
+    reason: "Rule still applies.",
+    steps: [{ source: ticket, fields: ["body"], status: "applied", checkedAt: "2026-12-01T10:00:04Z" }],
+  });
+
+  const ana = { accountId: "ana", displayName: "Ana Torres" };
+  const me = { accountId: "reviewer", displayName: "Reviewer" };
+  const jira = fixture.jira.getMockImplementation()!;
+  let failLog = false;
+  fixture.jira.mockImplementation(async (path, request) => {
+    if (path.includes("expand=changelog"))
+      return failLog ? new Response(null, { status: 500 }) : Response.json({
+        fields: { created: "2026-12-01T09:00:00.000Z", creator: ana },
+        changelog: {
+          histories: [
+            { created: "2026-12-01T11:00:00.000Z", author: me, items: [{ field: "summary" }, { field: "Sprint" }] },
+            { created: "2026-12-01T10:00:03.500Z", author: ana, items: [{ field: "description" }] },
+            { created: "2026-12-01T10:00:02.000Z", author: me, items: [{ field: "description" }] },
+          ],
+        },
+      });
+    if (path === "/rest/api/3/user?accountId=ana") return Response.json(ana);
+    return jira(path, request);
+  });
+  const confluence = fixture.confluence.getMockImplementation()!;
+  fixture.confluence.mockImplementation(async (path, request) =>
+    allowedPage && path.includes("/201/versions")
+      ? Response.json({
+          results: [
+            { number: 2, createdAt: "2026-12-01T10:30:00Z", authorId: "ana" },
+            { number: 1, createdAt: "2026-12-01T08:00:00Z", authorId: "ana" },
+          ],
+        })
+      : confluence(path, request),
+  );
+
+  const milestone = crypto.randomUUID();
+  insert("checkpoint", milestone, {
+    id: milestone, name: "Before launch", sources: [ticket], author: "ana",
+    startedAt: "2026-12-01T10:00:00Z", finishedAt: "2026-12-01T10:00:05Z",
+  });
+  const ids = [created, byAgent, sameWindow, later, unexplained, pageEdit, milestone];
+  const { changes } = await send("historyChanges", { ids });
+  expect(changes[created]).toMatchObject({ action: "created", you: false, who: "Ana Torres" });
+  expect(changes[byAgent]).toMatchObject({
+    action: "edited", you: true, fields: ["description"],
+    kinlet: { fromAgent: true, agentName: "Codex" },
+  });
+  // Someone else's edit in the same seconds, and my own later edit, aren't the agent's.
+  expect(changes[sameWindow]).toMatchObject({ who: "Ana Torres", fields: ["description"] });
+  expect(changes[sameWindow]).not.toHaveProperty("kinlet");
+  expect(changes[later]).toMatchObject({ you: true, fields: ["title", "details"] });
+  expect(changes[later]).not.toHaveProperty("kinlet");
+  expect(changes).not.toHaveProperty(unexplained);
+  expect(changes[milestone]).toMatchObject({ action: "saved", you: false, who: "Ana Torres" });
+  expect(changes[pageEdit]).toMatchObject({ action: "edited", who: "Ana Torres", fields: [] });
+
+  allowedPage = false;
+  failLog = true;
+  expect(Object.keys((await send("historyChanges", { ids })).changes)).toEqual([milestone]);
 });

@@ -36,7 +36,7 @@ export function MilestoneDialog({ onClose, onSaved }: {
     let active = true;
     workspaceRequest<Selection>("milestoneSources").then(
       (value) => { if (active) setSelection(value); },
-      (reason) => { if (active) setError(projectError(reason, "open the milestone selection")); },
+      (reason) => { if (active) setError(projectError(reason, "open the snapshot selection")); },
     );
     return () => { active = false; };
   }, []);
@@ -101,19 +101,20 @@ export function MilestoneDialog({ onClose, onSaved }: {
       });
       onSaved(version);
     } catch (reason) {
-      setError(projectError(reason, "save this milestone"));
+      setError(projectError(reason, "save this snapshot"));
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Dialog title="Save milestone" onClose={() => { if (!saving) onClose(); }}>
+    <Dialog title="Save snapshot" onClose={() => { if (!saving) onClose(); }}>
       {!selection && !error && <Feedback kind="loading">Loading the last selection…</Feedback>}
       {selection && (
         <form className="workspace-form" onSubmit={save}>
+          <p>Save your tasks and pages as they are now, so you can compare with them later.</p>
           <label>
-            Milestone name
+            Snapshot name
             <input ref={nameInput} required maxLength={100} value={name} disabled={saving}
               onChange={(event) => setName(event.target.value)} placeholder="Before checkout launch" />
           </label>
@@ -168,7 +169,7 @@ export function MilestoneDialog({ onClose, onSaved }: {
             )}
           </fieldset>
           <Button type="submit" variant="primary" disabled={saving || !name.trim() || !sources.length}>
-            {saving ? "Saving…" : "Save milestone"}
+            {saving ? "Saving…" : "Save snapshot"}
           </Button>
         </form>
       )}

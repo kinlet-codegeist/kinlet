@@ -298,6 +298,83 @@
   cursor: wait;
   opacity: 0.7;
 }
+.kx-history-body {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 2px;
+  min-width: 0;
+}
+.kx-history-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--kx-type-body);
+  overflow-wrap: anywhere;
+}
+.kx-history-who svg {
+  flex: none;
+  color: var(--blue);
+}
+.kx-agent-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kx-agent-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.kx-agent-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.kx-row-reason {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.kx-start-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  counter-reset: start-step;
+  list-style: none;
+}
+.kx-start-steps > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  counter-increment: start-step;
+}
+.kx-start-steps > li::before {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--text);
+  font-weight: 650;
+  content: counter(start-step);
+}
+.kx-start-steps > li > span {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.kx-start-example {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
 .kx-onboarding-intro {
   display: grid;
   gap: 14px;

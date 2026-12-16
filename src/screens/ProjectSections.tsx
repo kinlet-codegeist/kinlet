@@ -1,4 +1,5 @@
 import { guidedCheckout, type ExampleWorkKept } from "../data/guided-checkout";
+import { historyChangeText } from "../data/history-change";
 import { ExampleEdit } from "../components/ExampleEdit";
 import type { Failure } from "../domain/workspace-errors";
 import { CopyReference, ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
@@ -13,7 +14,7 @@ import {
   Layers3,
   SquareCheck,
 } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button, Dialog, PageTitle, ProviderIcon } from "../components/ui";
 import {
   ActionLink,
@@ -30,11 +31,12 @@ import {
   countLabel,
   recordLink,
 } from "../components/ProjectUI";
-import { codexInstructions, WorkspaceDecisionSearch, WorkspaceRetention } from "../components/WorkspaceWork";
+import { codexInstructions, WorkspaceRetention } from "../components/WorkspaceWork";
 import { JiraTaskPicker } from "../components/JiraReviewHome";
 import type {
   AgentTaskVersion,
   CheckpointSummary,
+  HistoryChange,
   PublicationStep,
   ReviewTemplate,
   Scope,
@@ -52,6 +54,8 @@ type WorkspaceSummary = {
   scope: Scope | null;
   checkpoints: CheckpointSummary[];
   latestAutomaticVersion?: CheckpointSummary;
+  /** Agents that picked up a request, newest first. Loaded on the Agents page. */
+  agents?: Array<{ name?: string; lastUsedAt: string }>;
   runs: Array<{ id: string; objective?: string; createdAt: string }>;
   proposals: Array<{
     id: string;
@@ -283,31 +287,58 @@ function historyKind(entry: CheckpointSummary) {
 }
 
 function historyRowTitle(entry: CheckpointSummary) {
-  if (entry.recordedAt) return "Automatic save";
+  if (entry.recordedAt) return "Whole project";
   if (!entry.automatic) return entry.name;
 
   const source = entry.activitySource;
   if (source?.kind === "jira") {
-    const task = source.taskKey ?? source.title;
-    return task ? task + " changed in Jira" : "Jira task version";
+    return [source.taskKey, source.title].filter(Boolean).join(" · ") || "Jira task";
   }
   if (source?.kind === "confluence")
-    return source.title ? source.title + " changed in Confluence" : "Confluence page version";
-  return "Saved change";
+    return source.title ?? "Confluence page";
+  return "Task or page";
 }
 
-function HistoryRow({ entry, at, compact }: {
+/**
+ * Load who made each change after the list is shown. History still works
+ * without names when Jira or Confluence can't answer.
+ */
+function useHistoryChanges(ids: string[]) {
+  const [changes, setChanges] = useState<Record<string, HistoryChange>>({});
+  const asked = useRef(new Set<string>());
+  const key = ids.join(",");
+  useEffect(() => {
+    const next = key.split(",").filter((id) => id && !asked.current.has(id));
+    for (let start = 0; start < next.length; start += 25) {
+      const batch = next.slice(start, start + 25);
+      batch.forEach((id) => asked.current.add(id));
+      workspaceRequest<{ changes: Record<string, HistoryChange> }>("historyChanges", { ids: batch }).then(
+        (result) => setChanges((current) => ({ ...current, ...result.changes })),
+        () => {},
+      );
+    }
+  }, [key]);
+  return changes;
+}
+
+function HistoryRow({ entry, at, compact, change }: {
   entry: CheckpointSummary;
   at: string;
   compact: boolean;
+  change?: HistoryChange;
 }) {
   const kind = historyKind(entry);
+  const changeText = kind === "version"
+    ? "Everything Kinlet had saved at this time"
+    : change && historyChangeText(change, entry.activitySource?.kind ?? "jira");
+  // Tracking can save a task long after its last change.
+  const earlier = change && Date.parse(at) - Date.parse(change.at) > 10 * 60_000;
   const title = historyRowTitle(entry);
   const Icon = kind === "version" ? Layers3
     : kind === "milestone" ? Flag
     : entry.activitySource?.kind === "jira" ? SquareCheck : FileText;
   const action = kind === "version" ? "View this version"
-    : kind === "change" ? "Compare" : "View milestone";
+    : kind === "change" ? "Compare" : "View snapshot";
   return (
     <ProjectRow
       className="kx-history-row"
@@ -317,6 +348,7 @@ function HistoryRow({ entry, at, compact }: {
       iconOnly
     >
       <span className="kx-timeline-icon"><Icon size={16} aria-hidden="true" /></span>
+      <div className="kx-history-body">
       <div className="kx-history-summary kx-overview-meta">
         {compact ? (
           <div className="kx-recent-title">
@@ -324,11 +356,21 @@ function HistoryRow({ entry, at, compact }: {
             <time dateTime={at}>{projectTime(at)}</time>
           </div>
         ) : <strong className="kx-row-title">{title}</strong>}
-        {kind === "version" && (
+        {(kind === "version" || (kind === "milestone" && !compact)) && (
           <span>{countLabel(entry.sourceCount, "task or page", "tasks and pages")}</span>
+        )}
+        {!compact && kind === "change" && (
+          <span>{entry.activitySource?.kind === "confluence" ? "Confluence page" : "Jira task"}</span>
         )}
         {!compact && <time dateTime={at}>{projectTime(at)}</time>}
         {!entry.finishedAt && <Status tone="warning">Save incomplete</Status>}
+      </div>
+      {changeText && (
+        <p className="kx-history-who">
+          {change?.kinlet?.fromAgent && <Bot size={14} aria-hidden="true" />}
+          <span>{changeText}{change && earlier && <> on {projectDay(change.at)}</>}</span>
+        </p>
+      )}
       </div>
     </ProjectRow>
   );
@@ -343,14 +385,13 @@ function HistoryView({
   compact?: boolean;
   scan?: string;
 }) {
-  const navigate = useNavigate();
   const [history, setHistory] = useState<HistoryPage>();
   const [error, setError] = useState<UiError | string>("");
   const [busy, setBusy] = useState("");
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
-  const [approvalReasons, setApprovalReasons] = useState(false);
   const [milestone, setMilestone] = useState(false);
+  const [savedMilestone, setSavedMilestone] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -395,6 +436,9 @@ function HistoryView({
     return secondAt.localeCompare(firstAt);
   });
   const entries = compact ? records?.slice(0, 5) : records;
+  const changes = useHistoryChanges(
+    (entries ?? []).filter((entry) => !entry.recordedAt).map(({ id }) => id),
+  );
   const groups = new Map<
     string,
     Array<{ entry: CheckpointSummary; at: string }>
@@ -410,48 +454,47 @@ function HistoryView({
     <>
       {!compact && <PageTitle
         title="History"
-        description="See how your tasks and pages changed over time."
+        description="Kinlet saves a copy of each task and page when it's new or changes. Open a copy to see what's different now."
         actions={workspace?.canManage ? (
-          <Button onClick={() => setMilestone(true)} aria-haspopup="dialog">Save milestone</Button>
-        ) : <span className="kx-meta">A project admin can save milestones.</span>}
+          <Button onClick={() => setMilestone(true)} aria-haspopup="dialog">Save snapshot</Button>
+        ) : <span className="kx-meta">A project admin can save snapshots.</span>}
       />}
       {milestone && workspace?.canManage && (
         <MilestoneDialog onClose={() => setMilestone(false)} onSaved={(saved) => {
           setMilestone(false);
-          navigate(recordLink("checkpoint", saved.id));
+          setSavedMilestone(saved.name);
+          setQuery("");
+          setFilter("milestone");
+          setRetry((value) => value + 1);
         }} />
       )}
+      {savedMilestone && (
+        <Feedback kind="success">
+          “{savedMilestone}” is saved. You'll find your snapshots in this list.{" "}
+          <Button size="small" onClick={() => { setSavedMilestone(""); setFilter("all"); }}>Show all history</Button>
+        </Feedback>
+      )}
       <Panel
-        title={compact ? "Recent changes" : undefined}
+        title={compact ? "Recently saved" : undefined}
         action={compact ? <Link className="text-link" to={routes.history}>View history</Link> : undefined}
       >
         {!compact && (
-          <WorkspaceDecisionSearch
-            onOpen={(id) => navigate(recordLink("publication", id))}
-            onBranch={async (id) => navigate(recordLink("branch", id))}
-            historySearch={{
-              query,
-              onQueryChange: setQuery,
-              approvalReasons,
-              onApprovalReasonsChange: setApprovalReasons,
-              showFilter: (
-                <label>
-                  Show
-                  <select
-                    aria-label="Show"
-                    disabled={approvalReasons}
-                    value={filter}
-                    onChange={(event) => setFilter(event.target.value)}
-                  >
-                    <option value="all">Everything</option>
-                    <option value="version">Automatic saves</option>
-                    <option value="change">Changes</option>
-                    <option value="milestone">Milestones</option>
-                  </select>
-                </label>
-              ),
-            }}
-          />
+          <div className="kx-filters">
+            <label>
+              Search history
+              <input type="search" placeholder="Find a task, page or snapshot" maxLength={200}
+                value={query} onChange={(event) => setQuery(event.target.value)} />
+            </label>
+            <label>
+              Show
+              <select aria-label="Show" value={filter} onChange={(event) => { setFilter(event.target.value); setSavedMilestone(""); }}>
+                <option value="all">Everything</option>
+                <option value="version">Whole project</option>
+                <option value="change">Single tasks and pages</option>
+                <option value="milestone">Snapshots</option>
+              </select>
+            </label>
+          </div>
         )}
         {error && (
           <Feedback kind="error">
@@ -462,40 +505,40 @@ function HistoryView({
           </Feedback>
         )}
         {!history && !error && (
-          <Feedback kind="loading">Loading recent changes…</Feedback>
+          <Feedback kind="loading">Loading saved versions…</Feedback>
         )}
-        {!approvalReasons && history && !entries?.length && (
+        {history && !entries?.length && (
           <Empty
             title={
-              compact ? "No recent project changes" : history.checkpoints.length
+              compact ? "Nothing saved recently" : history.checkpoints.length
                 ? "No matching entries on this page"
                 : "No saved changes yet"
             }
           >
             {!history.checkpoints.length
-              ? "While tracking is on, changes to your tasks and pages appear here."
-              : compact ? "Open History to see automatic saves."
+              ? "Kinlet saves your tasks and pages here when they're new or change."
+              : compact ? "Open History to see older versions."
               : "Adjust the filters or load older entries."}
           </Empty>
         )}
-        {!approvalReasons && !!groups.size && (
+        {!!groups.size && (
           <div className="kx-history-groups">
             {[...groups].map(([day, group]) => (
               <section key={day}>
                 <h3 className="kx-history-date">{day}</h3>
                 <ol className="kx-timeline">
                   {group.map(({ entry, at }) => (
-                    <HistoryRow key={entry.id} entry={entry} at={at} compact={compact} />
+                    <HistoryRow key={entry.id} entry={entry} at={at} compact={compact} change={changes[entry.id]} />
                   ))}
                 </ol>
               </section>
             ))}
           </div>
         )}
-        {!approvalReasons && !!history?.hidden && (
+        {!!history?.hidden && (
           <p className="kx-meta">{history.hidden} changes to tasks or pages you can't open are hidden.</p>
         )}
-        {!compact && !approvalReasons && history?.next && (
+        {!compact && history?.next && (
           <Button
             disabled={!!busy}
             onClick={() =>
@@ -579,6 +622,8 @@ type DecisionRow = {
   fromAgent?: boolean;
   to: string;
   action: string;
+  /** The approval reason, shown when a search matched it. */
+  reason?: string;
   statuses: Array<{ text: string; tone: "info" | "success" | "warning" }>;
 };
 
@@ -652,7 +697,7 @@ function RelativeProjectTime({ at }: { at: string }) {
 function DecisionList({ rows, label }: { rows: DecisionRow[]; label?: string }) {
   return (
     <ul className="kx-list" aria-label={label}>
-      {rows.map(({ id, name, at, fromAgent, to, action, statuses }) => (
+      {rows.map(({ id, name, at, fromAgent, to, action, reason, statuses }) => (
         <ProjectRow key={id} to={to} action={action} label={action + " " + name} iconOnly>
           <div className="kx-row-body">
             <strong className="kx-row-title">{name}</strong>
@@ -661,10 +706,36 @@ function DecisionList({ rows, label }: { rows: DecisionRow[]; label?: string }) 
               <RelativeProjectTime at={at} />
               {statuses.length > 0 && <Status tone={statuses.at(-1)!.tone}>{statuses.at(-1)!.text}</Status>}
             </p>
+            {reason && <p className="kx-row-reason">Approved because: “{reason}”</p>}
           </div>
         </ProjectRow>
       ))}
     </ul>
+  );
+}
+
+function StartHere() {
+  return (
+    <Panel title="Start here">
+      <ol className="kx-start-steps">
+        <li>
+          <span>Connect Codex or Claude Code to Kinlet. You only do this once.</span>
+          <ActionLink primary to={routes.agents + "&connect=1"}>Connect an agent</ActionLink>
+        </li>
+        <li>
+          <span>Ask it to suggest edits to your Jira tasks.</span>
+          <ActionLink to={routes.agents + "&task=new"}>Ask an agent</ActionLink>
+        </li>
+        <li>
+          <span>Come back here to review its edits. Nothing reaches Jira until you approve it.</span>
+        </li>
+      </ol>
+      <p className="kx-start-example">
+        Want to see how it works first?{" "}
+        <Link className="text-link" to="/jira?example=guided">Try the 2-minute example</Link> or{" "}
+        <Link className="text-link" to="/jira?view=practice">practice with real Jira tasks</Link>.
+      </p>
+    </Panel>
   );
 }
 
@@ -691,6 +762,36 @@ function NeedsYourDecision({
   );
 }
 
+/** Finds published edits whose approval reason contains the search text. */
+function useApprovalReasons(query: string) {
+  const [result, setResult] = useState<{ query: string; matches: Map<string, string>; error?: UiError | string }>();
+  useEffect(() => {
+    if (query.length < 2) return;
+    let active = true;
+    // Wait for a pause in typing so each word is one search.
+    const timer = window.setTimeout(() => {
+      workspaceRequest<{ hits: Array<{ publicationId: string; reason: string }> }>("searchApprovals", { query }).then(
+        ({ hits }) => {
+          if (active) setResult({ query, matches: new Map(hits.map((hit) => [hit.publicationId, hit.reason])) });
+        },
+        (reason) => {
+          if (active) setResult({ query, matches: new Map(), error: projectError(reason, "search approval reasons") });
+        },
+      );
+    }, 500);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+  const current = result?.query === query ? result : undefined;
+  return {
+    matches: current?.matches ?? new Map<string, string>(),
+    error: current?.error,
+    busy: query.length >= 2 && !current,
+  };
+}
+
 function ReviewList({
   workspace,
   attention,
@@ -703,6 +804,8 @@ function ReviewList({
   const [filter, setFilter] = useState("All");
   const [limit, setLimit] = useState(10);
   const tabId = useId();
+  const searchText = search.trim();
+  const reasons = useApprovalReasons(active === "published" ? searchText : "");
   const proposals = new Map(workspace.proposals.map((proposal) => [proposal.id, proposal]));
   const published: DecisionRow[] = workspace.publications.filter(({ steps }) =>
     steps?.length && steps.every((step) => step === "applied" || step === "already_present"),
@@ -720,11 +823,11 @@ function ReviewList({
   });
   const allRows = active === "review" ? attention.decisions : published;
   const rows = [...allRows].sort((a, b) => b.at.localeCompare(a.at)).filter((row) => {
-    if (!row.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())) return false;
+    if (!row.name.toLocaleLowerCase().includes(searchText.toLocaleLowerCase()) && !reasons.matches.has(row.id)) return false;
     if (filter === "All") return true;
     if (active === "published") return Date.now() - Date.parse(row.at) <= (filter === "Last 7 days" ? 7 : 30) * 86400000;
     return row.statuses.some(({ text }) => text === filter || (filter === "Ready for review" && text.endsWith("ready for review")));
-  });
+  }).map((row) => ({ ...row, reason: reasons.matches.get(row.id) }));
 
   return (
     <div className="kx-panel">
@@ -749,13 +852,15 @@ function ReviewList({
           </Button>
         ))}
       </div>
-      {allRows.length > 5 && <div className="kx-filters">
-        <label>Search reviews<input value={search} onChange={(e) => { setSearch(e.target.value); setLimit(10); }} /></label>
-        <label>Status<select value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(10); }}>
-          {(active === "review" ? ["All", "Ready for review", "On hold", "Ready to publish", "Changed in Jira"] : ["All", "Last 7 days", "Last 30 days"]).map((item) => <option key={item}>{item}</option>)}
+      {allRows.length > (active === "published" ? 0 : 5) && <div className="kx-filters">
+        <label>{active === "published" ? "Search by name or approval reason" : "Search reviews"}
+          <input type="search" maxLength={200} value={search} onChange={(e) => { setSearch(e.target.value); setLimit(10); }} /></label>
+        <label>{active === "published" ? "When" : "Status"}<select value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(10); }}>
+          {(active === "review" ? ["All", "Ready for review", "On hold", "Ready to publish", "Changed in Jira"] : ["All", "Last 7 days", "Last 30 days"]).map((item) => <option key={item} value={item}>{active === "published" && item === "All" ? "Any time" : item}</option>)}
         </select></label>
       </div>}
       <div id={tabId + "-results"} role="tabpanel" aria-labelledby={tabId + "-" + active} tabIndex={0}>
+        {reasons.error && <Feedback kind="error"><ErrorNotice error={reasons.error} /></Feedback>}
         {active === "review" && attention.failure ? (
           <Feedback kind="error">
             <span>{attention.failure.message}</span> <Button size="small" onClick={attention.refresh}>Try again</Button>{" "}
@@ -766,6 +871,8 @@ function ReviewList({
         ) : rows.length ? (
           <><DecisionList rows={rows.slice(0, limit)} />
           {rows.length > limit && <Button variant="ghost" onClick={() => setLimit((n) => n + 10)}>Show more</Button>}</>
+        ) : reasons.busy ? (
+          <Feedback kind="loading">Searching approval reasons…</Feedback>
         ) : allRows.length ? (
           <p className="kx-meta">No matching reviews.</p>
         ) : active === "published" ? (
@@ -1184,6 +1291,9 @@ function ProjectOverview({
     </Panel>
   );
 
+  const gettingStarted = !error && data && !tracking.error && status?.enabled &&
+    !attention.failure && attention.data &&
+    !data.proposals.length && !attention.decisions.length && !hasReviews;
   const loading = !hasReviews && !data?.proposals.length && !attention.decisions.length &&
     !status?.enabled && !error && !tracking.error && !attention.failure &&
     (!data || !status || !attention.data);
@@ -1243,7 +1353,7 @@ function ProjectOverview({
       <PageTitle title="Overview" description={
         <OverviewTracking tracking={tracking} canManage={canManage} />
       } />
-      <NeedsYourDecision attention={attention} />
+      {gettingStarted ? <StartHere /> : <NeedsYourDecision attention={attention} />}
       <div className="kx-columns kx-overview-columns">
         {error ? (
           <Panel title="So far">
@@ -1263,8 +1373,8 @@ function ProjectOverview({
         {status || tracking.error ? (
           <HistoryView compact scan={status?.lastSuccessfulSync} />
         ) : (
-          <Panel title="Recent changes">
-            <Feedback kind="loading">Loading recent changes…</Feedback>
+          <Panel title="Recently saved">
+            <Feedback kind="loading">Loading saved versions…</Feedback>
           </Panel>
         )}
       </div>
@@ -1336,6 +1446,17 @@ function ConnectedSection({
             <Button onClick={() => setDialog("connect")}>Connect an agent</Button></>}
         />
         {!tasks.length && <ConnectionPanel address={workspace.mcpAddress} inline />}
+        {(!!tasks.length || !!workspace.agents?.length) && <Panel title="Your agents">
+          {workspace.agents?.length ? <ul className="kx-agent-list">
+            {workspace.agents.map(({ name, lastUsedAt }) => (
+              <li key={name ?? ""}>
+                <span className="kx-timeline-icon"><Bot size={16} aria-hidden="true" /></span>
+                <strong>{name ?? "Unnamed agent"}</strong>
+                <span className="kx-meta"><span>Last used Kinlet <RelativeProjectTime at={lastUsedAt} /></span></span>
+              </li>
+            ))}
+          </ul> : <p className="kx-meta">Codex, Claude Code or another agent appears here the next time it picks up a request.</p>}
+        </Panel>}
         <Panel title="Requests">
           {tasks.length > 5 && <div className="kx-filters">
             <label>Search requests<input value={taskSearch} onChange={(e) => { setTaskSearch(e.target.value); setTaskLimit(5); }} /></label>

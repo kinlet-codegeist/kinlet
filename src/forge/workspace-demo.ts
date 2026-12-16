@@ -79,12 +79,22 @@ function marker(id: string, slot: "target" | "policy") {
   return "kinlet-demo-" + id + "-" + slot;
 }
 
-function titleFor(id: string, slot: "target" | "policy") {
-  return (
+function titleFor(demo: Demo, id: string, slot: "target" | "policy") {
+  if (slot === "target") return "Checkout test (Kinlet practice)";
+  // Confluence page titles must be unique within a space.
+  return demo.mode === "confluence"
+    ? "Checkout rules (Kinlet practice " + id.slice(0, 8) + ")"
+    : "Checkout rules (Kinlet practice)";
+}
+
+/** Practices started before titles were shortened keep their original names. */
+function knownTitles(demo: Demo, id: string, slot: "target" | "policy") {
+  return [
+    titleFor(demo, id, slot),
     "Kinlet demo " +
-    id +
-    (slot === "target" ? " · Checkout test" : " · Checkout policy")
-  );
+      id +
+      (slot === "target" ? " · Checkout test" : " · Checkout policy"),
+  ];
 }
 
 async function findCreated(
@@ -93,16 +103,20 @@ async function findCreated(
   id: string,
   slot: "target" | "policy",
 ): Promise<SourceRef | undefined> {
-  let matches: { id: string }[];
+  let matches: { id: string }[] = [];
+  const titles = knownTitles(demo, id, slot);
   const confluence = slot === "policy" && demo.mode === "confluence";
   if (confluence) {
     if (!demo.space) throw new UserFacingError("The demo space is unavailable.");
-    const response = await actor.client.requestConfluence(
-      route`/wiki/api/v2/pages?space-id=${demo.space}&title=${titleFor(id, slot)}&status=current&limit=2`,
-    );
-    if (!response.ok)
-      throw new UserFacingError("Could not verify the sample policy page.");
-    matches = (await response.json()).results;
+    for (const title of titles) {
+      const response = await actor.client.requestConfluence(
+        route`/wiki/api/v2/pages?space-id=${demo.space}&title=${title}&status=current&limit=2`,
+      );
+      if (!response.ok)
+        throw new UserFacingError("Could not verify the sample policy page.");
+      matches = (await response.json()).results;
+      if (matches.length) break;
+    }
   } else {
     const jql =
       "project = " + actor.project + ' AND labels = "' + marker(id, slot) + '"';
@@ -114,7 +128,7 @@ async function findCreated(
       throw new UserFacingError("Could not verify the sample Jira record.");
     matches = (await response.json()).issues.filter(
       (issue: { fields: { summary: string } }) =>
-        issue.fields.summary === titleFor(id, slot),
+        titles.includes(issue.fields.summary),
     );
   }
   if (matches.length > 1)
@@ -176,7 +190,7 @@ async function createRecord(
           payload({
             spaceId: demo.space,
             status: "current",
-            title: titleFor(id, slot),
+            title: titleFor(demo, id, slot),
             body: {
               representation: "atlas_doc_format",
               value: JSON.stringify(body),
@@ -187,7 +201,7 @@ async function createRecord(
           route`/rest/api/3/issue`,
           payload({
             fields: {
-              summary: titleFor(id, slot),
+              summary: titleFor(demo, id, slot),
               description: body,
               project: { id: actor.project },
               issuetype: { id: issueType },
@@ -309,7 +323,7 @@ command("workspace.changeCheckoutDemoPolicy", async (actor, input) => {
     throw new UserFacingError(
       "The sample policy was edited outside the demo. Start a new run.",
     );
-  if (source.title !== titleFor(id, "policy"))
+  if (!knownTitles(data, id, "policy").includes(source.title))
     throw new UserFacingError(
       "The sample policy was renamed. Start a separate sample run.",
     );

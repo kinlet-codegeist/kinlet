@@ -52,6 +52,18 @@ export type CheckpointSummary = Omit<
   };
 };
 
+/** Who made a saved change, read from Jira or Confluence on request. */
+export type HistoryChange = {
+  /** "saved" is a milestone or another copy someone made in Kinlet. */
+  action: "created" | "edited" | "saved";
+  at: string;
+  fields: string[];
+  you: boolean;
+  who?: string;
+  /** Present when the edit was approved and published in Kinlet. */
+  kinlet?: { fromAgent: boolean; agentName?: string };
+};
+
 export type AgentTaskVersion = CheckpointSummary & {
   readableSources: Array<Pick<SourceVersion, "source" | "key" | "title">>;
 };
@@ -317,6 +329,8 @@ export type WorkspaceRun = {
   sources?: SourceRef[];
   template?: ReviewTemplate;
   bitbucket?: BitbucketEvidence;
+  /** The name the agent gave when it picked up this request. */
+  agentName?: string;
 };
 export const sessionFormat = "kinlet.codex-session.v1";
 export const contextFormat = "kinlet.project-context.v1";

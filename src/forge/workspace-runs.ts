@@ -16,6 +16,7 @@ import {
   type WorkspaceProposal,
 } from "../domain/workspace";
 import { plainText } from "../platform/atlassian-text";
+import { recordAgentActivity } from "./agent-activity";
 import {
   authorizeProject,
   branchState,
@@ -486,16 +487,20 @@ export function toolReadContext(
   payload: Record<string, unknown> = {},
   context?: ToolContext,
 ) {
-  return fromTool(payload, context, (actor) =>
-    readContext(actor, {
+  return fromTool(payload, context, async (actor) => {
+    const result = await readContext(actor, {
       ...payload,
       offset: Number(payload.offset),
       source: payload.sourceKind && {
         kind: payload.sourceKind,
         id: payload.sourceId,
       },
-    }),
-  );
+    });
+    // Every request starts by reading its context without a source.
+    if (!payload.sourceKind)
+      await recordAgentActivity(actor.store, recordId(payload.runId), payload.agentName);
+    return result;
+  });
 }
 
 export function toolSaveDraft(

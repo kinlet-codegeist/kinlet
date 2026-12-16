@@ -70,6 +70,24 @@ const namedMilestone = {
   finishedAt: "2026-11-25T18:00:00Z",
   sourceCount: 2,
 };
+// One row for each way a change can be explained in History.
+const explained = [
+  { id: "by-agent", key: "NOVA-6", title: taskTitle, minutes: 5, change: { action: "edited", fields: ["description"], you: true, kinlet: { fromAgent: true, agentName: "Codex" } } },
+  { id: "by-person", key: "NOVA-6", title: taskTitle, minutes: 24, change: { action: "edited", fields: ["title", "priority"], you: false, who: "Ana Torres" } },
+  { id: "page-edit", title: policyTitle, minutes: 41, change: { action: "edited", fields: [], you: false, who: "Ana Torres" } },
+  { id: "no-name", key: "NOVA-8", title: "Check order emails", minutes: 55 },
+  { id: "created", key: "NOVA-9", title: "Check gift cards", minutes: 90, change: { action: "created", fields: [], you: false, who: "Ana Torres" } },
+  { id: "old-agent", key: "NOVA-9", title: "Check gift cards", minutes: 70, change: { action: "edited", fields: ["title"], you: false, who: "Ana Torres", kinlet: { fromAgent: true } } },
+  { id: "first-save", key: "NOVA-3", title: "Check refunds", minutes: 120, change: { action: "edited", fields: ["status"], you: false, who: "Ana Torres", at: "2026-11-03T16:00:00Z" } },
+].map(({ minutes, change, key, title, id }) => {
+  const savedAt = new Date(Date.parse(at) - minutes * 60_000).toISOString();
+  return {
+    change: change && { at: savedAt, ...change },
+    entry: { ...automatic, id, name: title, startedAt: savedAt, finishedAt: savedAt,
+      activitySource: { kind: key ? "jira" : "confluence", title, taskKey: key } },
+  };
+});
+const savedMilestones: Array<typeof namedMilestone> = [];
 const branch = {
   id: "nova-branch",
   name: "Nova checkout review",
@@ -298,6 +316,12 @@ export async function invoke(
         mcpAddress,
         scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
         checkpoints: isEmpty ? [] : [milestone, older, ...(payload.includeBranchVersions ? [repairCheckpoint] : [])],
+        ...(payload.includeAgentTasks && {
+          agents: fixture === "agents" || fixture === "overview-attention" ? [
+            { name: "Codex", lastUsedAt: new Date(Date.now() - 2 * 3600_000).toISOString() },
+            { name: "Claude Code", lastUsedAt: new Date(Date.now() - 26 * 3600_000).toISOString() },
+          ] : [],
+        }),
         ...(payload.includeAgentTasks && synced && foundTask && { latestAutomaticVersion: automatic }),
         branches: isEmpty ? [] : [branch, repairBranch],
         runs: isEmpty ? [] : [
@@ -436,20 +460,39 @@ export async function invoke(
     case "checkpointHistory":
       return {
         ...(fixture === "unreadable-history" && { hidden: 1 }),
-        checkpoints: fixture === "overview-attention"
+        checkpoints: [...savedMilestones, ...fixture === "who-changed" || fixture === "names-unavailable"
+          ? [{ ...milestone, recordedAt: new Date(at).toISOString() }, ...explained.map(({ entry }) => entry), older, namedMilestone]
+          : fixture === "overview-attention"
           ? [milestone, automatic, older, ...[1, 2, 3].map((n) => ({
               ...older,
               id: "milestone-" + n,
-              name: "Checkout milestone " + n,
+              name: "Checkout snapshot " + n,
               recordedAt: undefined,
               startedAt: "2026-11-0" + n + "T10:00:00Z",
               finishedAt: "2026-11-0" + n + "T10:00:00Z",
             }))]
-          : tracking && foundTask ? [milestone, automatic, older, namedMilestone] : [],
+          : tracking && foundTask ? [milestone, automatic, older, namedMilestone] : []],
         next: null,
       };
+    case "historyChanges":
+      if (fixture === "names-unavailable") throw new Error("Jira is unavailable");
+      return {
+        changes: Object.fromEntries([
+          { entry: automatic, change: { ...explained[0].change, at } },
+          ...savedMilestones.map((entry) => ({
+            entry, change: { action: "saved", at: entry.finishedAt, fields: [], you: true },
+          })),
+          { entry: namedMilestone, change: { action: "saved", at: namedMilestone.finishedAt, fields: [], you: true } },
+          ...[1, 2, 3].map((n) => ({
+            entry: { id: "milestone-" + n },
+            change: { action: "saved", at: "2026-11-0" + n + "T10:00:00Z", fields: [], you: false, who: "Ana Torres" },
+          })),
+          ...explained,
+        ].flatMap(({ entry, change }) =>
+          change && (payload.ids as string[]).includes(entry.id) ? [[entry.id, change]] : [])),
+      };
     case "checkpointSummary": {
-      const version = [milestone, automatic, automaticPage, older, namedMilestone]
+      const version = [milestone, automatic, automaticPage, older, namedMilestone, ...savedMilestones]
         .find(({ id }) => id === payload.checkpointId) ?? milestone;
       if (!payload.includeAgentSources) return version;
       const listed = version === automatic ? [task] : version === automaticPage ? [policy] : [task, policy];
@@ -470,11 +513,15 @@ export async function invoke(
       return { id: "prepared-draft", revision: 0 };
     case "searchApprovals":
       return {
-        hits: String(payload.query).includes("retry") ? [{
+        hits: [{
           publicationId: "receipt",
           title: "Checkout retry approval",
           reason: "Keep the payment retry check.",
-        }] : [],
+        }, {
+          publicationId: "closed-receipt",
+          title: "Completed catalog proposal",
+          reason: "Product signed off the new price rule.",
+        }].filter(({ reason }) => reason.toLowerCase().includes(String(payload.query).toLowerCase())),
       };
     case "coverage":
       return {
@@ -522,7 +569,11 @@ export async function invoke(
     case "saveScope":
       return { revision: Number(payload.revision) + 1 };
     case "capture":
-      return { ...namedMilestone, name: payload.name };
+      savedMilestones.unshift({
+        ...namedMilestone, id: "saved-milestone-" + (savedMilestones.length + 1), name: String(payload.name),
+        startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(),
+      });
+      return savedMilestones[0];
     case "discover":
       return {
         issues: [

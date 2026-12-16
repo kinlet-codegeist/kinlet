@@ -30,6 +30,7 @@ import {
   type SourceRef,
   type SourceVersion,
 } from "../domain/workspace";
+import { listAgentActivity } from "./agent-activity";
 import {
   migrateWorkspace,
   projectStore,
@@ -125,7 +126,7 @@ export async function required<T>(
   return row;
 }
 
-function observationId(checkpoint: string, source: SourceRef) {
+export function observationId(checkpoint: string, source: SourceRef) {
   return checkpoint + ":" + sourceKey(source);
 }
 
@@ -148,7 +149,7 @@ export async function forEachBatch<T>(
   }
 }
 
-function automaticCapture(checkpoint: Checkpoint) {
+export function automaticCapture(checkpoint: Checkpoint) {
   return (
     checkpoint.sources.length === 1 &&
     /^Automatic (Jira|Confluence) capture$/.test(checkpoint.name)
@@ -497,6 +498,7 @@ command("workspace.load", async (actor, payload) => {
   const appId = getAppContext().appAri?.appId;
   return {
     canManage: actor.canManage,
+    ...(includeAgentTasks && { agents: await listAgentActivity(store) }),
     ...(validRecordId(appId) && { mcpAddress: "https://mcp.atlassian.com/forge/" + appId }),
     workKept: { reviewed: reviewed.size, published: published.size, fixed: fixed.size },
     scope: scope
@@ -618,7 +620,7 @@ export async function saveProjectCheckpoint(
   const id = recordId(payload.requestId);
   const name = requireName(payload.name);
   if (/^Automatic (Jira|Confluence) capture$/i.test(name))
-    throw new UserFacingError("Choose a different name for this milestone.");
+    throw new UserFacingError("Choose a different name for this snapshot.");
   return saveCheckpoint(
     actor,
     id,
@@ -694,7 +696,7 @@ command("workspace.capture", async (actor, payload) => {
   requireAdmin(actor);
   const { data: scope } = await required<Scope>(actor.store, "scope", scopeId);
   if (scope.revision !== payload.scopeRevision)
-    throw new UserFacingError("The milestone selection changed. Close and reopen this dialog before saving.");
+    throw new UserFacingError("The snapshot selection changed. Close and reopen this dialog before saving.");
   return saveProjectCheckpoint(actor, payload, scope.sources);
 });
 

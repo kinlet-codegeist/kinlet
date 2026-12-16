@@ -141,6 +141,11 @@ modules:
           type: string
           required: false
           description: Use checkpoint to read the saved wording for a citation.
+        agentName:
+          title: Agent name
+          type: string
+          required: false
+          description: The name of the agent or app making this call, such as Codex or Claude Code. Kinlet shows it to the project team.
     - key: kinlet-save-project-draft
       name: Save a Kinlet project draft
       function: project-draft-save
