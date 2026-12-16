@@ -773,8 +773,8 @@ function ReviewList({
         ) : workspace.proposals.length ? (
           <p className="kx-meta">No proposals waiting in recent reviews.</p>
         ) : (
-          <Empty title="No proposals yet." action={<ActionLink primary to={routes.agents + "&task=new"}>New agent task</ActionLink>}>
-            Give an agent a task to get a proposal.
+          <Empty title="No proposals yet." action={<ActionLink primary to={routes.agents + "&task=new"}>Ask an agent</ActionLink>}>
+            Ask an agent to suggest edits to your Jira tasks.
           </Empty>
         )}
       </div>
@@ -989,7 +989,7 @@ function NewAgentTask({
         setClipboardTask(request.taskId);
       }
     } catch (reason) {
-      setError(projectError(reason, "prepare this agent task"));
+      setError(projectError(reason, "prepare this request"));
     } finally {
       setBusy(false);
     }
@@ -1036,14 +1036,14 @@ function NewAgentTask({
           ) : <p className="kx-meta">The last successful check is unavailable.</p>)}
           {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
           <Button type="submit" variant="primary" disabled={busy || !objective.trim()}
-            disabledReason={busy ? undefined : "Describe the task."}>
+            disabledReason={busy ? undefined : "Describe what the agent should do."}>
             {busy ? "Preparing…" : "Copy agent instructions"}
           </Button>
           {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
           {clipboardTask && (
             <Feedback kind="error">
               Couldn’t copy the instructions.{" "}
-              <Link className="text-link" to={recordLink("session", clipboardTask)}>Open the agent task</Link>{" "}
+              <Link className="text-link" to={recordLink("session", clipboardTask)}>Open the request</Link>{" "}
               to copy them.
             </Feedback>
           )}
@@ -1065,19 +1065,24 @@ function NewAgentTask({
           <Empty
             title={foundSources || tracking.status.syncFailure
               ? "No saved tasks or pages yet"
-              : "This project has no tasks yet"}
-            action={workspace.canManage ? (
-              <Button variant="primary" disabled={tracking.busy}
-                onClick={() => void tracking.act("retryTracking").then(onPrepared)}>
-                {tracking.busy ? "Checking…" : "Check for changes"}
-              </Button>
-            ) : (
-              <Button disabled={tracking.busy} onClick={() => void tracking.act().then(onPrepared)}>Check again</Button>
-            )}
+              : "Your Jira project is empty"}
+            action={<div className="kx-actions">
+              {workspace.canManage ? (
+                <Button variant="primary" disabled={tracking.busy}
+                  onClick={() => void tracking.act("retryTracking").then(onPrepared)}>
+                  {tracking.busy ? "Checking…" : "Check Jira again"}
+                </Button>
+              ) : (
+                <Button disabled={tracking.busy} onClick={() => void tracking.act().then(onPrepared)}>Check again</Button>
+              )}
+              {!foundSources && !tracking.status.syncFailure && (
+                <ActionLink to="/jira?view=practice">Practice with real Jira tasks</ActionLink>
+              )}
+            </div>}
           >
             {foundSources || tracking.status.syncFailure
               ? "An agent needs at least one saved task or page to work from."
-              : "Create a task in Jira for the agent to work on, then check again here."}
+              : "Agents suggest edits to tasks you already have in Jira. Add one there and check again, or start with the practice, which adds two for you."}
           </Empty>
           {lastSync && <p className="kx-meta"><span>Last checked <RelativeProjectTime at={lastSync} />.</span></p>}
         </>
@@ -1320,39 +1325,39 @@ function ConnectedSection({
       return { run, status: proposal?.done ? "Done" : proposal ? "Proposal ready" : "Waiting for agent" };
     }).sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt));
     const filtered = tasks.filter(({ run, status }) =>
-      (run.objective ?? "Agent task unavailable").toLocaleLowerCase().includes(taskSearch.toLocaleLowerCase()) &&
+      (run.objective ?? "Request unavailable").toLocaleLowerCase().includes(taskSearch.toLocaleLowerCase()) &&
       (taskFilter === "All" || status === taskFilter),
     );
     return (
       <>
         <PageTitle title="Agents"
-          description={<>Give an agent a task. Its edits wait for you in <Link to={routes.reviews}>Reviews</Link>.</>}
-          actions={<><Button variant="primary" onClick={() => setDialog("task")}>New agent task</Button>
+          description={<>Ask an agent to suggest edits to your Jira tasks. They wait for you in <Link to={routes.reviews}>Reviews</Link>.</>}
+          actions={<><Button variant="primary" onClick={() => setDialog("task")}>Ask an agent</Button>
             <Button onClick={() => setDialog("connect")}>Connect an agent</Button></>}
         />
         {!tasks.length && <ConnectionPanel address={workspace.mcpAddress} inline />}
-        <Panel title="Agent tasks">
+        <Panel title="Requests">
           {tasks.length > 5 && <div className="kx-filters">
-            <label>Search tasks<input value={taskSearch} onChange={(e) => { setTaskSearch(e.target.value); setTaskLimit(5); }} /></label>
+            <label>Search requests<input value={taskSearch} onChange={(e) => { setTaskSearch(e.target.value); setTaskLimit(5); }} /></label>
             <label>Status<select value={taskFilter} onChange={(e) => { setTaskFilter(e.target.value); setTaskLimit(5); }}>
               {["All", "Waiting for agent", "Proposal ready", "Done"].map((item) => <option key={item}>{item}</option>)}
             </select></label>
           </div>}
           {filtered.length ? <ul className="kx-list">
             {filtered.slice(0, taskLimit).map(({ run, status }) => (
-              <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open task" iconOnly>
+              <ProjectRow key={run.id} to={recordLink("session", run.id)} action="Open request" iconOnly>
                 <div className="kx-row-body">
-                  <strong className="kx-row-title kx-task-title">{run.objective ?? "Agent task unavailable"}</strong>
+                  <strong className="kx-row-title kx-task-title">{run.objective ?? "Request unavailable"}</strong>
                   <p className="kx-overview-meta"><RelativeProjectTime at={run.createdAt} />
                     <Status tone={status === "Done" ? "success" : status === "Proposal ready" ? "info" : "neutral"}>{status}</Status>
                   </p>
                 </div>
               </ProjectRow>
             ))}
-          </ul> : <p className="kx-meta">{tasks.length ? "No matching tasks." : "No agent tasks yet."}</p>}
+          </ul> : <p className="kx-meta">{tasks.length ? "No matching requests." : "No requests yet."}</p>}
           {filtered.length > taskLimit && <Button variant="ghost" onClick={() => setTaskLimit((n) => n + 5)}>Show more</Button>}
         </Panel>
-        {dialog === "task" && <Dialog title={params.has("version") ? "Give this version to an agent" : "New agent task"} onClose={closeDialog}>
+        {dialog === "task" && <Dialog title={params.has("version") ? "Give this version to an agent" : "Ask an agent"} onClose={closeDialog}>
           <NewAgentTask key={params.get("version") ?? "new"} workspace={workspace} onPrepared={retry} onClose={closeDialog} />
         </Dialog>}
         {dialog === "connect" && <Dialog title="Connect an agent" onClose={closeDialog}>

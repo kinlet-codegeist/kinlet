@@ -85,7 +85,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
 
-test("History filters uniform rows, compares versions, and prepares an agent task from a project version", async ({ page }) => {
+test("History filters uniform rows, compares versions, and prepares an agent request from a project version", async ({ page }) => {
   await page.goto(forge + "/#/jira?view=history");
   const content = page.locator("#kinlet-content");
   const rows = content.locator(".kx-history-row");
@@ -168,8 +168,8 @@ for (const handoff of [
     await page.keyboard.insertText("Check the checkout requirements.");
     await expect(objective).toHaveValue("Check the checkout requirements.");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "New agent task" }).click();
-    await expect(page.getByRole("dialog", { name: "New agent task" }).getByRole("textbox")).toHaveValue("");
+    await page.getByRole("button", { name: "Ask an agent" }).click();
+    await expect(page.getByRole("dialog", { name: "Ask an agent" }).getByRole("textbox")).toHaveValue("");
   });
 }
 
@@ -394,12 +394,13 @@ test("a new project explains that an agent needs a task, then finds it", async (
 
   await page.evaluate(() => { location.hash = "/jira?view=agents&task=new"; });
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("This project has no tasks yet")).toBeVisible();
-  await expect(dialog.getByText("Create a task in Jira for the agent to work on, then check again here.")).toBeVisible();
-  const check = dialog.getByRole("button", { name: "Check for changes" });
+  await expect(dialog.getByText("Your Jira project is empty")).toBeVisible();
+  await expect(dialog.getByText("Agents suggest edits to tasks you already have in Jira. Add one there and check again, or start with the practice, which adds two for you.")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Practice with real Jira tasks" })).toHaveAttribute("href", "#/jira?view=practice");
+  const check = dialog.getByRole("button", { name: "Check Jira again" });
   await check.click();
   await expect(check).toBeEnabled();
-  await expect(dialog.getByText("This project has no tasks yet")).toBeVisible();
+  await expect(dialog.getByText("Your Jira project is empty")).toBeVisible();
   await check.click();
   await expect(dialog.getByLabel("What should the agent do?")).toBeVisible();
   expect((await calls(page)).filter(({ action }) => action === "retryTracking")).toHaveLength(2);
@@ -847,7 +848,7 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   const agents = "#/jira?view=agents";
   const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.goto(forge + "/?fixture=agents&env=production" + agents);
-  await expect(page.locator(".page-title")).toContainText("Give an agent a task. Its edits wait for you in Reviews.");
+  await expect(page.locator(".page-title")).toContainText("Ask an agent to suggest edits to your Jira tasks. They wait for you in Reviews.");
   await expect(page.locator(".page-title").getByRole("link", { name: "Reviews" })).toHaveAttribute("href", /view=project-reviews/);
   await page.getByRole("button", { name: "Connect an agent" }).click();
   await expect(page.getByText("Ask Rovo: “What changed since we reviewed NOVA-42?”")).toBeVisible();
@@ -863,7 +864,7 @@ test("Agents copies the installed endpoint and prepares one version, draft and t
   await expect(page.getByRole("link", { name: /Review Nova checkout against the saved payment requirements.*Proposal ready/ })).toHaveAttribute("href", /record=session&id=nova-run$/);
 
   await page.getByRole("button", { name: "Close dialog" }).click();
-  await page.getByRole("button", { name: "New agent task" }).click();
+  await page.getByRole("button", { name: "Ask an agent" }).click();
   const copyInstructions = page.getByRole("button", { name: "Copy agent instructions" });
   await expect(copyInstructions).toBeDisabled();
   const objective = "Draft acceptance checks for payment retry.";
@@ -924,7 +925,7 @@ test("Reviews separates open decisions from verified publications", async ({ pag
 
   await page.goto(forge + "/?fixture=empty#/jira?view=project-reviews");
   await expect(content.getByText("No proposals yet.", { exact: true })).toBeVisible();
-  await expect(content.getByRole("link", { name: "New agent task" })).toHaveAttribute("href", /view=agents&task=new$/);
+  await expect(content.getByRole("link", { name: "Ask an agent" })).toHaveAttribute("href", /view=agents&task=new$/);
 });
 
 test("saved draft links still work and Settings and Help follow the judge layout", async ({ page }) => {
@@ -1176,8 +1177,8 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=history", ready: "Changes across the project", compare: true },
     { url: "#/jira?view=workspace&record=checkpoint&id=recorded-nova", ready: /Automatic save ·/ },
     { url: "#/jira?view=workspace&record=branch&id=nova-branch", ready: /View draft saved/, drafts: true },
-    { url: "#/jira?view=agents", ready: "Agent tasks" },
-    { url: "#/jira?view=agents&task=new", ready: "New agent task" },
+    { url: "#/jira?view=agents", ready: "Requests" },
+    { url: "#/jira?view=agents&task=new", ready: "Ask an agent" },
     { url: "#/jira?view=workspace&record=session&id=nova-run", ready: "Copy agent instructions", advanced: true },
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
     { url: proposal, ready: "1 on hold" },
@@ -1218,7 +1219,7 @@ test("judge-path screens keep implementation details out of visible copy", async
         await expect(content.getByRole("button", { name: "Create another draft from this version" })).toBeVisible();
       }
       if (screen.advanced) {
-        await content.locator('summary[aria-label="More agent task actions"]').click();
+        await content.locator('summary[aria-label="More request actions"]').click();
         await expect(content.getByRole("button", { name: "Copy reference" })).toBeVisible();
         expect(await content.innerText()).not.toMatch(/\b(10205|nova-run)\b/);
       }
@@ -1261,11 +1262,11 @@ test("unexpected workspace failures show a safe message, copy a reference and al
   }
 });
 
-test("the agent task reference copies both identifiers", async ({ page, context }) => {
+test("the agent request reference copies both identifiers", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: forge });
   await page.goto(forge + "/#/jira?view=workspace&record=session&id=nova-run");
   await expect(page.getByRole("button", { name: "Copy reference" })).toBeHidden();
-  await page.locator('summary[aria-label="More agent task actions"]').click();
+  await page.locator('summary[aria-label="More request actions"]').click();
   await page.getByRole("button", { name: "Copy reference" }).click();
   await expect(page.getByText("Reference copied.", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("projectId: 10205\nrunId: nova-run");
@@ -1346,25 +1347,25 @@ test("project detail routes put one Back link before the page heading", async ({
   }
 });
 
-test("agent tasks show five newest and expand on request", async ({ page }) => {
+test("agent requests show five newest and expand on request", async ({ page }) => {
   await page.goto(forge + "/?fixture=many-agents#/jira?view=agents");
-  const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Agent tasks" }) });
+  const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Requests" }) });
   const rows = panel.getByRole("listitem");
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText("Task 5");
   await expect(rows.first().locator(".kx-task-title")).toHaveCSS("-webkit-line-clamp", "2");
   await panel.getByRole("button", { name: "Show more" }).click();
   await expect(rows).toHaveCount(7);
-  await panel.getByLabel("Search tasks").fill("Task 2");
+  await panel.getByLabel("Search requests").fill("Task 2");
   await expect(rows).toHaveCount(1);
 });
 
-test("agent task shows the last check and offers a stale tracking refresh", async ({ page }) => {
+test("agent request shows the last check and offers a stale tracking refresh", async ({ page }) => {
   await page.goto(forge + "/?fixture=fresh-agents#/jira?view=agents");
-  await page.getByRole("button", { name: "New agent task" }).click();
+  await page.getByRole("button", { name: "Ask an agent" }).click();
   await expect(page.getByText(/Uses your tasks and pages as of the last check/)).toBeVisible();
   await page.goto(forge + "/?fixture=agents#/jira?view=agents");
-  await page.getByRole("button", { name: "New agent task" }).click();
+  await page.getByRole("button", { name: "Ask an agent" }).click();
   await expect(page.getByText(/Tracking hasn.t checked since/)).toBeVisible();
   await page.getByRole("button", { name: "Check for changes" }).click();
   await expect.poll(async () => (await calls(page)).filter(({ action }) => action === "retryTracking").length).toBe(1);
@@ -1372,9 +1373,9 @@ test("agent task shows the last check and offers a stale tracking refresh", asyn
 
 test("agent dialogs close with escape and return focus", async ({ page }) => {
   await page.goto(forge + "/?fixture=agents#/jira?view=agents");
-  const newTask = page.getByRole("button", { name: "New agent task" });
+  const newTask = page.getByRole("button", { name: "Ask an agent" });
   await newTask.click();
-  const dialog = page.getByRole("dialog", { name: "New agent task" });
+  const dialog = page.getByRole("dialog", { name: "Ask an agent" });
   await expect(dialog.getByLabel("What should the agent do?")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

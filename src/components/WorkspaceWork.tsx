@@ -1420,7 +1420,7 @@ export function WorkspaceSession({ id }: { id: string }) {
   useEffect(() => {
     setBusy(true);
     load()
-      .catch((err) => setError(projectError(err, "open this agent task")))
+      .catch((err) => setError(projectError(err, "open this request")))
       .finally(() => setBusy(false));
   }, [id]);
   async function perform(work: () => Promise<void>) {
@@ -1430,7 +1430,7 @@ export function WorkspaceSession({ id }: { id: string }) {
     try {
       await work();
     } catch (err) {
-      setError(projectError(err, "update this agent task"));
+      setError(projectError(err, "update this request"));
     } finally {
       setBusy(false);
     }
@@ -1439,9 +1439,9 @@ export function WorkspaceSession({ id }: { id: string }) {
   return (
     <section className="card padded-card workspace-card">
       <div className="kx-panel-header">
-        <h2>{detail?.run.objective ?? "Agent task"}</h2>
+        <h2>{detail?.run.objective ?? "Agent request"}</h2>
         {detail?.visible && (
-          <MoreActions label="More agent task actions">
+          <MoreActions label="More request actions">
             <CopyReference reference={"projectId: " + runtime.projectId + "\nrunId: " + id} />
             {detail.own && (
               <>
@@ -1530,7 +1530,7 @@ export function WorkspaceSession({ id }: { id: string }) {
                       !Array.isArray(value.events)
                     )
                       throw new Error(
-                        "Choose a Kinlet session file for this task.",
+                        "Choose a Kinlet session file for this request.",
                       );
                     if (
                       !value.events.every(
@@ -1593,7 +1593,7 @@ export function WorkspaceSession({ id }: { id: string }) {
       {busy && <p role="status">Reading session…</p>}
       {detail && !detail.visible && (
         <p>
-          This account can see the task reference. Access to its tasks and pages is required to
+          This account can see the request. Access to its tasks and pages is required to
           view the session.
         </p>
       )}
@@ -1713,7 +1713,7 @@ export function WorkspaceSession({ id }: { id: string }) {
             {session ? "Preview before sharing" : "Shared session events"}
           </h3>
           <p className="muted">
-            File and tool events show what the agent reported during the task.
+            File and tool events show what the agent reported while it worked.
           </p>
           <ol>
             {visibleEvents.map((item, i) => (
@@ -1775,7 +1775,7 @@ export function AgentInstructions({
   const text = codexInstructions(runId, objective);
   return (
     <div className="kx-callout kx-agent-handoff">
-      <h3>Give this task to your agent</h3>
+      <h3>Give this to your agent</h3>
       <p>Paste these instructions into Codex or Claude Code. Its proposal appears in Reviews.</p>
       <div className="kx-actions">
         <Button
@@ -1862,7 +1862,7 @@ export function WorkspaceRetention({ canManage = true }: { canManage?: boolean }
     <div className="kx-setting-row">
       <div>
         <strong id={labelId}>Keep attached agent sessions</strong>
-        <p>Sessions attached to agent tasks are hidden after this.</p>
+        <p>Sessions attached to agent requests are hidden after this.</p>
       </div>
       <div className="kx-setting-control">
         {canManage && policy ? (

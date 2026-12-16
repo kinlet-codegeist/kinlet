@@ -204,7 +204,7 @@ export function LiveWorkspace({
   if (deepLink?.kind === "session" && deepLink.id) {
     return (
       <>
-        <PageTitle title="Agent task" />
+        <PageTitle title="Agent request" />
         <WorkspaceSession id={deepLink.id} />
       </>
     );
@@ -376,7 +376,7 @@ export function LiveWorkspace({
           workspace.runs.length > 0 ||
           workspace.publications.length > 0) && (
           <section className="card padded-card workspace-card">
-            <h2>Reviews and agent tasks</h2>
+            <h2>Reviews and agent requests</h2>
             <ul className="workspace-records">
               {workspace.proposals.map((entry) => (
                 <li key={entry.id}>
@@ -1204,7 +1204,7 @@ function BranchEditor({
       }
       await onOpen(kind, result.id);
     } catch (err) {
-      setError(projectError(err, kind === "session" ? "prepare the agent task" : "submit the proposal"));
+      setError(projectError(err, kind === "session" ? "prepare the agent request" : "submit the proposal"));
     } finally {
       setBusy(false);
     }
@@ -1215,7 +1215,7 @@ function BranchEditor({
             className="workspace-form"
             onSubmit={(event) => void openWork(event, "session")}
           >
-            <h2>{repair ? "Prepare a repair task" : "Prepare an agent task"}</h2>
+            <h2>{repair ? "Prepare a repair request" : "Prepare an agent request"}</h2>
             {coverage && (
               <details className="kx-disclosure">
                 <summary>
@@ -1305,7 +1305,7 @@ function BranchEditor({
               type="submit"
               variant="primary"
               disabled={busy || !taskObjective.trim()}
-              disabledReason={!busy ? "Describe the task." : undefined}
+              disabledReason={!busy ? "Describe what the agent should do." : undefined}
             >
               {busy ? "Preparing…" : "Copy agent instructions"}
             </Button>
@@ -1341,7 +1341,7 @@ function BranchEditor({
             <ArrowLeft size={16} aria-hidden="true" /> Back to fix
           </Link>
         )}
-        <PageTitle title="Prepare an agent task" />
+        <PageTitle title="Prepare an agent request" />
         <section className="card padded-card workspace-card">
           {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}
           {agentForm}
@@ -1424,7 +1424,7 @@ function BranchEditor({
                 setAgentMode(true);
               }}
             >
-              Prepare agent task
+              Prepare agent request
             </button>
           </div>
         )}

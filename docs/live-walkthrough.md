@@ -36,7 +36,7 @@ The steps use the task key **SHOP-1**. Replace it with your own.
 
 ## 2. Ask the agent for two edits
 
-1. Open **Agents → New agent task**.
+1. Open **Agents → Ask an agent**.
 2. Under **What should the agent do?**, paste this request with your task key:
 
    ```text
