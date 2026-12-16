@@ -320,6 +320,14 @@ app:
       required: false
   runtime:
     name: nodejs24.x
+  rovo:
+    tag: kinlet
+    description: Checks agents' Jira and Confluence edits against project requirements before a person approves them.
+    keywords:
+      - requirements
+      - jira-edits
+      - review
+      - approval
 environment:
   variables:
     - key: KINLET_PROJECT_TAB
