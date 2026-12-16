@@ -472,9 +472,10 @@ function HistoryView({
                 : "No saved changes yet"
             }
           >
-            {compact ? "Open History to see automatic saves." : history.checkpoints.length
-              ? "Adjust the filters or load older entries."
-              : "New Jira and Confluence versions will appear here after tracking starts."}
+            {!history.checkpoints.length
+              ? "While tracking is on, changes to your tasks and pages appear here."
+              : compact ? "Open History to see automatic saves."
+              : "Adjust the filters or load older entries."}
           </Empty>
         )}
         {!approvalReasons && !!groups.size && (
@@ -934,6 +935,8 @@ function NewAgentTask({
   }, [selectedVersion]);
 
   const lastSync = tracking.status?.lastSuccessfulSync;
+  const found = tracking.status?.lastSyncCounts;
+  const foundSources = !found || found.issues + found.pages + found.additional > 0;
   useEffect(() => {
     if (!selectedId && !version && lastSync) onPrepared();
   }, [lastSync, selectedId]);
@@ -1029,7 +1032,7 @@ function NewAgentTask({
                 <Button disabled={tracking.busy || !workspace.canManage} onClick={() => void tracking.act("retryTracking").then(onPrepared)}>Check for changes</Button>
                 {!workspace.canManage && <span className="kx-meta">A project admin can check for changes.</span>}
               </div>
-            ) : <p className="kx-meta">Uses your tasks and pages as of the last check, <RelativeProjectTime at={lastSync} />.</p>
+            ) : <p className="kx-meta"><span>Uses your tasks and pages as of the last check, <RelativeProjectTime at={lastSync} />.</span></p>
           ) : <p className="kx-meta">The last successful check is unavailable.</p>)}
           {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
           <Button type="submit" variant="primary" disabled={busy || !objective.trim()}
@@ -1053,9 +1056,31 @@ function NewAgentTask({
       ) : !tracking.status || tracking.initial ? (
         <Feedback kind="loading">{tracking.initial ? "Saving the first versions…" : "Checking tracking status…"}</Feedback>
       ) : tracking.status.enabled ? (
-        <Empty title="No saved tasks or pages yet" action={
-          <Button onClick={() => void tracking.act().then(onPrepared)}>Check again</Button>
-        }>Kinlet needs a saved version to prepare this task.</Empty>
+        <>
+          {tracking.status.syncFailure && (
+            <Feedback kind="error">
+              <ErrorNotice error={failureNotice(tracking.status.syncFailure, "sync this project")} />
+            </Feedback>
+          )}
+          <Empty
+            title={foundSources || tracking.status.syncFailure
+              ? "No saved tasks or pages yet"
+              : "This project has no tasks yet"}
+            action={workspace.canManage ? (
+              <Button variant="primary" disabled={tracking.busy}
+                onClick={() => void tracking.act("retryTracking").then(onPrepared)}>
+                {tracking.busy ? "Checking…" : "Check for changes"}
+              </Button>
+            ) : (
+              <Button disabled={tracking.busy} onClick={() => void tracking.act().then(onPrepared)}>Check again</Button>
+            )}
+          >
+            {foundSources || tracking.status.syncFailure
+              ? "An agent needs at least one saved task or page to work from."
+              : "Create a task in Jira for the agent to work on, then check again here."}
+          </Empty>
+          {lastSync && <p className="kx-meta"><span>Last checked <RelativeProjectTime at={lastSync} />.</span></p>}
+        </>
       ) : workspace.canManage ? (
         <Empty title="Turn on tracking so Kinlet can save your tasks and pages first" action={
           <Button variant="primary" disabled={tracking.busy} onClick={() => void tracking.act("enableTracking").then(onPrepared)}>
@@ -1117,7 +1142,7 @@ function TrackingSummary({ status, initial, settingsLink = false }: {
   return (
     <p className="kx-overview-meta kx-overview-tracking" aria-live="polite">
       <span>{!status ? "Checking tracking status…" : initial ? syncing : !status.enabled
-        ? "Tracking off" : status.syncFailure ? "Tracking needs attention" : counts
+        ? "Tracking off" : status.syncFailure ? "Tracking needs attention" : counts && counts.issues + pageCount
         ? "Tracking " + countLabel(counts.issues, "Jira task") +
           (pageCount ? " and " + countLabel(pageCount, "Confluence page") : "")
         : "Tracking on"}</span>

@@ -385,6 +385,26 @@ test("different quotes from one page share one comparison per review", async ({ 
   expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
 });
 
+test("a new project explains that an agent needs a task, then finds it", async ({ page }) => {
+  await page.goto(forge + "/?fixture=empty-project#/jira");
+  const content = page.locator("#kinlet-content");
+  await expect(content.locator(".kx-overview-tracking")).toContainText("Tracking on");
+  await expect(content.getByText("0 Jira tasks", { exact: false })).toHaveCount(0);
+  await expect(content.getByText("While tracking is on, changes to your tasks and pages appear here.")).toBeVisible();
+
+  await page.evaluate(() => { location.hash = "/jira?view=agents&task=new"; });
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("This project has no tasks yet")).toBeVisible();
+  await expect(dialog.getByText("Create a task in Jira for the agent to work on, then check again here.")).toBeVisible();
+  const check = dialog.getByRole("button", { name: "Check for changes" });
+  await check.click();
+  await expect(check).toBeEnabled();
+  await expect(dialog.getByText("This project has no tasks yet")).toBeVisible();
+  await check.click();
+  await expect(dialog.getByLabel("What should the agent do?")).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "retryTracking")).toHaveLength(2);
+});
+
 test("an edit without a quoted requirement asks the reviewer to check it", async ({ page }) => {
   await page.goto(forge + "/?fixture=no-quote" + proposal);
   const note = page.getByText("No requirement quoted. Check this edit yourself.");

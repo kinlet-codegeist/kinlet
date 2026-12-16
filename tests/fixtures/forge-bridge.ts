@@ -14,7 +14,8 @@ const mcpAddress = "https://mcp.atlassian.com/forge/" + (
     ? "8b985948-8740-4b43-8bc1-ab1da77f5516"
     : "be0aae42-c487-4b41-8222-0aafe4a29339"
 );
-const isEmpty = fixture === "empty" || fixture === "member";
+const isNewProject = fixture === "empty-project";
+const isEmpty = fixture === "empty" || fixture === "member" || isNewProject;
 const at = "2026-11-26T20:16:52-06:00";
 const project = { id: "10205", key: "NOVA" };
 const task = { kind: "jira", id: "10411" } as const;
@@ -104,8 +105,10 @@ const sources = [
 ];
 let retentionDays: number | null = null;
 let expiredSessions = fixture === "expired-sessions";
-let tracking = !isEmpty;
-let synced = !isEmpty && fixture !== "syncing";
+let tracking = !isEmpty || isNewProject;
+let synced = tracking && fixture !== "syncing";
+// In a new project, the second check finds the task someone just created.
+let foundTask = !isNewProject;
 let checks = 0;
 let revision = 1;
 let repairDraft: DraftChange = { source: task, title: oldTitle };
@@ -295,7 +298,7 @@ export async function invoke(
         mcpAddress,
         scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
         checkpoints: isEmpty ? [] : [milestone, older, ...(payload.includeBranchVersions ? [repairCheckpoint] : [])],
-        ...(payload.includeAgentTasks && synced && { latestAutomaticVersion: automatic }),
+        ...(payload.includeAgentTasks && synced && foundTask && { latestAutomaticVersion: automatic }),
         branches: isEmpty ? [] : [branch, repairBranch],
         runs: isEmpty ? [] : [
           ...preparedRun ? [preparedRun] : [],
@@ -409,7 +412,9 @@ export async function invoke(
         ? {
             enabled: true,
             lastSuccessfulSync: fixture === "fresh-agents" ? new Date(Date.now() - 60000).toISOString() : at,
-            lastSyncCounts: { issues: 5, pages: 3, additional: 0 },
+            lastSyncCounts: isNewProject
+              ? { issues: Number(foundTask), pages: 0, additional: 0 }
+              : { issues: 5, pages: 3, additional: 0 },
           }
         : { enabled: true, phase: "issues" };
     case "enableTracking":
@@ -423,6 +428,7 @@ export async function invoke(
           return { kinletFailure: { reference: "KINLET-A1B2C3D4" } };
       }
       synced = true;
+      if (calls.filter((call) => call.action === "retryTracking").length > 1) foundTask = true;
       return { attempted: true };
     case "disableTracking":
       tracking = false;
@@ -439,7 +445,7 @@ export async function invoke(
               startedAt: "2026-11-0" + n + "T10:00:00Z",
               finishedAt: "2026-11-0" + n + "T10:00:00Z",
             }))]
-          : tracking ? [milestone, automatic, older, namedMilestone] : [],
+          : tracking && foundTask ? [milestone, automatic, older, namedMilestone] : [],
         next: null,
       };
     case "checkpointSummary": {

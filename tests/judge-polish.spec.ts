@@ -24,6 +24,7 @@ const screens = [
   ["#/jira?view=workspace&record=session&id=nova-run", "Give this task to your agent"],
   ["#/jira?view=workspace&record=branch&id=nova-branch", "Draft"],
   ["?fixture=empty#/jira?view=agents&task=new", "Turn on tracking so Kinlet can save your tasks and pages first"],
+  ["?fixture=empty-project#/jira?view=agents&task=new", "This project has no tasks yet"],
   ["?fixture=member#/jira?view=agents&task=new", "A project admin needs to turn on tracking first."],
   ["#/jira?view=history", "Checkout sign-off"],
   ["?fixture=unreadable-history#/jira?view=history", "1 changes to tasks or pages you can't open are hidden."],
