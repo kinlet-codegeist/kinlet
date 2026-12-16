@@ -11,4 +11,5 @@ artifacts/
 *.local
 *.md
 !/README.md
+!/docs/live-walkthrough.md
 /forge/
