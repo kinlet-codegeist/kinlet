@@ -14,6 +14,7 @@ const resource = manifest.resources?.find(
 const decisionAction = manifest.modules?.action?.find(
   (action) => action.key === "kinlet-read-decision",
 );
+const rovo = manifest.app?.rovo;
 const declaredScopes = manifest.permissions?.scopes ?? [];
 const scopes = new Set(
   Array.isArray(declaredScopes) ? declaredScopes : Object.keys(declaredScopes),
@@ -50,14 +51,25 @@ const expected = {
     scopes.has("read:graph:issue:jira") &&
     scopes.has("read:graph:goal:atlassian"),
   "Node.js 24 runtime": manifest.app?.runtime?.name === "nodejs24.x",
+  "Rovo details":
+    typeof rovo?.tag === "string" && rovo.tag.length > 0 && rovo.tag.length <= 8 &&
+    typeof rovo.description === "string" && rovo.description.length <= 100 &&
+    Array.isArray(rovo.keywords) && rovo.keywords.length > 0 &&
+    rovo.keywords.join("").length <= 50,
   "Local UI tunnel": resource?.tunnel?.port === 5174,
 };
 const validation = await validate(false, "manifest.yml");
-let failed = !validation.success;
-console.log(
-  `${validation.success ? "OK" : "FAIL"} Atlassian Forge manifest schema`,
+// Forge requires app.rovo, but its published schema doesn't list it yet.
+// Ignore only that gap. The "Rovo details" check covers the field instead.
+const schemaErrors = (validation.errors ?? []).filter(
+  ({ message }) => message !== "app should NOT have additional property 'rovo'",
 );
-for (const error of validation.errors ?? []) console.error(error.message);
+const validSchema =
+  validation.success ||
+  (schemaErrors.length === 0 && validation.errors?.length > 0);
+let failed = !validSchema;
+console.log(`${validSchema ? "OK" : "FAIL"} Atlassian Forge manifest schema`);
+for (const error of schemaErrors) console.error(error.message);
 for (const [name, valid] of Object.entries(expected)) {
   console.log(`${valid ? "OK" : "FAIL"} ${name}`);
   failed ||= !valid;
