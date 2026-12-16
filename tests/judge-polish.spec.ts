@@ -7,7 +7,7 @@ const publish = "#/jira?view=workspace&record=publication&id=receipt";
 
 const screens = [
   ["?fixture=empty#/jira", "Keep the agent edits that still hold."],
-  ["?fixture=member#/jira", "A project admin can turn on tracking."],
+  ["?fixture=member#/jira", "Ask a project or Jira admin to turn on tracking."],
   ["?fixture=syncing#/jira", /Saving the first versions/],
   ["#/jira", "Overview"],
   ["?fixture=overview-attention#/jira", "Changed requirements"],
@@ -27,12 +27,12 @@ const screens = [
   ["?fixture=empty#/jira?view=agents&task=new", "Turn on tracking so Kinlet can save your tasks and pages first"],
   ["?fixture=empty-project#/jira", "Start here"],
   ["?fixture=empty-project#/jira?view=agents&task=new", "Your Jira project is empty"],
-  ["?fixture=member#/jira?view=agents&task=new", "A project admin needs to turn on tracking first."],
+  ["?fixture=member#/jira?view=agents&task=new", "Ask a project or Jira admin to turn on tracking first."],
   ["#/jira?view=history", "Checkout sign-off"],
   ["?fixture=unreadable-history#/jira?view=history", "1 changes to tasks or pages you can't open are hidden."],
   ["#/jira?view=workspace&record=checkpoint&id=recorded-nova", /Whole project ·/],
   ["#/jira?view=settings", "Check for changes"],
-  ["?fixture=member#/jira?view=settings", "A project admin can change these settings."],
+  ["?fixture=member#/jira?view=settings", "A project or Jira admin can change these settings."],
   ["#/jira?view=help", "Try the 2-minute example"],
   [publish, "1 edit approved, not published yet"],
   ["?fixture=unfinished-publish" + publish, "Review 1 edit on hold"],

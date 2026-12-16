@@ -54,7 +54,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
 }) => {
   await page.goto(forge + "/?fixture=member#/jira");
   await expect(
-    page.getByText("A project admin can turn on tracking."),
+    page.getByText("Ask a project or Jira admin to turn on tracking."),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Turn on tracking" }),
@@ -65,7 +65,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   ).toBeVisible();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await expect(page.getByText("A project admin can change these settings.")).toBeVisible();
+  await expect(page.getByText("A project or Jira admin can change these settings.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on tracking" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Tasks and pages", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Review rules" })).toHaveCount(0);
@@ -80,7 +80,7 @@ test("read-only members see tracking guidance instead of an enable action", asyn
   await expect(page.getByLabel("Starting instructions")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save template" })).toHaveCount(0);
   await page.getByRole("link", { name: "History", exact: true }).click();
-  await expect(page.getByText("A project admin can save snapshots.")).toBeVisible();
+  await expect(page.getByText("A project or Jira admin can save snapshots.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save snapshot" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
@@ -1096,7 +1096,7 @@ test("Agents explains how to start tracking and creates nothing when tracking is
   expect((await calls(page)).filter(({ action }) => ["openProjectState", "createBranch", "openRun"].includes(action))).toEqual([]);
 
   await page.goto(forge + "/?fixture=member" + agents);
-  await expect(page.getByText("A project admin needs to turn on tracking first.")).toBeVisible();
+  await expect(page.getByText("Ask a project or Jira admin to turn on tracking first.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on tracking", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy agent instructions" })).toHaveCount(0);
   expect((await calls(page)).filter(({ action }) => ["openProjectState", "createBranch", "openRun"].includes(action))).toEqual([]);
@@ -1365,7 +1365,7 @@ test("judge-path screens keep implementation details out of visible copy", async
 }) => {
   const screens = [
     { url: "?fixture=empty#/jira", ready: "Keep the agent edits that still hold." },
-    { url: "?fixture=member#/jira", ready: "A project admin can turn on tracking." },
+    { url: "?fixture=member#/jira", ready: "Ask a project or Jira admin to turn on tracking." },
     { url: "?fixture=syncing#/jira", ready: /Saving the first versions/ },
     { url: "?fixture=error#/jira", ready: "Kinlet couldn't sync this project. Try again." },
     {

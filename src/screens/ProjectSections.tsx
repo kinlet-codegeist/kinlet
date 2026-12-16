@@ -466,7 +466,7 @@ function HistoryView({
         description="Kinlet saves a copy of each task and page when it's new or changes. Open a copy to see what's different now."
         actions={workspace?.canManage ? (
           <Button onClick={() => setMilestone(true)} aria-haspopup="dialog">Save snapshot</Button>
-        ) : <span className="kx-meta">A project admin can save snapshots.</span>}
+        ) : <span className="kx-meta">A project or Jira admin can save snapshots.</span>}
       />}
       {milestone && workspace?.canManage && (
         <MilestoneDialog onClose={() => setMilestone(false)} onSaved={(saved) => {
@@ -1279,7 +1279,7 @@ function NewAgentTask({
               <div className="kx-actions">
                 <p className="kx-meta">Tracking hasn't checked since {projectDate(lastSync)}.</p>
                 <Button disabled={tracking.busy || !workspace.canManage} onClick={() => void tracking.act("retryTracking").then(onPrepared)}>Check for changes</Button>
-                {!workspace.canManage && <span className="kx-meta">A project admin can check for changes.</span>}
+                {!workspace.canManage && <span className="kx-meta">A project or Jira admin can check for changes.</span>}
               </div>
             ) : <p className="kx-meta"><span>Uses your tasks and pages as of the last check, <RelativeProjectTime at={lastSync} />.</span></p>
           ) : <p className="kx-meta">The last successful check is unavailable.</p>)}
@@ -1342,7 +1342,7 @@ function NewAgentTask({
           </Button>
         } />
       ) : (
-        <p>A project admin needs to turn on tracking first.</p>
+        <p>Ask a project or Jira admin to turn on tracking first.</p>
       )}
     </div>
   );
@@ -1475,7 +1475,7 @@ function ProjectOverview({
                   {busy ? "Starting…" : "Turn on tracking for " + (runtime.projectKey ?? "this project")}
                   <ArrowRight size={16} aria-hidden="true" />
                 </button>
-              ) : <span className="kx-meta">A project admin can turn on tracking.</span>}
+              ) : <span className="kx-meta">Ask a project or Jira admin to turn on tracking.</span>}
             </div>
             {tracking.error && <Feedback kind="error"><ErrorNotice error={tracking.error} /></Feedback>}
           </div>
@@ -1654,7 +1654,7 @@ function ConnectedSection({
   return (
     <>
       <PageTitle title="Settings" />
-      {!workspace.canManage && <Feedback>A project admin can change these settings.</Feedback>}
+      {!workspace.canManage && <Feedback>A project or Jira admin can change these settings.</Feedback>}
       <Tracking canManage={workspace.canManage} />
       <SettingsMore canManage={workspace.canManage} />
     </>

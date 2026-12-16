@@ -399,7 +399,7 @@ command("workspace.approve", async (actor, payload) => {
     await required<WorkspaceProposal>(actor.store, "proposal", proposalId)
   ).data;
   if (proposal.template?.approval === "admins" && !actor.canManage)
-    throw new UserFacingError("A Jira project administrator must approve this proposal.");
+    throw new UserFacingError("A project or Jira administrator must approve this proposal.");
   const { choices } = await reviewChoices(actor, proposal);
   const selected = new Map<string, ReviewChoice[]>();
   for (const pick of picks) {

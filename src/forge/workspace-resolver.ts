@@ -113,7 +113,7 @@ export function recordId(value: unknown) {
 
 function requireAdmin(actor: Actor) {
   if (!actor.canManage)
-    throw new UserFacingError("A Jira project administrator must set up this workspace.");
+    throw new UserFacingError("A project or Jira administrator must set up this workspace.");
 }
 
 export async function required<T>(

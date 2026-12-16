@@ -27,7 +27,7 @@ command("workspace.templates", (actor) =>
 
 command("workspace.saveTemplate", async (actor, payload) => {
   if (!actor.canManage)
-    throw new UserFacingError("A Jira project administrator manages review templates.");
+    throw new UserFacingError("A project or Jira administrator manages review templates.");
   const template = await getTemplate(actor, payload.id);
   if (!template || template.revision !== payload.revision)
     throw new UserFacingError("The template changed. Refresh before saving.");

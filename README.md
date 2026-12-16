@@ -25,7 +25,7 @@ They publish the description, then select **Fix title** to write a new title bas
 
 ## How it works
 
-1. **Kinlet follows your project.** When a project admin turns on tracking, Kinlet saves a version of each of its Jira tasks and of each page in the matching Confluence space. It saves a new version whenever one changes.
+1. **Kinlet follows your project.** When a project or Jira admin turns on tracking, Kinlet saves a version of each of its Jira tasks and of each page in the matching Confluence space. It saves a new version whenever one changes.
 2. **An agent proposes edits.** You describe the edits you want in Kinlet and give that request to your agent. The agent reads the saved versions and sends back a proposal: a set of edits to a task's title, description or priority. Kinlet's instructions ask it to quote the exact sentence each edit relies on.
 3. **Kinlet checks every quote.** It looks for each quoted sentence on the current page. If the sentence is gone or has changed, the edit goes on hold and can't be approved. If the rest of the page changed, Kinlet shows you what else is different.
 4. **You decide.** Select the edits you want, say why, and publish. Kinlet checks the quotes once more, updates Jira, then reads the task back to confirm the change is there.

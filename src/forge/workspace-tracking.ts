@@ -47,7 +47,7 @@ const changePageSize = 50;
 
 function requireManager(actor: Actor) {
   if (!actor.canManage)
-    throw new UserFacingError("A project administrator must manage tracking.");
+    throw new UserFacingError("A project or Jira administrator must manage tracking.");
 }
 
 async function backgroundActor(project: string, owner: string): Promise<Actor> {

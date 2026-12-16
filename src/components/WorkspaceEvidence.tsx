@@ -525,7 +525,7 @@ export function TemplateSettings({
                 ) + " edits."
               : "Agents choose what to quote."}{" "}
             {editing?.approval === "admins"
-              ? "Project admins who can edit the record can approve."
+              ? "Project and Jira admins who can edit the record can approve."
               : "Any project editor can approve."}
           </p>
         )}
@@ -589,7 +589,7 @@ export function TemplateSettings({
               >
                 <option value="editors">Users who can edit the record</option>
                 <option value="admins">
-                  Project administrators who can edit the record
+                  Project and Jira admins who can edit the record
                 </option>
               </select>
             </label>

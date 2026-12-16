@@ -268,7 +268,7 @@ command("workspace.retention", async (actor) => {
 
 command("workspace.saveRetention", async (actor, payload) => {
   if (!actor.canManage)
-    throw new UserFacingError("A Jira project administrator manages retention.");
+    throw new UserFacingError("A project or Jira administrator manages retention.");
   const days = payload.days;
   if (days !== null && days !== 30 && days !== 90 && days !== 365)
     throw new UserFacingError("Choose a valid session retention period.");
@@ -303,7 +303,7 @@ command("workspace.removeSession", async (actor, payload) => {
 
 command("workspace.removeExpiredSessions", async (actor) => {
   if (!actor.canManage)
-    throw new UserFacingError("A Jira project administrator manages retention.");
+    throw new UserFacingError("A project or Jira administrator manages retention.");
   const { days } = await retention(actor);
   const rows = await expiredSessionRows(actor, days);
   for (const row of rows) await actor.store.remove("session", row.id, row.data);

@@ -98,6 +98,7 @@ const adf = (text: string) => ({
 });
 let allowedPage: boolean, admin: boolean, canEdit: boolean;
 let canBrowseOther: boolean;
+let jiraAdmin: boolean;
 let jiraTitle: string, pageTitle: string, pageVersion: number;
 let jiraBody: ReturnType<typeof adf>, pageBody: ReturnType<typeof adf>;
 let failPage: boolean;
@@ -154,6 +155,7 @@ beforeEach(() => {
   );
   allowedPage = true;
   admin = true;
+  jiraAdmin = false;
   canEdit = true;
   canBrowseOther = true;
   jiraTitle = "Checkout";
@@ -172,6 +174,7 @@ beforeEach(() => {
               havePermission: !path.includes("projectId=98") || canBrowseOther,
             },
             ADMINISTER_PROJECTS: { havePermission: admin },
+            ADMINISTER: { havePermission: jiraAdmin && path.includes("ADMINISTER_PROJECTS,ADMINISTER") },
             EDIT_ISSUES: { havePermission: canEdit },
           },
         });
@@ -2901,6 +2904,13 @@ it("loads only accessible names for the saved milestone selection", async () => 
   admin = false;
   await expect(send("capture", { name: "Checkout launch", requestId: crypto.randomUUID(), scopeRevision: scope.revision }))
     .rejects.toThrow("administrator");
+});
+
+it("lets a Jira admin turn on tracking in a project with no project admin", async () => {
+  admin = false;
+  await expect(send("enableTracking")).rejects.toThrow("administrator");
+  jiraAdmin = true;
+  await expect(send("enableTracking")).resolves.toMatchObject({ enabled: true });
 });
 
 describe("Codegeist release review", () => {

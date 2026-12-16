@@ -30,7 +30,7 @@ type JiraRecord = {
 
 export async function workspacePermissions(client: UserApi, project: string) {
   const response = await client.requestJira(
-    route`/rest/api/3/mypermissions?projectId=${project}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS`,
+    route`/rest/api/3/mypermissions?projectId=${project}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS,ADMINISTER`,
   );
   if (!response.ok && !isAccessUnavailable(response.status))
     throw new Error("Jira project permission check failed: " + response.status);
@@ -39,7 +39,10 @@ export async function workspacePermissions(client: UserApi, project: string) {
     throw new UserFacingError(
       "You need permission to browse this Jira project. Ask a project administrator for access, then reload.",
     );
-  return permissions.ADMINISTER_PROJECTS?.havePermission === true;
+  // A site that moved from a paid plan to Free has locked project roles, so a new
+  // project can have no administrator. Jira administrators can manage it instead.
+  return permissions.ADMINISTER_PROJECTS?.havePermission === true ||
+    permissions.ADMINISTER?.havePermission === true;
 }
 
 export function isAccessUnavailable(status: number) {
