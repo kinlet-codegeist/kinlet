@@ -16,6 +16,7 @@ const screens = [
   ["?fixture=overview-attention#/jira?view=project-reviews", "To review (2)"],
   [proposal, "1 on hold"],
   ["?fixture=target-conflict" + proposal, "Changed in Jira"],
+  ["?fixture=no-quote" + proposal, "No requirement quoted. Check this edit yourself."],
   ["?fixture=shared-evidence" + proposal, "Shared requirements"],
   ["?fixture=repair-verified" + proposal, "Published fixes"],
   [fix, "Fix title · NOVA-6"],

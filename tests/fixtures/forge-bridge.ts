@@ -621,6 +621,8 @@ export async function invoke(
                 }] : []),
                 fixture === "target-conflict"
                   ? { ...wording, conflict: true }
+                  : fixture === "no-quote"
+                    ? { ...wording, citations: undefined }
                   : fixture === "unchanged-evidence"
                     ? {
                         ...wording,

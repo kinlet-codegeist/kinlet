@@ -385,6 +385,22 @@ test("different quotes from one page share one comparison per review", async ({ 
   expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
 });
 
+test("an edit without a quoted requirement asks the reviewer to check it", async ({ page }) => {
+  await page.goto(forge + "/?fixture=no-quote" + proposal);
+  const note = page.getByText("No requirement quoted. Check this edit yourself.");
+  const description = page.locator(".kx-review-field").filter({
+    has: page.getByRole("heading", { name: "NOVA-6 · Description", exact: true }),
+  });
+  await expect(description.filter({ has: note })).toBeVisible();
+  await expect(note).toHaveCount(1);
+  await expect(description.getByRole("checkbox", { name: "Approve description" })).toBeEnabled();
+
+  await page.goto("about:blank");
+  await page.goto(forge + "/?fixture=unchanged-evidence" + proposal);
+  await expect(page.getByText("Quote still matches v7")).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
 test("a failed automatic comparison leaves approval and comparison available", async ({ page }) => {
   await page.goto(forge + "/?fixture=comparison-failed" + proposal);
   const evidence = page.locator(".kx-evidence").filter({ hasText: "Every payment retry" });

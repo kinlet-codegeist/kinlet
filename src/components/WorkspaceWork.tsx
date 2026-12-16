@@ -811,6 +811,11 @@ export function WorkspaceProposalReview({
                 ) : (
                   <FocusedDiff choice={choice} />
                 )}
+                {!practice && !choice.hold && !choice.citations?.length && (
+                  <p className="kx-review-note kx-no-quote">
+                    No requirement quoted. Check this edit yourself.
+                  </p>
+                )}
                 {!practice && !!choice.citations?.length && (
                   <div
                     className="kx-evidence-group"

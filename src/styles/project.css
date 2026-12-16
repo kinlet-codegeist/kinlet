@@ -1037,6 +1037,13 @@
   color: var(--muted);
   font-size: var(--kx-type-body);
 }
+.kx-no-quote {
+  margin: 0;
+  padding: 9px 12px;
+  border-inline-start: 2px solid var(--amber);
+  background: var(--amber-soft);
+  color: var(--text);
+}
 .kx-review-field .kx-evidence-group {
   display: grid;
   gap: 7px;

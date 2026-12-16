@@ -93,7 +93,7 @@ See the [privacy notice](https://gist.github.com/martelaxe/9201f209af929afa740da
 ## What Kinlet doesn't do
 
 - **It doesn't judge meaning.** Kinlet checks that a quoted sentence is still on the page, not that it still applies. A rule can stay in place while someone adds an exception below it. That is why Kinlet shows the page's other changes and leaves the decision to you.
-- **It can only check what was quoted.** Kinlet's instructions ask the agent to quote a sentence for every edit, but an agent can leave one out. Kinlet has nothing to compare for that edit, so check it yourself before you approve it.
+- **It can only check what was quoted.** Kinlet's instructions ask the agent to quote a sentence for every edit, but an agent can leave one out. Kinlet then has nothing to compare, so it marks the edit “No requirement quoted” and you check it yourself.
 - **It doesn't block other routes into Jira.** Kinlet only reviews edits sent through Kinlet. An agent with its own write access to Jira can still change a task directly.
 - **It doesn't lock the task.** Someone could edit the same task in the moment between Kinlet's last check and its update.
 
