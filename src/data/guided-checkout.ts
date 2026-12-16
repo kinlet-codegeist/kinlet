@@ -153,6 +153,7 @@ export function createGuidedCheckout() {
       name: proposalName,
       branchName: "Nova checkout review",
       agentProposal: true,
+      agentName: "Codex",
       createdAt: date,
       choices: kept ? [title] : [title, description],
       unavailable: 0,
@@ -240,11 +241,9 @@ export function createGuidedCheckout() {
               field: "body",
               fieldCount: 1,
               status: kept ? "applied" : "pending",
-              ...(kept && {
-                verifiedChanges: [
-                  { field: "body", value: proposedDescription },
-                ],
-              }),
+              ...(kept
+                ? { verifiedChanges: [{ field: "body", value: proposedDescription }] }
+                : { approvedChanges: [{ field: "body", current: existingDescription, value: proposedDescription }] }),
             },
           ],
         };

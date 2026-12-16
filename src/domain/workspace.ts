@@ -112,6 +112,8 @@ export type CitationReview = {
   taskKey?: string;
   quote?: string;
   currentQuote?: string;
+  /** The wording was deleted and nothing was added in its place. */
+  removed?: boolean;
   savedVersion?: string;
   version?: string;
 };
@@ -285,6 +287,29 @@ export type VerifiedRepair = {
   label: string;
   publicationId: string;
   verifiedAt: string;
+};
+
+/** Where each suggested edit stands, counted once per task or page field. */
+export type EditSummary = {
+  published: number;
+  waiting: number;
+  held: number;
+  /** Not approved when the rest of its suggestion was. */
+  leftOut: number;
+  /** True when older suggestions aren't counted. */
+  recentOnly: boolean;
+};
+/** A requirement that changed after a suggested edit quoted it, putting the edit on hold. */
+export type ChangedRule = {
+  source: SourceRef;
+  label: string;
+  taskKey?: string;
+  before: string;
+  after?: string;
+  removed?: boolean;
+  held: number;
+  /** The suggestions these edits belong to, newest first. */
+  proposalIds: string[];
 };
 
 export type PublicationStep = {

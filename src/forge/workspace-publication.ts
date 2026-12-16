@@ -7,7 +7,9 @@ import {
   sourceKey,
   type DraftChange,
   type Branch,
+  type ChangedRule,
   type Checkpoint,
+  type EditSummary,
   type PublicationStep,
   type ReviewChoice,
   type ReviewField,
@@ -313,15 +315,21 @@ command("workspace.previewProposal", async (actor, payload) => {
         canSeeDraft(change, async (source) => !!(await read(source))),
       ),
     )).every(Boolean);
-  const branch = visible
-    ? (await actor.store.get<Branch>("branch", proposal.branchId))?.data
-    : undefined;
+  const [branch, run] = visible
+    ? await Promise.all([
+        actor.store.get<Branch>("branch", proposal.branchId).then((row) => row?.data),
+        proposal.runId
+          ? actor.store.get<WorkspaceRun>("run", proposal.runId).then((row) => row?.data)
+          : undefined,
+      ])
+    : [];
   return {
     name: visible ? proposal.name : "Review proposal",
     ...(visible && {
       createdAt: proposal.createdAt,
       ...(branch && { branchName: branch.name }),
       ...(proposal.runId && { agentProposal: true }),
+      ...(run?.agentName && { agentName: run.agentName }),
     }),
     ...result,
     choices: result.choices.filter(({ id }) => !repaired.has(id)),
@@ -564,9 +572,19 @@ command("workspace.publication", async (actor, payload) => {
         proposal.data.changes.map((change) => canSeeDraft(change, read)),
       )
     ).every(Boolean);
+  const approved = new Set(
+    data.steps.flatMap(({ source, fields }) =>
+      fields.map((field) => sourceKey(source) + ":" + field)),
+  );
+  const otherEdits = !reasonVisible || !proposal ? 0 : proposal.data.changes
+    .flatMap((change) => selectedFields.filter((field) =>
+      draftValue(change, field) !== undefined &&
+      !approved.has(sourceKey(change.source) + ":" + field)))
+    .length;
   return {
     id: data.id,
     proposalId: data.proposalId,
+    ...(otherEdits > 0 && { otherEdits }),
     ...(reasonVisible && proposal && { proposalName: proposal.data.name }),
     reason: reasonVisible ? data.reason : "Review reason unavailable.",
     ...(reasonVisible && data.heldAtApproval && {
@@ -601,6 +619,13 @@ command("workspace.publication", async (actor, payload) => {
               verifiedChanges: step.fields.flatMap((field) => {
                 const value = draftValue(step.desired, field);
                 return value === undefined ? [] : [{ field, value }];
+              }),
+            }),
+            ...(step.status === "pending" && {
+              approvedChanges: step.fields.flatMap((field) => {
+                const value = draftValue(step.desired, field);
+                const current = fieldValue(source, field);
+                return value === undefined || value === current ? [] : [{ field, current, value }];
               }),
             }),
           };
@@ -808,11 +833,78 @@ export async function searchProjectApprovals(
 }
 command("workspace.searchApprovals", searchProjectApprovals);
 
+const reviewLimit = 25;
+
+/** Count where each suggested edit stands and collect the changed rules holding them. */
+function reviewSummary(publications: WorkspacePublication[]) {
+  const edits = { published: 0, waiting: 0, held: 0, leftOut: 0 };
+  const rules = new Map<string, ChangedRule>();
+  return {
+    edits,
+    rules,
+    add(
+      proposal: WorkspaceProposal,
+      choices: ReviewChoice[] | undefined,
+      replaced: Set<string> | undefined,
+    ) {
+      const receipts = publications.filter(
+        ({ proposalId }) => proposalId === proposal.id,
+      );
+      const published = new Set<string>();
+      const unfinished = new Set<string>();
+      for (const { steps } of receipts)
+        for (const step of steps)
+          for (const field of step.fields)
+            (complete(step) ? published : unfinished).add(
+              sourceKey(step.source) + ":" + field,
+            );
+      edits.published += published.size;
+
+      // Without quoted rules there is nothing to check, so count the saved edits.
+      const open: Array<Pick<ReviewChoice, "id" | "hold" | "citations">> =
+        choices ??
+        proposal.changes.flatMap((change) =>
+          selectedFields
+            .filter((field) => draftValue(change, field) !== undefined)
+            .map((field) => ({ id: sourceKey(change.source) + ":" + field })),
+        );
+      for (const { id, hold, citations } of open) {
+        if (published.has(id)) continue;
+        if (replaced?.has(id)) continue;
+        if (hold) edits.held++;
+        else if (!receipts.length || unfinished.has(id)) edits.waiting++;
+        else edits.leftOut++;
+        if (hold !== "evidence_changed") continue;
+        for (const rule of citations ?? []) {
+          if (rule.status !== "changed" || !rule.required || !rule.source || !rule.quote)
+            continue;
+          const key = sourceKey(rule.source) + ":" + rule.quote;
+          const entry: ChangedRule = rules.get(key) ?? {
+            source: rule.source,
+            label: rule.label ?? "",
+            ...(rule.taskKey && { taskKey: rule.taskKey }),
+            before: rule.quote,
+            ...(rule.currentQuote && { after: rule.currentQuote }),
+            ...(rule.removed && { removed: true }),
+            held: 0,
+            proposalIds: [],
+          };
+          entry.held++;
+          if (!entry.proposalIds.includes(proposal.id))
+            entry.proposalIds.push(proposal.id);
+          rules.set(key, entry);
+        }
+      }
+    },
+  };
+}
+
 export async function openWorkspaceReviews(actor: Actor) {
   const [proposals, publications] = await Promise.all([
-    actor.store.recent<WorkspaceProposal>("proposal"),
-    actor.store.recent<WorkspacePublication>("publication"),
+    actor.store.recent<WorkspaceProposal>("proposal", undefined, reviewLimit),
+    actor.store.recent<WorkspacePublication>("publication", undefined, reviewLimit),
   ]);
+  const summary = reviewSummary(publications.map(({ data }) => data));
   const predecessor = new Map(
     proposals.map(({ data }) => [data.id, data.predecessorId]),
   );
@@ -841,8 +933,11 @@ export async function openWorkspaceReviews(actor: Actor) {
     const active =
       access.every(Boolean) &&
       data.changes.some((change) => citationsOf(change).length);
-    const choices = active ? (await reviewChoices(actor, data, live)).choices : [];
+    const choices = active
+      ? (await reviewChoices(actor, data, live, { includeExcerpts: true })).choices
+      : [];
     const resolved = successorFields.get(data.id);
+    if (access.every(Boolean)) summary.add(data, active ? choices : undefined, resolved);
     const held = choices.filter(({ hold, id }) => hold && !resolved?.has(id)).length;
     const ready = choices.filter(
       ({ available, conflict, id }) => available && !conflict && !resolved?.has(id),
@@ -859,6 +954,11 @@ export async function openWorkspaceReviews(actor: Actor) {
     });
   }
   return {
+    edits: {
+      ...summary.edits,
+      recentOnly: proposals.length === reviewLimit,
+    } satisfies EditSummary,
+    changedRules: [...summary.rules.values()],
     proposals: visible,
     publications: publications.map(({ data }, index) => {
       // A verified replacement resolves the stale task while preserving its receipt.

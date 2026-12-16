@@ -96,6 +96,35 @@ export function ActionLink({
   );
 }
 
+/** A requirement's old and new wording, shown like a code change. */
+export function RequirementChange({ before, after, gone, beforeNote, afterNote }: {
+  before?: string;
+  after?: string;
+  /** Said in place of new wording when there is none to show. */
+  gone?: string;
+  beforeNote?: string;
+  afterNote?: string;
+}) {
+  return (
+    <dl className="kx-rule">
+      {before && (
+        <div className="kx-rule-before">
+          <dt><span className="kx-visually-hidden">Before</span></dt>
+          <dd>{before}</dd>
+          {beforeNote && <dd className="kx-rule-note">{beforeNote}</dd>}
+        </div>
+      )}
+      {(after || gone) && (
+        <div className={after ? "kx-rule-after" : "kx-rule-gone"}>
+          <dt><span className="kx-visually-hidden">Now</span></dt>
+          <dd>{after ?? gone}</dd>
+          {after && afterNote && <dd className="kx-rule-note">{afterNote}</dd>}
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export function ProjectRow({ to, action, label, className, children, iconOnly }: {
   to: string;
   action: string;

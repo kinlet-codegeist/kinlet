@@ -154,9 +154,13 @@ export function changedCitationExcerpts(
               after.length === 1 &&
               normalize(before[0]) === wanted,
           )?.after[0];
-    return currentQuote && currentQuote.length <= maxQuote
-      ? { ...citation, currentQuote }
-      : citation;
+    if (currentQuote && currentQuote.length <= maxQuote)
+      return { ...citation, currentQuote };
+    const removed =
+      result.changes.some(({ before }) =>
+        before.some((sentence) => normalize(sentence) === wanted),
+      ) && result.changes.every(({ after }) => !after.length);
+    return removed ? { ...citation, removed } : citation;
   };
 }
 

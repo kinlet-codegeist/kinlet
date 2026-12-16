@@ -1401,6 +1401,10 @@ describe("shared project workspace", () => {
       requestId: crypto.randomUUID(),
       objective: "Review the checkout requirements",
     });
+    await toolReadContext(
+      { projectId: "99", runId, agentName: "Codex" },
+      { principal: { accountId: "reviewer" } },
+    );
     const proposalId = crypto.randomUUID();
     await submitWorkspaceProposal(await authorizeProject("99", "reviewer"), {
       branchId,
@@ -1421,7 +1425,12 @@ describe("shared project workspace", () => {
     });
     expect(await send("publication", { publicationId })).toMatchObject({
       heldAtApproval: 1,
-      steps: [{ field: "body", status: "pending" }],
+      otherEdits: 1,
+      steps: [{
+        field: "body",
+        status: "pending",
+        approvedChanges: [{ field: "body", value: "Retry the same order." }],
+      }],
     });
 
     pageVersion++;
@@ -1487,16 +1496,24 @@ describe("shared project workspace", () => {
     );
     const summaryReads = fixture.sqlRequests;
     expect(await send("load")).toMatchObject({
-      workKept: { reviewed: 2, published: 1, fixed: 0 },
       proposals: expect.arrayContaining([expect.objectContaining({ id: proposalId, runId, done: false })]),
     });
     // Scope, five record lists, and branch revision heads. No counter query.
     expect(fixture.sqlRequests - summaryReads).toBe(7);
     const pending = await send("previewProposal", { proposalId });
+    expect(pending).toMatchObject({ agentProposal: true, agentName: "Codex" });
     expect(pending.choices).toMatchObject([
       { field: "title", hold: "evidence_changed" },
     ]);
     expect(pending).not.toHaveProperty("repairs");
+    // One edit is in Jira, one is on hold, and its approved fix isn't published yet.
+    expect(await send("attention")).toMatchObject({
+      edits: { published: 1, waiting: 1, held: 1, leftOut: 0, recentOnly: false },
+      changedRules: [{
+        source: page, before: "Sign-in is required.", after: "Sign-in is optional.",
+        held: 1, proposalIds: [proposalId],
+      }],
+    });
     pageVersion++;
     pageBody = adf("Guest payment retries are allowed. Retry the same order.");
     expect(
@@ -1532,22 +1549,25 @@ describe("shared project workspace", () => {
     });
     expect(jiraBody).toEqual(adf("Retry the same order."));
     expect(writes).toEqual(["Jira", "Jira"]);
+    const finished = await send("attention");
+    expect(finished.edits).toMatchObject({ published: 2, held: 0 });
+    expect(finished.changedRules).toEqual([]);
     expect(await send("load")).toMatchObject({
-      workKept: { reviewed: 3, published: 2, fixed: 1 },
       proposals: expect.arrayContaining([expect.objectContaining({ id: proposalId, runId, done: true })]),
     });
 
     allowedPage = false;
-    expect((await send("load")).workKept).toEqual({
-      reviewed: 0,
-      published: 0,
-      fixed: 0,
+    // Rules and counts stay hidden from someone who can't open the page.
+    expect(await send("attention")).toMatchObject({
+      edits: { published: 0, waiting: 0, held: 0, leftOut: 0 },
+      changedRules: [],
     });
-    expect(await send("publication", { publicationId })).not.toHaveProperty(
-      "heldAtApproval",
-    );
+    const hiddenReceipt = await send("publication", { publicationId });
+    expect(hiddenReceipt).not.toHaveProperty("heldAtApproval");
+    expect(hiddenReceipt).not.toHaveProperty("otherEdits");
     const restricted = await send("previewProposal", { proposalId });
     expect(restricted).not.toHaveProperty("repairs");
+    expect(restricted).not.toHaveProperty("agentName");
     expect(restricted.choices).toMatchObject([
       { field: "title", hold: "evidence_unavailable", proposed: "" },
     ]);
@@ -1667,6 +1687,15 @@ describe("shared project workspace", () => {
       ],
     });
     expect((await send("attention")).proposals[0].held).toBe(1);
+    const [changedVersion, changedBody] = [pageVersion, pageBody];
+    const ruleNow = async (text: string) => {
+      pageVersion++;
+      pageBody = adf(text);
+      return (await send("attention")).changedRules[0];
+    };
+    expect(await ruleNow("An unrelated heading. Retry the same order.")).not.toHaveProperty("removed");
+    expect(await ruleNow("Retry the same order.")).toMatchObject({ before: "Sign-in is required.", removed: true });
+    [pageVersion, pageBody] = [changedVersion, changedBody];
     await expect(send("publishNext", { publicationId })).resolves.toMatchObject(
       { status: "source_changed" },
     );
@@ -2279,6 +2308,8 @@ describe("shared project workspace", () => {
       { field: "title", value: "Guest checkout" },
     ]);
     expect(interrupted.steps[1]).not.toHaveProperty("verifiedChanges");
+    expect(interrupted).not.toHaveProperty("otherEdits");
+    for (const step of interrupted.steps) expect(step).not.toHaveProperty("approvedChanges");
     fixture.db!.exec(
       "UPDATE kinlet_workspace SET payload = json_set(payload,'$.checkedAt',0) WHERE kind = 'publish-lock'",
     );

@@ -8,6 +8,7 @@ import {
   Status,
   nativeRecordUrl,
   NativeRecordLink,
+  RequirementChange,
   fieldLabel,
   countLabel,
   projectDate,
@@ -31,8 +32,7 @@ import { runtime } from "../platform/runtime";
 import { workspaceRequest } from "../platform/workspace";
 import { useWorkspaceAccess } from "../platform/workspace-context";
 import { downloadJson } from "../platform/download";
-import { compareWording } from "../domain/plan-diff";
-import { PassageChanges } from "./PlanComparison";
+import { compareWording, normalizeQuote } from "../domain/plan-diff";
 import { FieldDifference } from "./CheckpointComparison";
 import { CitationList, WorkspaceTimeline } from "./WorkspaceEvidence";
 
@@ -41,6 +41,7 @@ type Preview = {
   branchName?: string;
   createdAt?: string;
   agentProposal?: boolean;
+  agentName?: string;
   choices: ReviewChoice[];
   repairs?: VerifiedRepair[];
   unavailable: number;
@@ -53,6 +54,8 @@ type Receipt = {
   reason: string;
   approvedAt: string;
   heldAtApproval?: number;
+  /** Edits in the proposal that this approval didn't include. */
+  otherEdits?: number;
   canContinue: boolean;
   fieldApproval?: boolean;
   steps: Array<{
@@ -66,6 +69,7 @@ type Receipt = {
     taskKey?: string;
     hasEvidence?: boolean;
     verifiedChanges?: Array<{ field: ReviewChoice["field"]; value: string }>;
+    approvedChanges?: Array<{ field: ReviewChoice["field"]; current: string; value: string }>;
   }>;
 };
 type RunDetail = {
@@ -77,7 +81,7 @@ type RunDetail = {
   canRemove?: boolean;
 };
 const stepLabels = {
-  pending: "Ready to publish",
+  pending: "Not published yet",
   applied: "Published",
   already_present: "Published",
   verification_required: "Check Jira",
@@ -166,7 +170,10 @@ export function changePassages(before: string, after: string) {
   };
 }
 
-function FocusedDiff({ choice }: { choice: ReviewChoice }) {
+function FocusedDiff({ choice, approved = false }: {
+  choice: Pick<ReviewChoice, "source" | "field" | "base" | "current" | "proposed" | "conflict" | "hold">;
+  approved?: boolean;
+}) {
   if (choice.hold === "evidence_unavailable") return null;
   const delta = changePassages(choice.current, choice.proposed);
   const addition = !delta.before && !!delta.after;
@@ -187,7 +194,7 @@ function FocusedDiff({ choice }: { choice: ReviewChoice }) {
         )}
         {(delta.after || removal) && (
           <div className="kx-diff-after">
-            <h4>{addition ? "Will be added" : "Proposed"}</h4>
+            <h4>{addition ? "Will be added" : approved ? "Approved" : "Proposed"}</h4>
             <p>{removal ? "Remove this text" : clip(delta.after)}</p>
           </div>
         )}
@@ -222,7 +229,7 @@ function FocusedDiff({ choice }: { choice: ReviewChoice }) {
               <p className="plan-wording">{choice.current || "Empty"}</p>
             </section>
             <section>
-              <h4>After approval</h4>
+              <h4>{approved ? "After publishing" : "After approval"}</h4>
               <p className="plan-wording">{choice.proposed || "Empty"}</p>
             </section>
           </div>
@@ -240,12 +247,20 @@ function comparisonText(observation: Observation) {
     .filter(Boolean).join("\n\n");
 }
 
+const changeKey = (before: string, after: string) =>
+  JSON.stringify([normalizeQuote(before), normalizeQuote(after)]);
+
 export function SupportingRequirement({
   cite,
   checkpointId,
   readComparison,
+  label = cite.required ? "Requirement" : "Also quotes",
+  shownChanges,
 }: {
   cite: CitationReview;
+  label?: string;
+  /** Changes the reviewer can already see elsewhere on the page. */
+  shownChanges?: Set<string>;
   checkpointId?: string;
   readComparison?: (source: SourceRef) => Promise<EvidenceComparison>;
 }) {
@@ -262,7 +277,9 @@ export function SupportingRequirement({
   const showCheck = current && !pageChanged;
   const stateText = {
     current: "Quote still matches" + (version ? " " + version : ""),
-    changed: cite.currentQuote ? "" : "The original quote is missing" + (version ? " in " + version : "") + ".",
+    changed: cite.currentQuote ? ""
+      : (cite.removed ? "This requirement was removed" : "The original quote is missing") +
+        (version ? " in " + version : "") + ".",
     ambiguous: "The quoted wording appears more than once.",
     unavailable: "This requirement is unavailable. Ask the task or page owner for access.",
   }[cite.status];
@@ -310,12 +327,15 @@ export function SupportingRequirement({
         comparison.current.status !== "captured") return [];
     return compareWording(comparisonText(comparison.saved), comparisonText(comparison.current)).groups;
   }, [comparison, pageChanged]);
+  // Open by default when the page has a change the reviewer hasn't seen yet.
+  const unseen = changes.some(({ before, after }) =>
+    !shownChanges?.has(changeKey(before.join(" "), after.join(" "))));
 
   return (
     <div className="kx-evidence">
       {cite.label && (
         <p className="kx-evidence-source">
-          <strong>{cite.required ? "Based on" : "Also cites"}</strong>{" "}
+          <strong>{label}</strong>{" "}
           {url ? (
             <NativeRecordLink className="text-link" href={url}>
               {cite.label}
@@ -325,22 +345,10 @@ export function SupportingRequirement({
           )}
         </p>
       )}
-      {cite.quote && (
-        <div className={"kx-evidence-excerpts" + (cite.currentQuote ? " kx-evidence-changed" : "")}>
-          <blockquote>
-            {!current && (
-              <small>{cite.savedVersion ? "Before · " + citationVersion(cite.savedVersion) : "Before"}</small>
-            )}
-            {cite.currentQuote ? <s>{cite.quote}</s> : cite.quote}
-          </blockquote>
-          {cite.currentQuote && (
-            <blockquote>
-              <small>{version ? "Now · " + version : "Now"}</small>
-              {cite.currentQuote}
-            </blockquote>
-          )}
-        </div>
-      )}
+      {cite.quote && (cite.status === "changed" ? (
+        <RequirementChange before={cite.quote} after={cite.currentQuote}
+          beforeNote={cite.savedVersion && citationVersion(cite.savedVersion)} afterNote={version} />
+      ) : <blockquote>{cite.quote}</blockquote>)}
       {stateText && (
         <p className={"kx-evidence-status" + (showCheck ? " kx-evidence-current" : "")}>
           {showCheck && <Check size={15} aria-hidden="true" />}
@@ -350,10 +358,12 @@ export function SupportingRequirement({
       {pageChanged && !full && (
         <div className="kx-version-changes" aria-live="polite">
           {changes.length ? (
-            <section>
-              <h3>Also changed on this page</h3>
-              <PassageChanges groups={changes} />
-            </section>
+            <details className="kx-disclosure" open={unseen}>
+              <summary>{countLabel(changes.length, "other change")} on this page</summary>
+              {changes.map(({ before, after }, index) => (
+                <RequirementChange key={index} before={before.join(" ")} after={after.join(" ")} />
+              ))}
+            </details>
           ) : (
             <p>{busy ? "Comparing page versions…" : "The page changed. Compare versions before you approve."}</p>
           )}
@@ -484,7 +494,11 @@ export function WorkspaceProposalReview({
   }, [id]);
   const approved =
     preview?.choices.filter((item) => item.available && selected.includes(item.id)) ?? [];
-  const hasApprovableEdits = preview?.choices.some(({ available }) => available);
+  const approvable = preview?.choices.filter(({ available }) => available).length ?? 0;
+  const shownChanges = new Set(
+    preview?.choices.flatMap(({ citations = [] }) => citations).flatMap(({ quote, currentQuote }) =>
+      quote && currentQuote ? [changeKey(quote, currentQuote)] : []),
+  );
   const summary = preview?.choices.reduce(
     (counts, choice) => {
       counts[reviewState(choice)]++;
@@ -585,7 +599,7 @@ export function WorkspaceProposalReview({
           <Heading>{preview?.name ?? "Review proposal"}</Heading>
           {!practice && preview?.createdAt && (
             <p className="kx-meta">
-              <span>{preview.agentProposal ? "From an agent" : "From a person"}</span>
+              <span>Suggested by {preview.agentProposal ? preview.agentName ?? "an agent" : "a person"}</span>
               <span aria-hidden="true">·</span>
               <time dateTime={preview.createdAt}>{projectDate(preview.createdAt)}</time>
             </p>
@@ -689,6 +703,8 @@ export function WorkspaceProposalReview({
                   <h4>Requirement {index + 1}</h4>
                   <SupportingRequirement
                     cite={{ ...cite, required: [...fields.values()].some(({ required }) => required) }}
+                    label="From"
+                    shownChanges={shownChanges}
                     checkpointId={preview.checkpointId}
                     readComparison={readComparison}
                   />
@@ -724,11 +740,6 @@ export function WorkspaceProposalReview({
                           ? "Changed in " + (choice.source.kind === "jira" ? "Jira" : "Confluence")
                           : reviewStateLabel[state]}
                       </Status>
-                      {!readOnly && choice.hold === "evidence_changed" && (
-                        <Button disabled={busy} onClick={() => void startRepair(choice.id)}>
-                          <Wrench size={15} aria-hidden="true" /> Fix {field.toLowerCase()}
-                        </Button>
-                      )}
                       {!example && !readOnly && choice.hold !== "evidence_unavailable" &&
                         (choice.hold || choice.conflict || (choice.citations?.length ?? 0) >= 2) && (
                         <MoreActions label={"More actions for " + choiceHeading(choice)}>
@@ -838,6 +849,7 @@ export function WorkspaceProposalReview({
                         <SupportingRequirement
                           key={JSON.stringify([index, cite.source, cite.quote, cite.status, cite.savedVersion, cite.version])}
                           cite={cite}
+                          shownChanges={shownChanges}
                           checkpointId={preview.checkpointId}
                           readComparison={readComparison}
                         />
@@ -873,6 +885,11 @@ export function WorkspaceProposalReview({
                         : "Approve " + field.toLowerCase()}
                   </label>
                 )}
+                {!practice && !readOnly && choice.hold === "evidence_changed" && (
+                  <Button className="kx-fix" disabled={busy} onClick={() => void startRepair(choice.id)}>
+                    <Wrench size={15} aria-hidden="true" /> Fix {field.toLowerCase()}
+                  </Button>
+                )}
                 {practice && !readOnly && choice.hold === "evidence_changed" && (
                   <Button variant="ghost" disabled={busy} onClick={() => void startRepair(choice.id)}>
                     Write a replacement
@@ -881,7 +898,7 @@ export function WorkspaceProposalReview({
               </article>
             );
           })}
-          {!readOnly && hasApprovableEdits && (
+          {!readOnly && approvable > 0 && (
             <>
               {approvalError && <Feedback kind="error"><ErrorNotice error={approvalError} /></Feedback>}
               <div className={practice ? "kx-approval" : "kx-approval-dock kx-review-footer"}>
@@ -899,6 +916,12 @@ export function WorkspaceProposalReview({
                   onChange={(e) => setReason(e.target.value)}
                 />
               </label>
+              {!practice && (
+                <p className="kx-approval-status" aria-live="polite">
+                  {approved.length} of {countLabel(approvable, "edit")} selected.
+                  {!!summary?.held && ` ${summary.held} on hold won't be published.`}
+                </p>
+              )}
               <div className="kx-review-footer-actions">
                 <Button
                   type="submit"
@@ -1084,12 +1107,19 @@ export function WorkspaceReceipt({
   const published = receipt?.steps.some((step) => step.status === "applied");
   const heldAtApproval = practice ? 0 : (receipt?.heldAtApproval ?? 0);
   const showReviewNearSummary = verified && heldAtApproval > 0;
-  const reviewAction = receipt && (
+  // An unfinished approval only needs the proposal for edits it didn't include.
+  const finishing = !practice && !verified && !held;
+  const otherEdits = receipt?.otherEdits ?? 0;
+  const reviewAction = receipt && (!finishing || heldAtApproval + otherEdits > 0) && (
     <Button onClick={() => onReview(receipt.proposalId)}>
       {held
         ? "Review remaining changes"
         : practice
           ? "See your review"
+          : finishing
+            ? heldAtApproval
+              ? "Review " + countLabel(heldAtApproval, "edit") + " on hold"
+              : "See " + countLabel(otherEdits, "other edit")
           : heldAtApproval
             ? "Return to review"
             : "Open proposal"}
@@ -1193,7 +1223,7 @@ export function WorkspaceReceipt({
     <>
       {!practice && !example && (
         <PageTitle
-          title={receipt?.proposalName ? (verified ? "Result · " : "Publish · ") + receipt.proposalName : "Publish"}
+          title={receipt?.proposalName ? (verified ? "Result · " : held ? "Publish · " : "Finish publishing · ") + receipt.proposalName : "Publish"}
           actions={canUndo ? <MoreActions label="More publish actions">{undo}</MoreActions> : undefined}
         />
       )}
@@ -1213,7 +1243,7 @@ export function WorkspaceReceipt({
                 : next?.status === "verification_required"
                   ? "Check what reached Jira"
                   : receipt
-                    ? "Ready to publish"
+                    ? countLabel(pendingCount, "edit") + " approved, not published yet"
                     : "Publish"}
         </h2>
         {!verified && (
@@ -1317,6 +1347,14 @@ export function WorkspaceReceipt({
                         ))}
                       </details>
                     )}
+                    {!practice && step.source && step.approvedChanges?.map(({ field, current, value }) => (
+                      <div key={field} className="kx-approved-change">
+                        {fields.length !== 1 && <strong>{fieldLabel(field, step.source!.kind)}</strong>}
+                        <FocusedDiff approved choice={{
+                          source: step.source!, field, base: current, current, proposed: value, conflict: false,
+                        }} />
+                      </div>
+                    ))}
                     {!practice && applied && step.hasEvidence && (
                       <PublishedEvidence
                         key={receipt.id + ":" + step.index}

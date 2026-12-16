@@ -441,9 +441,6 @@ command("workspace.load", async (actor, payload) => {
     visibleProposals.flatMap(({ id, branchId }) => branchId ? [[id, branchId]] : []),
   );
   const repairs = new Map(branches.map(({ id, data }) => [id, data.repair]));
-  const reviewed = new Set<string>();
-  const published = new Set<string>();
-  const fixed = new Set<string>();
   const verified = new Set<string>();
   for (const { data } of publications) {
     const branchId = visibleBranches.get(data.proposalId);
@@ -453,22 +450,16 @@ command("workspace.load", async (actor, payload) => {
       for (const field of fields) {
         const edit = sourceKey(source) + ":" + field;
         const key = data.proposalId + ":" + edit;
-        reviewed.add(key);
-        if (status === "applied" || status === "already_present") {
-          verified.add(key);
-          const visited = new Set([data.proposalId]);
-          let scope = repair;
-          while (scope?.field === field && sourceKey(scope.source) === sourceKey(source) &&
-            !visited.has(scope.proposalId)) {
-            verified.add(scope.proposalId + ":" + edit);
-            visited.add(scope.proposalId);
-            scope = repairs.get(visibleBranches.get(scope.proposalId) ?? "");
-          }
+        if (status !== "applied" && status !== "already_present") continue;
+        verified.add(key);
+        const visited = new Set([data.proposalId]);
+        let scope = repair;
+        while (scope?.field === field && sourceKey(scope.source) === sourceKey(source) &&
+          !visited.has(scope.proposalId)) {
+          verified.add(scope.proposalId + ":" + edit);
+          visited.add(scope.proposalId);
+          scope = repairs.get(visibleBranches.get(scope.proposalId) ?? "");
         }
-        if (status !== "applied") continue;
-        published.add(key);
-        if (repair?.field === field && sourceKey(repair.source) === sourceKey(source))
-          fixed.add(repair.proposalId + ":" + edit);
       }
     }
   }
@@ -500,7 +491,6 @@ command("workspace.load", async (actor, payload) => {
     canManage: actor.canManage,
     ...(includeAgentTasks && { agents: await listAgentActivity(store) }),
     ...(validRecordId(appId) && { mcpAddress: "https://mcp.atlassian.com/forge/" + appId }),
-    workKept: { reviewed: reviewed.size, published: published.size, fixed: fixed.size },
     scope: scope
       ? { ...scope.data, sources: actor.canManage ? scope.data.sources : [] }
       : null,

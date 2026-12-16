@@ -32,8 +32,8 @@ test("onboarding enables tracking and only shows observed coverage after the fir
   const example = page.getByRole("figure", { name: "Example: one rule changed" });
   await expect(example.getByRole("listitem").filter({ hasText: "Title" })).toContainText("On hold");
   await expect(example.getByRole("listitem").filter({ hasText: "Description" })).toContainText("Ready for review");
-  await expect(page.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Recently saved" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review queue" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
   expect((await calls(page)).filter(({ action }) => action === "checkpointHistory")).toHaveLength(0);
 
   await page.getByRole("button", { name: "Turn on tracking for NOVA" }).click();
@@ -222,6 +222,94 @@ test("History search only filters saved versions", async ({ page }) => {
   await expect(content.getByText("approval reason", { exact: false })).toHaveCount(0);
 });
 
+test("Overview explains which rule changes put edits on hold", async ({ page }) => {
+  await page.goto(forge + "/?fixture=overview-attention#/jira");
+  const card = page.locator(".kx-panel").filter({
+    has: page.getByRole("heading", { name: "Changed requirements", exact: true }),
+  });
+  const rules = card.getByRole("listitem");
+  await expect(rules).toHaveCount(3);
+  await expect(rules.first().locator("dd")).toHaveText([
+    "Shoppers must sign in before checkout.", "Shoppers may check out as guests.",
+  ]);
+  await expect(rules.last().locator("dd").last()).toHaveText("Removed");
+  await expect(rules.last()).toContainText("NOVA-7 · Check guest checkout");
+  // One suggestion opens directly. Edits from several open the list.
+  await expect(rules.first().getByRole("link", { name: /^Review 1 edit/ })).toHaveAttribute("href", /record=proposal&id=proposal$/);
+  await expect(rules.nth(1).getByRole("link", { name: /^Review 2 edits/ })).toHaveAttribute("href", /view=project-reviews$/);
+
+  await expect(rules.nth(1)).toContainText("2 edits on hold");
+  // The whole block is the link, and its arrow stays on the right for any page name.
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 900 });
+    const gaps = await rules.evaluateAll((items) => items.map((item) => {
+      const link = item.querySelector("a")!.getBoundingClientRect();
+      const arrow = item.querySelector("svg")!.getBoundingClientRect();
+      return { fills: link.width === item.getBoundingClientRect().width, right: Math.round(link.right - arrow.right) };
+    }));
+    expect(gaps.every(({ fills, right }) => fills && right === gaps[0].right)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(card.getByText("1–3 of 6")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Previous requirements" })).toBeDisabled();
+  await card.getByRole("button", { name: "Next requirements" }).click();
+  await expect(card.getByText("4–6 of 6")).toBeVisible();
+  await expect(rules.last().locator("dd").last()).toHaveText("Removed or rewritten");
+  await expect(card.getByRole("button", { name: "Next requirements" })).toBeDisabled();
+  await card.getByRole("button", { name: "Previous requirements" }).click();
+  await expect(card.getByText("1–3 of 6")).toBeVisible();
+
+  await rules.first().locator(".kx-rule-after").click();
+  await expect(page).toHaveURL(/record=proposal&id=proposal$/);
+
+  // A short list has no page buttons, and a new project has no empty cards.
+  await page.goto(forge + "/?fixture=who-changed#/jira");
+  await expect(rules).toHaveCount(1);
+  await expect(card.getByRole("navigation")).toHaveCount(0);
+  await page.goto(forge + "/?fixture=empty-project#/jira");
+  await expect(page.getByRole("heading", { name: "Start here" })).toBeVisible();
+  await expect(page.locator(".kx-edits")).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+});
+
+test("edit and rule cards can be hidden and stay hidden", async ({ page }) => {
+  await page.goto(forge + "/?fixture=overview-attention#/jira");
+  await page.getByRole("button", { name: "Hide suggested edits" }).click();
+  await expect(page.locator(".kx-edits-bar")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show suggested edits" })).toBeFocused();
+  await page.getByRole("button", { name: "Hide changed requirements" }).click();
+  await expect(page.locator(".kx-rule")).toHaveCount(0);
+
+  await page.reload();
+  const show = page.getByRole("button", { name: "Show changed requirements" });
+  await expect(show).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Suggested edits" })).toBeVisible();
+  await expect(page.locator(".kx-edits-bar, .kx-rule")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Hide recent activity" })).toBeVisible();
+  await show.click();
+  await expect(page.locator(".kx-rule")).toHaveCount(3);
+});
+
+test("Recent activity can be hidden and stays hidden", async ({ page }) => {
+  await page.goto(forge + "/?fixture=overview-attention#/jira");
+  const panel = page.locator(".kx-panel").filter({
+    has: page.getByRole("heading", { name: "Recent activity", exact: true }),
+  });
+  await expect(panel.locator(".kx-history-row").first()).toBeVisible();
+  await panel.getByRole("button", { name: "Hide recent activity" }).click();
+  await expect(panel.locator(".kx-history-row")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Show recent activity" })).toBeFocused();
+
+  await page.reload();
+  const show = panel.getByRole("button", { name: "Show recent activity" });
+  await expect(show).toBeVisible();
+  expect((await calls(page)).filter(({ action }) => action === "checkpointHistory")).toEqual([]);
+  await show.click();
+  await expect(panel.locator(".kx-history-row").first()).toBeVisible();
+  await page.reload();
+  await expect(panel.getByRole("button", { name: "Hide recent activity" })).toBeVisible();
+});
+
 test("History says who changed each task and page", async ({ page }) => {
   await page.goto(forge + "/?fixture=who-changed#/jira?view=history");
   const rows = page.locator(".kx-history-row");
@@ -285,13 +373,15 @@ test("held evidence is inline and the selected edit is approved, published and v
   const title = page.locator(".kx-review-field").filter({
     has: page.getByRole("heading", { name: "NOVA-6 · Title", exact: true }),
   });
-  await expect(page.getByText("From an agent", { exact: true })).toBeVisible();
-  const excerpts = title.locator("blockquote");
-  await expect(excerpts).toHaveCount(2);
-  await expect(excerpts.first()).toHaveCSS("padding-left", "12px");
-  await expect(excerpts.first()).toContainText("Shoppers must sign in before checkout.");
-  await expect(excerpts.last()).toContainText("Shoppers may check out as guests.");
-  await expect(excerpts.locator("small")).toHaveText(["Before · v6", "Now · v7"]);
+  await expect(page.getByText("Suggested by Codex", { exact: true })).toBeVisible();
+  await expect(title.locator(".kx-rule-before dd")).toHaveText(["Shoppers must sign in before checkout.", "v6"]);
+  await expect(title.locator(".kx-rule-after dd")).toHaveText(["Shoppers may check out as guests.", "v7"]);
+  // The fix comes after the reason for it.
+  await expect(title.locator(":scope > :last-child")).toHaveText("Fix title");
+  // The title already shows this change, so it's folded under the description.
+  const other = page.locator(".kx-version-changes details");
+  await expect(other.locator("summary")).toHaveText("1 other change on this page");
+  await expect(other).toHaveJSProperty("open", false);
   await page.getByLabel("More proposal actions").click();
   await expect(page.getByRole("button", { name: "Check for changes" })).toBeVisible();
   await page.getByLabel("More proposal actions").click();
@@ -315,8 +405,10 @@ test("held evidence is inline and the selected edit is approved, published and v
   const footer = page.locator(".kx-review-footer");
   await expect(footer).toHaveCSS("position", "sticky");
   await expect(footer.getByText("Select an edit to approve.")).toBeVisible();
+  await expect(footer.getByText("0 of 1 edit selected. 1 on hold won't be published.")).toBeVisible();
   await expect(page.locator(".kx-review .button-primary")).toHaveCount(1);
   await page.getByRole("checkbox", { name: "Approve description" }).check();
+  await expect(footer.getByText("1 of 1 edit selected. 1 on hold won't be published.")).toBeVisible();
   const approve = footer.getByRole("button", { name: "Approve and publish 1 edit", exact: true });
   await expect(approve).toBeDisabled();
   await footer.getByLabel("Why are you approving this?").fill("The original-order requirement still applies.");
@@ -405,10 +497,10 @@ test("an exception below an unchanged quote appears without a click", async ({
     has: page.getByRole("heading", { name: "NOVA-6 · Description", exact: true }),
   });
   const preview = description.locator(".kx-version-changes");
-  await expect(preview.getByRole("heading", { name: "Also changed on this page" })).toBeVisible();
+  await expect(preview.locator("summary")).toHaveText(/other changes? on this page/);
   const exception =
     "Exception: retrying a payment during a dispute must create a new order.";
-  await expect(preview.locator("ins").filter({ hasText: exception })).toBeVisible();
+  await expect(preview.locator(".kx-rule-after").filter({ hasText: exception })).toBeVisible();
   await expect(preview).not.toContainText("Every payment retry must reuse the original order.");
   await expect(description.getByText("Quote still matches v7")).toBeVisible();
   await expect(description.locator(".kx-evidence-current")).toHaveCount(0);
@@ -430,7 +522,7 @@ test("an exception below an unchanged quote appears without a click", async ({
 
 test("different quotes from one page share one comparison per review", async ({ page }) => {
   await page.goto(forge + "/?fixture=two-quotes" + proposal);
-  await expect(page.getByRole("heading", { name: "Also changed on this page" })).toHaveCount(2);
+  await expect(page.getByText(/other changes? on this page/)).toHaveCount(2);
   await page.getByRole("checkbox", { name: "Approve description" }).first().check();
   expect((await calls(page)).filter(({ action }) => action === "compare")).toHaveLength(1);
 });
@@ -447,7 +539,7 @@ test("a new project explains that an agent needs a task, then finds it", async (
   await expect(start.getByRole("link")).toHaveText([
     "Connect an agent", "Ask an agent", "Try the 2-minute example", "practice with real Jira tasks",
   ]);
-  await expect(content.getByRole("heading", { name: "Needs your decision" })).toHaveCount(0);
+  await expect(content.getByRole("heading", { name: "Review queue" })).toHaveCount(0);
   await expect(content.getByText("Kinlet saves your tasks and pages here when they're new or change.")).toBeVisible();
 
   await page.evaluate(() => { location.hash = "/jira?view=agents&task=new"; });
@@ -631,6 +723,49 @@ test("approving two edits publishes and verifies each without opening a retry pa
   expect((await calls(page)).filter(({ action }) => action === "publishNext")).toHaveLength(2);
 });
 
+test("an unfinished approval shows its text and only links back for other edits", async ({ page }) => {
+  const receipt = "#/jira?view=workspace&record=publication&id=receipt";
+  await page.goto(forge + "/?fixture=unfinished-publish" + receipt);
+  const content = page.locator("#kinlet-content");
+  await expect(content.getByRole("heading", { name: /^Finish publishing · / })).toBeVisible();
+  await expect(content.getByRole("heading", { name: "1 edit approved, not published yet" })).toBeVisible();
+  await expect(content.locator(".kx-diff-after")).toHaveText(/Will be added\s*A failed payment can be retried/);
+  await expect(content.getByRole("button", { name: "Open proposal" })).toHaveCount(0);
+  await content.getByRole("button", { name: "Review 1 edit on hold" }).click();
+  await expect(page).toHaveURL(/record=proposal&id=proposal$/);
+
+  await page.goto("about:blank");
+  await page.goto(forge + "/?fixture=left-out-edit" + receipt);
+  await expect(content.getByRole("button", { name: "See 1 other edit" })).toBeVisible();
+
+  // Nothing else is left to review, so publishing is the only step.
+  await page.goto("about:blank");
+  await page.goto(forge + "/" + receipt);
+  const publish = content.getByRole("button", { name: "Publish 1 edit to Jira" });
+  await expect(publish).toBeVisible();
+  await expect(content.getByRole("button", { name: /Open proposal|on hold|other edit/ })).toHaveCount(0);
+  await publish.click();
+  await expect(content.getByRole("heading", { name: "Published", exact: true })).toBeVisible();
+  await expect(content.locator(".kx-diff")).toHaveCount(0);
+});
+
+test("each review opens its own edits", async ({ page }) => {
+  await page.goto(forge + "/?fixture=overview-attention#/jira?view=project-reviews");
+  await expect(page.getByText("Approved, not published yet", { exact: true }).filter({ visible: true })).toHaveCount(0);
+  // An edit on hold doesn't hide the one that can be approved now.
+  const tracking = page.getByRole("link", { name: "Review Order tracking proposal" });
+  await expect(tracking.getByText("1 ready for review", { exact: true })).toBeVisible();
+  await expect(tracking.getByText("On hold", { exact: true })).toBeVisible();
+  await tracking.click();
+  await expect(page.getByRole("heading", { name: "Order tracking proposal" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "NOVA-9 · Description" })).toBeVisible();
+  await expect(page.getByText("Suggested by a person", { exact: true })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Approve description" }).check();
+  await page.getByLabel("Why are you approving this?").fill("Shoppers keep asking where their order is.");
+  await page.getByRole("button", { name: "Approve and publish 1 edit" }).click();
+  await expect(page.getByText("NOVA-9 description updated in Jira.")).toBeVisible();
+});
+
 test("an interrupted batch pauses before writing the next approved edit", async ({ page }) => {
   await page.goto(forge + "/?fixture=interrupted-publication" + proposal);
   await approveTwoEdits(page);
@@ -781,7 +916,7 @@ async function completeGuidedExample(
   await expect(content.getByText("1 on hold", { exact: true })).toBeVisible();
   await expect(content.getByText("The requirement it quotes changed in v7.")).toBeVisible();
   await expect(content.getByRole("checkbox", { name: "Approve title" })).toHaveCount(0);
-  await expect(content.locator(".kx-evidence .kx-version-changes ins")).toHaveText("Shoppers may check out as guests.");
+  await expect(content.locator(".kx-evidence .kx-version-changes .kx-rule-after dd")).toHaveText("Shoppers may check out as guests.");
   await inspect?.("approval");
 
   await content.getByRole("checkbox", { name: "Approve description" }).check();
@@ -830,7 +965,7 @@ test("the real Review and Fix screens complete the example entirely in memory", 
   await content.getByRole("link", { name: "Exit example" }).click();
   await expect(content.getByRole("heading", { name: "Help", exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "Project navigation" }).getByRole("link", { name: "Overview" }).click();
-  await expect(content.getByRole("heading", { name: "So far" })).toBeVisible();
+  await expect(content.getByRole("heading", { name: "Suggested edits" })).toBeVisible();
   await expect(content.getByText("Example only", { exact: true })).toBeVisible();
   await expect(content.getByText("1 edit kept · 1 edit fixed", { exact: true })).toBeVisible();
   expect((await calls(page)).filter(({ action }) =>
@@ -844,7 +979,7 @@ test("the real Review and Fix screens complete the example entirely in memory", 
   await expect(content.getByRole("heading", { name: "Published" })).toBeVisible();
   await page.getByRole("navigation", { name: "Project navigation" })
     .getByRole("link", { name: "Overview" }).click();
-  await expect(content.locator(".kx-work-kept")).toContainText("Edit reviewed");
+  await expect(content.locator(".kx-edits-legend")).toContainText("1 published");
   await expect(content.getByText("Example only", { exact: true })).toHaveCount(0);
 });
 
@@ -960,7 +1095,7 @@ test("Agents explains how to start tracking and creates nothing when tracking is
 });
 
 test("Reviews separates open decisions from verified publications", async ({ page }) => {
-  await page.goto(forge + "/?fixture=overview-attention#/jira?view=project-reviews");
+  await page.goto(forge + "/?fixture=unfinished-publish#/jira?view=project-reviews");
   const content = page.locator("#kinlet-content");
   const open = content.getByRole("tab", { name: "To review (2)", exact: true });
   const published = content.getByRole("tab", { name: "Published", exact: true });
@@ -971,7 +1106,7 @@ test("Reviews separates open decisions from verified publications", async ({ pag
   await expect(rows.getByText("From a person", { exact: true })).toBeVisible();
   const checkout = rows.getByRole("link", { name: "Publish Nova checkout — eligibility and payment retry" });
   await expect(rows.getByText("Nova checkout — eligibility and payment retry", { exact: true })).toHaveCount(1);
-  await expect(checkout.getByText("Ready to publish", { exact: true })).toBeVisible();
+  await expect(checkout.getByText("Approved, not published yet", { exact: true })).toBeVisible();
   await expect(checkout).toHaveAttribute("href", /record=publication&id=receipt$/);
   await open.focus();
   await page.keyboard.press("ArrowRight");
@@ -1053,16 +1188,17 @@ test("session retention saves on change and only offers deletion for expired ses
 test("Overview discovers held edits, approvals and unfinished publications", async ({
   page,
 }) => {
-  await page.goto(forge + "/?fixture=overview-attention#/jira");
+  await page.goto(forge + "/?fixture=unfinished-publish#/jira");
   const decisionPanel = page.locator("section").filter({
-    has: page.getByRole("heading", { name: "Needs your decision", exact: true }),
+    has: page.getByRole("heading", { name: "Review queue", exact: true }),
   });
   const decisions = decisionPanel.getByRole("list", { name: "Decisions", exact: true });
-  await expect(decisions.getByText("Ready for review", { exact: true })).toBeVisible();
-  await expect(decisions.getByText("Ready to publish", { exact: true })).toBeVisible();
+  await expect(decisions.getByText("On hold", { exact: true })).toHaveCount(2);
+  await expect(decisions.getByText("1 ready for review", { exact: true })).toHaveCount(1);
+  await expect(decisions.getByText("Approved, not published yet", { exact: true })).toBeVisible();
   await expect(decisions.getByRole("link", { name: "Review Order tracking proposal" }))
     .toHaveAttribute("href", /record=proposal&id=unreviewed/);
-  await expect(decisions.getByText("Ready to publish")).toBeVisible();
+  await expect(decisions.getByText("Approved, not published yet")).toBeVisible();
   const publish = decisions.getByRole("link", { name: /^Publish / });
   await expect(publish).toHaveAttribute("href", /record=publication&id=receipt/);
   await expect(decisions.getByRole("link")).toHaveCount(2);
@@ -1071,12 +1207,12 @@ test("Overview discovers held edits, approvals and unfinished publications", asy
   await expect(tabs.getByRole("link", { name: "Reviews (2)", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open reviews", exact: true })).toHaveCount(0);
   const workKept = page.locator(".kx-panel").filter({
-    has: page.getByRole("heading", { name: "So far", exact: true }),
+    has: page.getByRole("heading", { name: "Suggested edits", exact: true }),
   });
-  await expect(workKept.locator("dd")).toHaveText(["3", "2", "1"]);
-  await expect(workKept.locator("dt")).toHaveText(["Edits reviewed", "Edits published", "Held edit fixed"]);
+  await expect(workKept.getByRole("listitem")).toHaveText(["6 published", "2 pending", "7 on hold"]);
+  await expect(workKept.locator(".kx-edits-bar > span")).toHaveCount(3);
   const recent = page.locator(".kx-panel").filter({
-    has: page.getByRole("heading", { name: "Recently saved", exact: true }),
+    has: page.getByRole("heading", { name: "Recent activity", exact: true }),
   });
   await expect(recent.locator(".kx-timeline > li")).toHaveCount(4);
   await expect(recent.getByText("Whole project", { exact: true })).toHaveCount(0);
@@ -1225,8 +1361,8 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "?fixture=syncing#/jira", ready: /Saving the first versions/ },
     { url: "?fixture=error#/jira", ready: "Kinlet couldn't sync this project. Try again." },
     {
-      url: "?fixture=overview-attention#/jira",
-      ready: "Ready to publish",
+      url: "?fixture=unfinished-publish#/jira",
+      ready: "Approved, not published yet",
     },
     {
       url: "?fixture=overview-error#/jira",
@@ -1241,7 +1377,7 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "#/jira?view=project-reviews", ready: "Nova checkout — eligibility and payment retry" },
     { url: proposal, ready: "1 on hold" },
     { url: "?fixture=target-conflict" + proposal, ready: "Changed in Jira" },
-    { url: "?fixture=retained-quote" + proposal, ready: "Also changed on this page" },
+    { url: "?fixture=retained-quote" + proposal, ready: "on this page" },
     { url: "?fixture=unchanged-evidence" + proposal, ready: "Quote still matches v7" },
     { url: "?fixture=shared-evidence" + proposal, ready: "3 on hold" },
     { url: "?fixture=empty-description" + proposal, ready: "This description is currently empty." },
@@ -1252,7 +1388,7 @@ test("judge-path screens keep implementation details out of visible copy", async
     { url: "?fixture=verified#/jira?view=workspace&record=publication&id=receipt", ready: "Published" },
     {
       url: "?fixture=multiple-publication-steps#/jira?view=workspace&record=publication&id=receipt",
-      ready: "Ready to publish",
+      ready: "2 edits approved, not published yet",
     },
     { url: "#/jira?view=settings", ready: "Check for changes" },
     { url: "#/jira?view=help", ready: "Try the 2-minute example", help: true, practice: true },

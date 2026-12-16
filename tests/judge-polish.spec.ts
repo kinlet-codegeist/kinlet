@@ -10,7 +10,8 @@ const screens = [
   ["?fixture=member#/jira", "A project admin can turn on tracking."],
   ["?fixture=syncing#/jira", /Saving the first versions/],
   ["#/jira", "Overview"],
-  ["?fixture=overview-attention#/jira", "Ready to publish"],
+  ["?fixture=overview-attention#/jira", "Changed requirements"],
+  ["?fixture=unfinished-publish#/jira", "Approved, not published yet"],
   ["?fixture=overview-error#/jira", "Couldn't load reviews."],
   ["?fixture=guided-offline#/jira?example=guided", "Step 1 of 4"],
   ["?fixture=overview-attention#/jira?view=project-reviews", "To review (2)"],
@@ -33,7 +34,8 @@ const screens = [
   ["#/jira?view=settings", "Check for changes"],
   ["?fixture=member#/jira?view=settings", "A project admin can change these settings."],
   ["#/jira?view=help", "Try the 2-minute example"],
-  [publish, "Ready to publish"],
+  [publish, "1 edit approved, not published yet"],
+  ["?fixture=unfinished-publish" + publish, "Review 1 edit on hold"],
   ["?fixture=verify" + publish, "Check what reached Jira"],
   ["?fixture=verified" + publish, "NOVA-6 description updated in Jira."],
   ["?fixture=task-review", "Copy agent instructions"],
@@ -134,7 +136,7 @@ for (const theme of ["light", "dark"]) {
       await lastEdit.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await expect.poll(async () => {
         const [card, bar] = await Promise.all([lastEdit.boundingBox(), dock.boundingBox()]);
-        return !!card && !!bar && card.y >= 0 && card.y + card.height <= bar.y + 1 && bar.height <= 72;
+        return !!card && !!bar && card.y >= 0 && card.y + card.height <= bar.y + 1 && bar.height <= 84;
       }).toBe(true);
       await page.setViewportSize({ width, height: 699 });
       await expect(dock).toHaveCSS("position", "static");

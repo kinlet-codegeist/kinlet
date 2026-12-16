@@ -16,6 +16,8 @@ const mcpAddress = "https://mcp.atlassian.com/forge/" + (
 );
 const isNewProject = fixture === "empty-project";
 const isEmpty = fixture === "empty" || fixture === "member" || isNewProject;
+// "unfinished-publish" adds an approval that was interrupted before it reached Jira.
+const manyReviews = fixture === "overview-attention" || fixture === "unfinished-publish";
 const at = "2026-11-26T20:16:52-06:00";
 const project = { id: "10205", key: "NOVA" };
 const task = { kind: "jira", id: "10411" } as const;
@@ -88,6 +90,23 @@ const explained = [
   };
 });
 const savedMilestones: Array<typeof namedMilestone> = [];
+const delivery = { source: { kind: "confluence", id: "3866950" }, label: "Delivery and returns policy" };
+const payments = { source: { kind: "confluence", id: "3866951" }, label: "Payment rules for every country where Nova Commerce sells" };
+const changedRules = [
+  { source: policy, label: policyTitle, before: signIn, after: guest, held: 1, proposalIds: ["proposal"] },
+  { ...delivery, before: "Orders over $50 ship for free.", after: "Orders over $75 ship for free.", held: 2, proposalIds: ["unreviewed", "proposal"] },
+  {
+    source: { kind: "jira", id: "10412" }, taskKey: "NOVA-7", label: "Check guest checkout",
+    before: "Guests must confirm their email before paying.", removed: true, held: 1, proposalIds: ["proposal"],
+  },
+  {
+    ...payments, held: 1, proposalIds: ["proposal"],
+    before: "If a card payment fails, retry it three times, wait ten minutes between attempts, and email the shopper after the last one.",
+    after: "If a card payment fails, retry it once, then ask the shopper to choose another way to pay and keep their cart for seven days.",
+  },
+  { ...delivery, before: "Returns are free for 30 days.", after: "Returns are free for 14 days.", held: 1, proposalIds: ["proposal"] },
+  { ...payments, before: "Show prices without tax.", held: 1, proposalIds: ["proposal"] },
+];
 const branch = {
   id: "nova-branch",
   name: "Nova checkout review",
@@ -132,6 +151,7 @@ let revision = 1;
 let repairDraft: DraftChange = { source: task, title: oldTitle };
 let repairProposalName = "Nova checkout title repair";
 let chosen: string[] = [];
+let approvedProposal = "proposal";
 let stepStatus: PublicationStep["status"] =
   fixture === "verified"
     ? "applied"
@@ -183,6 +203,29 @@ const wording: ReviewChoice = {
   evidence: "body-evidence",
   citations: [{ ...cite, status: "current", quote: retry }],
 };
+// A second, unrelated suggestion, so two reviews never open the same edits.
+const trackingName = "Order tracking proposal";
+const trackingTask = {
+  source: { kind: "jira", id: "10419" }, taskKey: "NOVA-9", label: "Show order tracking",
+} as const;
+const deliveryCite = { ...cite, ...delivery, source: { kind: "confluence", id: "3866950" }, savedVersion: "3", version: "4" } as const;
+const trackingBody = "Show where the order is after it ships.";
+const trackingEdits: ReviewChoice[] = [
+  {
+    ...title, ...trackingTask, id: "tracking-title", base: trackingTask.label, current: trackingTask.label,
+    proposed: "Show order tracking and free delivery over $50", evidence: "tracking-title-evidence",
+    citations: [{
+      ...deliveryCite, status: "changed",
+      quote: "Orders over $50 ship for free.", currentQuote: "Orders over $75 ship for free.",
+    }],
+  },
+  {
+    ...wording, ...trackingTask, id: "tracking-body", base: trackingBody, current: trackingBody,
+    proposed: trackingBody + "\n\nEmail the shopper a tracking link when the order ships.",
+    evidence: "tracking-body-evidence",
+    citations: [{ ...deliveryCite, savedVersion: "4", status: "current", quote: "Every order gets a tracking link by email." }],
+  },
+];
 const repaired: ReviewChoice = {
   ...title,
   hold: undefined,
@@ -290,6 +333,9 @@ export async function invoke(
 ) {
   const action = key.replace(/^workspace\./, "");
   calls.push({ action, payload });
+  const openReceipt = fixture === "unfinished-publish" || stepStatus === "applied"
+    ? [{ id: "receipt", proposalId: approvedProposal, approvedAt: at, steps: [stepStatus] }]
+    : [];
   switch (action) {
     case "taskReviewContext":
       return {
@@ -317,7 +363,7 @@ export async function invoke(
         scope: isEmpty ? null : { revision: 1, sources: [task, policy] },
         checkpoints: isEmpty ? [] : [milestone, older, ...(payload.includeBranchVersions ? [repairCheckpoint] : [])],
         ...(payload.includeAgentTasks && {
-          agents: fixture === "agents" || fixture === "overview-attention" ? [
+          agents: fixture === "agents" || manyReviews ? [
             { name: "Codex", lastUsedAt: new Date(Date.now() - 2 * 3600_000).toISOString() },
             { name: "Claude Code", lastUsedAt: new Date(Date.now() - 26 * 3600_000).toISOString() },
           ] : [],
@@ -347,28 +393,34 @@ export async function invoke(
                 id: "done-proposal", name: "Checkout title fix", branchId: repairBranch.id,
                 runId: doneRun.id, createdAt: at, done: true,
               }] : []),
-              ...(fixture === "overview-attention" ? [
-                { id: "unreviewed", name: "Order tracking proposal", branchId: branch.id, createdAt: at },
+              ...(manyReviews ? [
+                { id: "unreviewed", name: trackingName, branchId: branch.id, createdAt: at },
                 { id: "closed", name: "Completed catalog proposal", branchId: branch.id, createdAt: at },
               ] : []),
             ],
         publications:
-          fixture === "verified" || fixture === "overview-attention" ||
+          fixture === "verified" || manyReviews ||
           (fixture === "guided-offline" && stepStatus === "applied")
             ? [
-                { id: "receipt", proposalId: "proposal", approvedAt: at, steps: [stepStatus] },
-                ...(fixture === "overview-attention" ? [{
+                ...openReceipt,
+                ...(manyReviews ? [{
                   id: "closed-receipt", proposalId: "closed", approvedAt: at, steps: ["applied"],
                 }] : []),
               ]
             : [],
-        workKept: fixture === "overview-attention"
-          ? { reviewed: 3, published: stepStatus === "applied" ? 3 : 2, fixed: 1 }
-          : { reviewed: 1, published: stepStatus === "applied" ? 1 : 0, fixed: 0 },
       };
     case "attention":
       if (reviewsUnavailable) throw new Error("Could not check reviews");
       return {
+        edits: {
+          ...isEmpty || (fixture === "guided-offline" && stepStatus !== "applied") ? { published: 0, waiting: 0, held: 0 }
+            : manyReviews
+            ? { published: stepStatus === "applied" ? 7 : 6, waiting: stepStatus === "applied" ? 1 : 2, held: 7 }
+            : { published: stepStatus === "applied" ? 1 : 0, waiting: stepStatus === "applied" ? 0 : 1, held: 1 },
+          leftOut: 0,
+          recentOnly: false,
+        },
+        changedRules: isEmpty ? [] : manyReviews ? changedRules : changedRules.slice(0, 1),
         proposals: isEmpty
           ? []
           : [
@@ -378,12 +430,14 @@ export async function invoke(
                 createdAt: new Date(Date.parse(at) + i * 60000).toISOString(),
                 ...(i === 3 ? { conflicts: 1 } : { ready: 1 }),
               })) : []),
-              ...(fixture === "overview-attention"
+              ...(manyReviews
                 ? [
                     {
                       id: "unreviewed",
-                      name: "Order tracking proposal",
+                      name: trackingName,
                       createdAt: at,
+                      held: 1,
+                      ...(!(stepStatus === "applied" && approvedProposal === "unreviewed") && { ready: 1 }),
                     },
                     {
                       id: "closed",
@@ -394,14 +448,9 @@ export async function invoke(
                 : []),
             ],
         publications:
-          fixture === "overview-attention"
+          manyReviews
             ? [
-                {
-                  id: "receipt",
-                  proposalId: "proposal",
-                  approvedAt: at,
-                  steps: [stepStatus],
-                },
+                ...openReceipt,
                 {
                   id: "closed-receipt",
                   proposalId: "closed",
@@ -462,7 +511,7 @@ export async function invoke(
         ...(fixture === "unreadable-history" && { hidden: 1 }),
         checkpoints: [...savedMilestones, ...fixture === "who-changed" || fixture === "names-unavailable"
           ? [{ ...milestone, recordedAt: new Date(at).toISOString() }, ...explained.map(({ entry }) => entry), older, namedMilestone]
-          : fixture === "overview-attention"
+          : manyReviews
           ? [milestone, automatic, older, ...[1, 2, 3].map((n) => ({
               ...older,
               id: "milestone-" + n,
@@ -651,10 +700,17 @@ export async function invoke(
     case "checkoutDemoStatus":
       return { proposalId: "proposal", ticketKey: "NOVA-6", policyChanged: true, retryApplied: stepStatus === "applied" };
     case "previewProposal":
+      if (payload.proposalId === "unreviewed")
+        return {
+          createdAt: at, name: trackingName, unavailable: 0, checkpointId: milestone.id,
+          choices: trackingEdits.filter(({ id }) =>
+            !(stepStatus === "applied" && approvedProposal === "unreviewed" && chosen.includes(id))),
+        };
       return {
         createdAt: at,
         branchName: branch.name,
         agentProposal: true,
+        agentName: "Codex",
         name:
           payload.proposalId === "repair-proposal"
             ? repairProposalName
@@ -712,6 +768,7 @@ export async function invoke(
       chosen = (payload.selection as Array<{ id: string }>).map(({ id }) => id);
       if (chosen.includes("title") && payload.proposalId !== "repair-proposal")
         throw new Error("Evidence changed.");
+      approvedProposal = String(payload.proposalId);
       return { id: "receipt" };
     case "publishNext": {
       const multiple = fixture === "multiple-publication-steps" || fixture === "interrupted-publication";
@@ -747,6 +804,19 @@ export async function invoke(
             },
           ],
         };
+      if (approvedProposal === "unreviewed") {
+        const [, edit] = trackingEdits;
+        return {
+          id: "receipt", proposalId: "unreviewed", proposalName: trackingName, heldAtApproval: 1, otherEdits: 1,
+          reason: "Shoppers keep asking where their order is.", approvedAt: at, canContinue: true,
+          steps: [{
+            index: 0, label: edit.label, status: stepStatus, source: edit.source, taskKey: edit.taskKey, field: "body",
+            ...(stepStatus === "applied"
+              ? { verifiedChanges: [{ field: "body", value: edit.proposed }] }
+              : { approvedChanges: [{ field: "body", current: edit.current, value: edit.proposed }] }),
+          }],
+        };
+      }
       return {
         id: "receipt",
         proposalName,
@@ -754,7 +824,8 @@ export async function invoke(
         approvedAt: at,
         canContinue: true,
         proposalId: "proposal",
-        ...(chosen.includes("body") && { heldAtApproval: 1 }),
+        ...((chosen.includes("body") || fixture === "unfinished-publish") && { heldAtApproval: 1, otherEdits: 1 }),
+        ...(fixture === "left-out-edit" && { otherEdits: 1 }),
         steps: [
           {
             index: 0,
@@ -768,6 +839,11 @@ export async function invoke(
                 ? [{ field: "title", value: newTitle }]
                 : [{ field: "body", value: body + "\n\n" + retryCheck }],
             }),
+            ...(stepStatus === "pending" && {
+              approvedChanges: chosen.includes("title")
+                ? [{ field: "title", current: taskTitle, value: newTitle }]
+                : [{ field: "body", current: body, value: body + "\n\n" + retryCheck }],
+            }),
           },
           ...(fixture === "multiple-publication-steps" || fixture === "interrupted-publication"
             ? [
@@ -779,6 +855,9 @@ export async function invoke(
                   field: "title",
                   ...(secondStepStatus === "applied" && {
                     verifiedChanges: [{ field: "title", value: "Guest checkout requirements" }],
+                  }),
+                  ...(secondStepStatus === "pending" && {
+                    approvedChanges: [{ field: "title", current: policyTitle, value: "Guest checkout requirements" }],
                   }),
                 },
               ]

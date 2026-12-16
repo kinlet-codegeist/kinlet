@@ -3,11 +3,15 @@ import { historyChangeText } from "../data/history-change";
 import { ExampleEdit } from "../components/ExampleEdit";
 import type { Failure } from "../domain/workspace-errors";
 import { CopyReference, ErrorNotice, failureNotice, projectError, type UiError } from "../components/ErrorNotice";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Bot,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Copy,
   FileText,
   Flag,
@@ -22,6 +26,7 @@ import {
   Feedback,
   Panel,
   ProjectRow,
+  RequirementChange,
   NativeRecordLink,
   Status,
   projectDate,
@@ -35,12 +40,15 @@ import { codexInstructions, WorkspaceRetention } from "../components/WorkspaceWo
 import { JiraTaskPicker } from "../components/JiraReviewHome";
 import type {
   AgentTaskVersion,
+  ChangedRule,
   CheckpointSummary,
+  EditSummary,
   HistoryChange,
   PublicationStep,
   ReviewTemplate,
   Scope,
 } from "../domain/workspace";
+import { sourceKey } from "../domain/workspace";
 import { runtime } from "../platform/runtime";
 import { recentTickets } from "../platform/jira-checkpoints";
 import { workspaceRequest } from "../platform/workspace";
@@ -50,7 +58,6 @@ import { CrossProjectImpact, TemplateSettings } from "../components/WorkspaceEvi
 type WorkspaceSummary = {
   canManage: boolean;
   mcpAddress?: string;
-  workKept: { reviewed: number; published: number; fixed: number };
   scope: Scope | null;
   checkpoints: CheckpointSummary[];
   latestAutomaticVersion?: CheckpointSummary;
@@ -379,11 +386,13 @@ function HistoryRow({ entry, at, compact, change }: {
 function HistoryView({
   workspace,
   compact = false,
+  toggle,
   scan,
 }: {
   workspace?: WorkspaceSummary;
   compact?: boolean;
   scan?: string;
+  toggle?: ReactNode;
 }) {
   const [history, setHistory] = useState<HistoryPage>();
   const [error, setError] = useState<UiError | string>("");
@@ -475,8 +484,14 @@ function HistoryView({
         </Feedback>
       )}
       <Panel
-        title={compact ? "Recently saved" : undefined}
-        action={compact ? <Link className="text-link" to={routes.history}>View history</Link> : undefined}
+        title={compact ? "Recent activity" : undefined}
+        className={compact ? "kx-recent-activity" : undefined}
+        action={compact ? (
+          <div className="kx-actions">
+            <Link className="text-link" to={routes.history}>View history</Link>
+            {toggle}
+          </div>
+        ) : undefined}
       >
         {!compact && (
           <div className="kx-filters">
@@ -510,7 +525,7 @@ function HistoryView({
         {history && !entries?.length && (
           <Empty
             title={
-              compact ? "Nothing saved recently" : history.checkpoints.length
+              compact ? "No recent activity" : history.checkpoints.length
                 ? "No matching entries on this page"
                 : "No saved changes yet"
             }
@@ -565,6 +580,8 @@ function HistoryView({
 }
 
 type ReviewAttention = {
+  edits: EditSummary;
+  changedRules: ChangedRule[];
   proposals: Array<{
     id: string;
     name: string;
@@ -657,7 +674,7 @@ function pendingDecisions(data: ReviewAttention | undefined): DecisionRow[] {
     if (proposal?.conflicts) states.push({ text: "Changed in Jira", tone: "warning" });
     const next = priority(receipt?.steps);
     if (receipt) states.push({
-      text: next === 2 ? "Check Jira" : next === 1 ? "Ready to publish" : "Needs another review",
+      text: next === 2 ? "Check Jira" : next === 1 ? "Approved, not published yet" : "Needs another review",
       tone: next === 1 ? "info" : "warning",
     });
     return {
@@ -704,13 +721,138 @@ function DecisionList({ rows, label }: { rows: DecisionRow[]; label?: string }) 
             <p className="kx-overview-meta">
               {fromAgent !== undefined && <span>{fromAgent ? "From an agent" : "From a person"}</span>}
               <RelativeProjectTime at={at} />
-              {statuses.length > 0 && <Status tone={statuses.at(-1)!.tone}>{statuses.at(-1)!.text}</Status>}
+              {statuses.map(({ text, tone }) => <Status key={text} tone={tone}>{text}</Status>)}
             </p>
             {reason && <p className="kx-row-reason">Approved because: “{reason}”</p>}
           </div>
         </ProjectRow>
       ))}
     </ul>
+  );
+}
+
+/** Let someone hide an Overview card. The choice is kept in their browser. */
+function useHideable(card: string, label: string) {
+  const key = "kinlet:hide-" + card;
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [used, setUsed] = useState(false);
+  const toggle = (
+    // Some cards replace this button when they open or close, so keep keyboard focus on it.
+    <Button size="icon" variant="ghost" autoFocus={used} aria-expanded={!hidden}
+      aria-label={(hidden ? "Show " : "Hide ") + label}
+      onClick={() => {
+        setUsed(true);
+        setHidden(!hidden);
+        try {
+          if (hidden) localStorage.removeItem(key);
+          else localStorage.setItem(key, "1");
+        } catch {
+          // Without browser storage, the choice lasts until the page closes.
+        }
+      }}>
+      {hidden ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronUp size={18} aria-hidden="true" />}
+    </Button>
+  );
+  return { hidden, toggle };
+}
+
+const editStates = [
+  { key: "published", label: "published" },
+  { key: "waiting", label: "pending" },
+  { key: "held", label: "on hold" },
+  { key: "leftOut", label: "left out" },
+] as const;
+
+function editTotal(edits: EditSummary) {
+  return editStates.reduce((total, { key }) => total + edits[key], 0);
+}
+
+function EditsSoFar({ edits, explainHold }: { edits: EditSummary; explainHold: boolean }) {
+  const { hidden, toggle } = useHideable("edits", "suggested edits");
+  const title = "Suggested edits";
+  if (hidden) return <Panel title={title} action={toggle} className="kx-edits">{null}</Panel>;
+  const states = editStates.filter(({ key }) => edits[key] > 0);
+  return (
+    <Panel title={title} action={toggle} className="kx-edits">
+      {/* The list below gives the same numbers in words. */}
+      <div className="kx-edits-bar" aria-hidden="true">
+        {states.map(({ key }) => (
+          <span key={key} className={"kx-edits-" + key} style={{ flexGrow: edits[key] }} />
+        ))}
+      </div>
+      <ul className="kx-edits-legend">
+        {states.map(({ key, label }) => (
+          <li key={key}>
+            <strong>{edits[key]}</strong>{" "}
+            <span><span className={"kx-edits-key kx-edits-" + key} aria-hidden="true" />{label}</span>
+          </li>
+        ))}
+      </ul>
+      {edits.held > 0 && explainHold && (
+        <p className="kx-meta">An edit goes on hold when its requirement changes or can't be checked.</p>
+      )}
+      {edits.recentOnly && <p className="kx-meta">Counts the 25 newest suggestions.</p>}
+    </Panel>
+  );
+}
+
+const rulesPerPage = 3;
+
+function ChangedRules({ rules }: { rules: ChangedRule[] }) {
+  const { hidden, toggle } = useHideable("rules", "changed requirements");
+  const [page, setPage] = useState(0);
+  const lastPage = Math.ceil(rules.length / rulesPerPage) - 1;
+  const start = Math.min(page, lastPage) * rulesPerPage;
+  const shown = rules.slice(start, start + rulesPerPage);
+  return (
+    <Panel title="Changed requirements" action={toggle}>
+      {hidden ? null : (
+        <>
+          <p className="kx-meta">Edits based on these are on hold until you review them.</p>
+          <ul className="kx-list">
+            {shown.map((rule) => <ChangedRuleRow key={sourceKey(rule.source) + rule.before} rule={rule} />)}
+          </ul>
+          {lastPage > 0 && (
+            <nav className="kx-pages" aria-label="Changed requirements">
+              <Button size="small" disabled={start === 0} aria-label="Previous requirements"
+                onClick={() => setPage(start / rulesPerPage - 1)}>
+                <ChevronLeft size={16} aria-hidden="true" />
+              </Button>
+              <span aria-live="polite">{start + 1}–{start + shown.length} of {rules.length}</span>
+              <Button size="small" disabled={start + rulesPerPage >= rules.length} aria-label="Next requirements"
+                onClick={() => setPage(start / rulesPerPage + 1)}>
+                <ChevronRight size={16} aria-hidden="true" />
+              </Button>
+            </nav>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function ChangedRuleRow({ rule }: { rule: ChangedRule }) {
+  const edits = countLabel(rule.held, "edit");
+  // Edits from several suggestions are listed together in Reviews.
+  const to = rule.proposalIds.length === 1 ? recordLink("proposal", rule.proposalIds[0]) : routes.reviews;
+  return (
+    <li>
+      <Link className="kx-record-row kx-rule-row" to={to} aria-label={"Review " + edits + " based on: " + rule.before}>
+        <RequirementChange before={rule.before} after={rule.after}
+          gone={rule.removed ? "Removed" : "Removed or rewritten"} />
+        <span className="kx-rule-footer">
+          <span>{rule.taskKey ? rule.taskKey + " · " + rule.label : rule.label}</span>
+          <span>{edits} on hold</span>
+        </span>
+        <ChevronRight size={18} aria-hidden="true" />
+      </Link>
+    </li>
   );
 }
 
@@ -745,7 +887,7 @@ function NeedsYourDecision({
   attention: ReviewAttentionState;
 }) {
   return (
-    <Panel title="Needs your decision">
+    <Panel title="Review queue">
       {failure ? (
         <Feedback kind="error">
           <span>{failure.message}</span> <Button size="small" onClick={refresh}>Try again</Button>{" "}
@@ -756,7 +898,7 @@ function NeedsYourDecision({
       ) : decisions.length ? (
         <DecisionList rows={decisions} label="Decisions" />
       ) : (
-        <p className="kx-meta">No decisions waiting in recent reviews.</p>
+        <p className="kx-meta">Nothing to review.</p>
       )}
     </Panel>
   );
@@ -856,7 +998,7 @@ function ReviewList({
         <label>{active === "published" ? "Search by name or approval reason" : "Search reviews"}
           <input type="search" maxLength={200} value={search} onChange={(e) => { setSearch(e.target.value); setLimit(10); }} /></label>
         <label>{active === "published" ? "When" : "Status"}<select value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(10); }}>
-          {(active === "review" ? ["All", "Ready for review", "On hold", "Ready to publish", "Changed in Jira"] : ["All", "Last 7 days", "Last 30 days"]).map((item) => <option key={item} value={item}>{active === "published" && item === "All" ? "Any time" : item}</option>)}
+          {(active === "review" ? ["All", "Ready for review", "On hold", "Approved, not published yet", "Changed in Jira"] : ["All", "Last 7 days", "Last 30 days"]).map((item) => <option key={item} value={item}>{active === "published" && item === "All" ? "Any time" : item}</option>)}
         </select></label>
       </div>}
       <div id={tabId + "-results"} role="tabpanel" aria-labelledby={tabId + "-" + active} tabIndex={0}>
@@ -1266,6 +1408,14 @@ function TrackingSummary({ status, initial, settingsLink = false }: {
   );
 }
 
+function RecentlySaved({ scan }: { scan?: string }) {
+  const { hidden, toggle } = useHideable("recently-saved", "recent activity");
+  // While hidden, the list isn't loaded at all.
+  return hidden
+    ? <Panel title="Recent activity" action={toggle}>{null}</Panel>
+    : <HistoryView compact scan={scan} toggle={toggle} />;
+}
+
 function ProjectOverview({
   workspace: { data, error, retry },
   attention,
@@ -1281,10 +1431,17 @@ function ProjectOverview({
   const newProject = !error && data && status && !status.enabled &&
     !attention.failure && attention.data &&
     !data.proposals.length && !attention.decisions.length && !hasReviews;
-  const workKept = data?.workKept;
+  const edits = attention.data?.edits;
+  const rules = attention.data?.changedRules ?? [];
+  const summary = !attention.failure && edits && editTotal(edits) > 0 && (
+    <>
+      <EditsSoFar edits={edits} explainHold={!rules.length} />
+      {rules.length > 0 && <ChangedRules rules={rules} />}
+    </>
+  );
   const canManage = data?.canManage ?? false;
   const example = !error && data && !hasReviews && exampleWorkKept && (
-    <Panel title="So far" action={<Status>Example only</Status>}>
+    <Panel title="Suggested edits" action={<Status>Example only</Status>}>
       <p>
         {countLabel(exampleWorkKept.kept, "edit kept", "edits kept")} · {countLabel(exampleWorkKept.fixed, "edit fixed", "edits fixed")}
       </p>
@@ -1356,24 +1513,18 @@ function ProjectOverview({
       {gettingStarted ? <StartHere /> : <NeedsYourDecision attention={attention} />}
       <div className="kx-columns kx-overview-columns">
         {error ? (
-          <Panel title="So far">
+          <Panel title="Suggested edits">
             <Feedback kind="error">
               <ErrorNotice error={error} /> <Button size="small" onClick={retry}>Try again</Button>
             </Feedback>
           </Panel>
-        ) : workKept && hasReviews ? (
-          <Panel title="So far" className="kx-work-kept">
-            <dl className="kx-metrics">
-              <div><dt>{workKept.reviewed === 1 ? "Edit reviewed" : "Edits reviewed"}</dt><dd>{workKept.reviewed}</dd></div>
-              <div><dt>{workKept.published === 1 ? "Edit published" : "Edits published"}</dt><dd>{workKept.published}</dd></div>
-              <div><dt>{workKept.fixed === 1 ? "Held edit fixed" : "Held edits fixed"}</dt><dd>{workKept.fixed}</dd></div>
-            </dl>
-          </Panel>
+        ) : summary ? (
+          <div>{summary}</div>
         ) : example}
         {status || tracking.error ? (
-          <HistoryView compact scan={status?.lastSuccessfulSync} />
+          <RecentlySaved scan={status?.lastSuccessfulSync} />
         ) : (
-          <Panel title="Recently saved">
+          <Panel title="Recent activity">
             <Feedback kind="loading">Loading saved versions…</Feedback>
           </Panel>
         )}
