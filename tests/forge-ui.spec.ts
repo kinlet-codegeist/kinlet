@@ -749,6 +749,14 @@ test("an unfinished approval shows its text and only links back for other edits"
   await expect(content.locator(".kx-diff")).toHaveCount(0);
 });
 
+test("a requirement in a Jira task is described as a task with dates", async ({ page }) => {
+  await page.goto(forge + "/?fixture=task-requirement" + proposal);
+  const title = page.locator(".kx-review-field").first();
+  await expect(title.getByText(/^The requirement it quotes changed on Dec 8, 2026/)).toBeVisible();
+  await expect(title.getByRole("button", { name: "Compare task versions" })).toBeVisible();
+  await expect(title).not.toContainText("page");
+});
+
 test("each review opens its own edits", async ({ page }) => {
   await page.goto(forge + "/?fixture=overview-attention#/jira?view=project-reviews");
   await expect(page.getByText("Approved, not published yet", { exact: true }).filter({ visible: true })).toHaveCount(0);

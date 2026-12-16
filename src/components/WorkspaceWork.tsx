@@ -105,6 +105,11 @@ function citationVersion(version: string) {
   return /^\d+$/.test(version) ? "v" + version : projectDate(version);
 }
 
+/** "in v7" for a page, "on Dec 8, 2026" for a task. */
+function atVersion(version: string) {
+  return (/^\d+$/.test(version) ? "in " : "on ") + citationVersion(version);
+}
+
 function holdExplanation(choice: ReviewChoice) {
   switch (choice.hold) {
     case "evidence_changed": {
@@ -113,7 +118,7 @@ function holdExplanation(choice: ReviewChoice) {
         return "The quote appears more than once in the requirement.";
       const changed = required.find(({ currentQuote }) => currentQuote);
       return changed?.version
-        ? "The requirement it quotes changed in " + citationVersion(changed.version) + "."
+        ? "The requirement it quotes changed " + atVersion(changed.version) + "."
         : "The wording this edit relies on no longer matches.";
     }
     case "evidence_unavailable":
@@ -271,20 +276,24 @@ export function SupportingRequirement({
   const [busy, setBusy] = useState(false);
   const url = !example && cite.source && nativeRecordUrl(cite.source, cite.taskKey);
   const version = cite.version && citationVersion(cite.version);
+  // Pages have version numbers. Tasks only have the time they changed.
+  const versionName = version && (version.startsWith("v") ? version : "the version from " + version);
   const current = cite.status === "current";
   const pageChanged = current && cite.savedVersion != null &&
     cite.version != null && cite.savedVersion !== cite.version;
   const showCheck = current && !pageChanged;
   const stateText = {
-    current: "Quote still matches" + (version ? " " + version : ""),
+    current: "Quote still matches" + (versionName ? " " + versionName : ""),
     changed: cite.currentQuote ? ""
-      : (cite.removed ? "This requirement was removed" : "The original quote is missing") +
-        (version ? " in " + version : "") + ".",
+      : cite.removed
+        ? "This requirement was removed" + (cite.version ? " " + atVersion(cite.version) : "") + "."
+        : "The original quote is missing" + (versionName ? " in " + versionName : "") + ".",
     ambiguous: "The quoted wording appears more than once.",
     unavailable: "This requirement is unavailable. Ask the task or page owner for access.",
   }[cite.status];
 
   const source = cite.source;
+  const record = source?.kind === "jira" ? "task" : "page";
   const loadComparison = useCallback((source: SourceRef) =>
     readComparison?.(source) ??
       request<EvidenceComparison>("compare", { baseId: checkpointId, source }),
@@ -359,19 +368,19 @@ export function SupportingRequirement({
         <div className="kx-version-changes" aria-live="polite">
           {changes.length ? (
             <details className="kx-disclosure" open={unseen}>
-              <summary>{countLabel(changes.length, "other change")} on this page</summary>
+              <summary>{countLabel(changes.length, "other change")} {cite.source?.kind === "jira" ? "in this task" : "on this page"}</summary>
               {changes.map(({ before, after }, index) => (
                 <RequirementChange key={index} before={before.join(" ")} after={after.join(" ")} />
               ))}
             </details>
           ) : (
-            <p>{busy ? "Comparing page versions…" : "The page changed. Compare versions before you approve."}</p>
+            <p>{busy ? `Comparing ${record} versions…` : `The ${record} changed. Compare versions before you approve.`}</p>
           )}
         </div>
       )}
       {source && checkpointId && (!full || !comparison) && (
         <button type="button" className="text-link kx-compare-source" disabled={busy} onClick={() => void showFullComparison()}>
-          {busy ? "Comparing…" : "Compare page versions"}
+          {busy ? "Comparing…" : `Compare ${record} versions`}
         </button>
       )}
       {error && <Feedback kind="error"><ErrorNotice error={error} /></Feedback>}

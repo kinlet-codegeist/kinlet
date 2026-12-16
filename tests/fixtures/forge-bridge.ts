@@ -719,7 +719,13 @@ export async function invoke(
           payload.proposalId === "repair-proposal"
             ? [repaired]
             : [
-                ...(fixture === "repair-verified" ? [] : [title]),
+                ...(fixture === "repair-verified" ? [] : [fixture === "task-requirement" ? {
+                  ...title,
+                  citations: [{
+                    ...title.citations![0], source: { kind: "jira", id: "10412" } as const, taskKey: "NOVA-7",
+                    label: "Checkout policy", savedVersion: "2026-12-07T17:13:00Z", version: "2026-12-08T17:10:00Z",
+                  }],
+                } : title]),
                 ...(fixture === "two-quotes" ? [{
                   ...wording, id: "other-body", source: { kind: "jira", id: "10412" },
                   taskKey: "NOVA-7", citations: [{ ...cite, status: "current", quote: noDuplicate }],

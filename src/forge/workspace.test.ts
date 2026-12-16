@@ -1552,6 +1552,19 @@ describe("shared project workspace", () => {
     const finished = await send("attention");
     expect(finished.edits).toMatchObject({ published: 2, held: 0 });
     expect(finished.changedRules).toEqual([]);
+    // A published edit doesn't return to the queue when Jira or its requirement changes later.
+    const [savedTitle, savedPage] = [jiraTitle, pageBody];
+    jiraTitle = "Renamed in Jira";
+    pageBody = adf("Retry the same order.");
+    expect((await send("previewProposal", { proposalId: second.proposalId })).choices)
+      .toMatchObject([{ field: "title", hold: "evidence_changed" }]);
+    const later = await send("attention");
+    expect(later.edits).toMatchObject({ published: 2, held: 0 });
+    for (const proposal of later.proposals) {
+      expect(proposal).not.toHaveProperty("held");
+      expect(proposal).not.toHaveProperty("conflicts");
+    }
+    [jiraTitle, pageBody] = [savedTitle, savedPage];
     expect(await send("load")).toMatchObject({
       proposals: expect.arrayContaining([expect.objectContaining({ id: proposalId, runId, done: true })]),
     });

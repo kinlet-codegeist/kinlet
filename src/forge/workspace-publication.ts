@@ -908,35 +908,48 @@ export async function openWorkspaceReviews(actor: Actor) {
   const predecessor = new Map(
     proposals.map(({ data }) => [data.id, data.predecessorId]),
   );
-  const successorFields = new Map<string, Set<string>>();
+  // Fields already published, by this proposal or by one that replaced it.
+  const publishedFields = new Map<string, Set<string>>();
   for (const { data } of publications) {
-    let id = predecessor.get(data.proposalId);
+    let id: string | undefined = data.proposalId;
     const visited = new Set<string>();
     while (id && !visited.has(id)) {
       visited.add(id);
-      const fields = successorFields.get(id) ?? new Set<string>();
+      const fields = publishedFields.get(id) ?? new Set<string>();
       for (const step of data.steps.filter(complete))
         for (const field of step.fields)
           fields.add(sourceKey(step.source) + ":" + field);
-      successorFields.set(id, fields);
+      publishedFields.set(id, fields);
       id = predecessor.get(id);
     }
   }
   const visible = [];
   const read = sourceAccess(actor);
   const live = currentSources(actor);
+  // Check a few proposals at a time. One by one, the page waits several seconds.
+  const checks = new Map<string, { access: boolean[]; active: boolean; choices: ReviewChoice[] }>();
+  const waiting = proposals.map(({ data }) => data);
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (let data = waiting.shift(); data; data = waiting.shift()) {
+      const access = await Promise.all(
+        data.changes.map((change) => canSeeDraft(change, read)),
+      );
+      const active =
+        access.every(Boolean) &&
+        data.changes.some((change) => citationsOf(change).length);
+      checks.set(data.id, {
+        access,
+        active,
+        choices: active
+          ? (await reviewChoices(actor, data, live, { includeExcerpts: true })).choices
+          : [],
+      });
+    }
+  }));
   for (const { data } of proposals) {
-    const access = await Promise.all(
-      data.changes.map((change) => canSeeDraft(change, read)),
-    );
+    const { access, active, choices } = checks.get(data.id)!;
     if (!access.some(Boolean)) continue;
-    const active =
-      access.every(Boolean) &&
-      data.changes.some((change) => citationsOf(change).length);
-    const choices = active
-      ? (await reviewChoices(actor, data, live, { includeExcerpts: true })).choices
-      : [];
-    const resolved = successorFields.get(data.id);
+    const resolved = publishedFields.get(data.id);
     if (access.every(Boolean)) summary.add(data, active ? choices : undefined, resolved);
     const held = choices.filter(({ hold, id }) => hold && !resolved?.has(id)).length;
     const ready = choices.filter(
@@ -981,7 +994,7 @@ export async function openWorkspaceReviews(actor: Actor) {
                   replacement.after === step.after,
               ) &&
                 !step.fields.every((field) =>
-                  successorFields
+                  publishedFields
                     .get(data.proposalId)
                     ?.has(sourceKey(step.source) + ":" + field),
                 )),

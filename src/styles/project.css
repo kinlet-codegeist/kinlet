@@ -1700,6 +1700,12 @@
 .kx-guided-layout[data-coach="draft"] .kx-review-summary {
   outline: none;
 }
+/* Jira's floating Rovo button sits over the bottom right corner. */
+@media (min-width: 531px) and (min-height: 700px) {
+  .kx-review .kx-approval-dock {
+    padding-inline-end: 64px;
+  }
+}
 @media (max-height: 699px) {
   .kx-review .kx-approval-dock {
     position: static;
